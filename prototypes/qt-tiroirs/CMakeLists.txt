@@ -20,8 +20,8 @@ qt_add_executable(qt-tiroirs WIN32
     wallpaperlayer.cpp
     frameshape.h
     frameshape.cpp
-    blursurface.h
-    blursurface.cpp
+    framesurface.h
+    framesurface.cpp
     third_party/bc7enc/bc7enc.c
 )
 
@@ -30,7 +30,7 @@ qt_add_qml_module(qt-tiroirs
     VERSION 1.0
     QML_FILES
         qml/Main.qml
-        qml/FrameWindow.qml
+        qml/DrawerWindow.qml
         qml/BackgroundWindow.qml
 )
 

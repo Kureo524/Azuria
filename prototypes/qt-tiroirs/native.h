@@ -6,9 +6,10 @@
 #include <QStringList>
 
 #include <QHash>
+#include <QColor>
 #include <QQuickWindow>
 
-class BlurSurface;
+class FrameSurface;
 
 // Le peu de Win32 dont le banc d'essai a besoin, exposé au QML. Tout passe par des API documentées, sur nos
 // propres fenêtres : aucune injection, aucun pilote (CLAUDE.md).
@@ -24,20 +25,32 @@ class Native : public QObject
 public:
     explicit Native(QObject *parent = nullptr);
 
-    // Fait partager à la fenêtre un seul périphérique D3D11 pour tout le processus (à appeler avant le premier
-    // affichage). Sans cela, chaque fenêtre crée le sien (~15–20 Mo chacun).
-    Q_INVOKABLE void shareGraphicsDevice(QQuickWindow *window);
+    // Masquée, la fenêtre rend ses ressources graphiques (chaîne d'échange, graphe de scène).
+    Q_INVOKABLE void releaseWhenHidden(QQuickWindow *window);
 
-    // Fenêtre de cadre : hors barre des tâches et d'Alt+Tab, jamais activée, toujours au-dessus.
+    // Fenêtre de tiroir : hors barre des tâches et d'Alt+Tab, jamais activée, toujours au-dessus.
     Q_INVOKABLE void prepareOverlay(QQuickWindow *window);
 
-    // Zone cliquable de la fenêtre de cadre : tout l'écran moins le trou du cadre (rectangle arrondi), plus les
-    // rectangles des tiroirs (x, y, width, height, radius), en pixels logiques. Le reste laisse passer les clics.
-    Q_INVOKABLE void setInputShape(QQuickWindow *window, qreal frame, qreal frameRadius, const QVariantList &drawers);
+    // Zone cliquable (et visible) de la fenêtre : union de rectangles {x, y, width, height} en pixels logiques de
+    // la fenêtre. Ailleurs, les clics vont aux fenêtres de dessous.
+    Q_INVOKABLE void setInputShape(QQuickWindow *window, const QVariantList &rects);
+
+    // Cadre de l'écran de cette fenêtre de tiroir, dessiné par le compositeur (FrameSurface), placé juste sous elle.
+    Q_INVOKABLE void showFrame(QQuickWindow *drawerWindow, const QColor &color, bool blur, qreal frame,
+                               qreal frameRadius);
+    // Mode transparent : forme du flou sous le tiroir (pixels logiques de l'écran), appliquée à la prochaine image
+    // présentée par la fenêtre de tiroir.
+    Q_INVOKABLE void updateFrameBlur(QQuickWindow *drawerWindow, qreal drawerX, qreal drawerWidth, qreal drawerShown,
+                                     qreal drawerRadius);
 
     // Fenêtre de fond : placée derrière les icônes du bureau, dans le WorkerW de l'Explorateur (accord du
     // propriétaire, 1er déc. 2026). Renvoie la structure trouvée, ou une chaîne vide en cas d'échec.
     Q_INVOKABLE QString attachToDesktop(QQuickWindow *window);
+
+    // Donne aussi le fond à Windows, pour tous les bureaux virtuels et l'écran de verrouillage : pendant
+    // l'animation de changement de bureau (Ctrl+Win+flèche), c'est le fond de Windows qui s'affiche. En tâche de
+    // fond, une fois par changement de fond (jamais à l'aperçu).
+    Q_INVOKABLE void setSystemWallpaper(const QString &url);
 
     // Les images du dossier Images\Wallpapers (ou Images\Wallpaper), en URL file:///.
     Q_INVOKABLE QStringList wallpapers() const;
@@ -45,24 +58,19 @@ public:
     // Compte des images rendues par une fenêtre (pour vérifier qu'on ne rend rien au repos).
     Q_INVOKABLE void watchFrames(QQuickWindow *window);
 
-    // Forme du cadre + tiroir (voir FrameShape), en chemin SVG pour PathSvg. Pixels logiques.
-    Q_INVOKABLE QString framePath(qreal width, qreal height, qreal frame, qreal frameRadius, qreal drawerX,
-                                  qreal drawerWidth, qreal drawerShown, qreal drawerRadius) const;
-
-    // Flou sous la fenêtre de cadre, à la même forme. `enabled` faux : le flou est masqué.
-    Q_INVOKABLE void updateBlur(QQuickWindow *window, bool enabled, qreal frame, qreal frameRadius, qreal drawerX,
-                                qreal drawerWidth, qreal drawerShown, qreal drawerRadius);
-
     QString stats() const { return m_stats; }
     int framesRendered() const { return m_frames; }
 
 signals:
     void statsChanged();
+    // Windows affiche désormais ce fond (setSystemWallpaper terminé).
+    void systemWallpaperApplied(const QString &url);
 
 private:
     void refreshStats();
 
-    QHash<QQuickWindow *, BlurSurface *> m_blurs;
+    struct FrameEntry { FrameSurface *surface = nullptr; bool pending = false; qreal x = 0, w = 0, shown = 0, r = 0; };
+    QHash<QQuickWindow *, FrameEntry> m_frameSurfaces;
     QString m_stats;
     int m_frames = 0;
     quint64 m_lastCpu = 0;

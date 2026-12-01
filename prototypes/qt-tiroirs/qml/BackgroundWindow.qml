@@ -1,15 +1,19 @@
 import QtQuick
 
-// Fond d'écran dessiné par Azuria, placé derrière les icônes (WorkerW). L'image est préparée hors du fil
-// principal par WallpaperCache (recadrée à l'écran, compressée en BC7, mise en cache en KTX), puis affichée en
-// fondu par-dessus l'ancienne, libérée ensuite.
+// Fond d'écran d'un écran. Au repos, c'est Windows qui l'affiche (on lui donne la même image) : rien ne reste en
+// mémoire, et le changement de bureau virtuel (Ctrl+Win+flèche) montre déjà le bon fond.
+//
+// Pour un changement de fond, cette fenêtre transparente apparaît derrière les icônes (WorkerW), juste au-dessus du
+// fond de Windows qui transparaît : le nouveau fond y arrive en fondu, puis Windows le reçoit, et la fenêtre se
+// masque en libérant ses ressources graphiques.
 Window {
     id: win
 
     property var targetScreen
-    property string source
-    property string attachedTo: ""
-    property int lastEncodeMs: -1
+    property string source            // fond voulu (URL file:///)
+    property string current           // fond affiché par Windows
+    property bool fadeDone: true
+    property bool systemDone: true
 
     screen: targetScreen
     x: targetScreen.virtualX
@@ -17,80 +21,100 @@ Window {
     width: targetScreen.width
     height: targetScreen.height
     flags: Qt.FramelessWindowHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus
-    color: "#101014"
-    visible: false   // montrée après le partage du périphérique D3D11 (Component.onCompleted)
+    color: "transparent"
+    title: "fond " + targetScreen.name
+    visible: false
 
     readonly property int pixelWidth: Math.round(width * targetScreen.devicePixelRatio)
     readonly property int pixelHeight: Math.round(height * targetScreen.devicePixelRatio)
 
-    // Deux calques : « front » est visible, « back » charge la suivante puis passe devant en fondu.
-    property Item front: layerA
-    property Item back: layerB
-
-    onSourceChanged: if (source !== "" && attachedTo !== "") WallpaperCache.prepare(source, pixelWidth, pixelHeight)
+    onSourceChanged: {
+        if (source === "")
+            return
+        if (current === "") {           // démarrage : Windows a déjà (ou reçoit) ce fond, rien à montrer
+            current = source
+            return
+        }
+        if (source === current)
+            return
+        fade.stop()
+        hideDelay.stop()
+        fadeDone = false
+        systemDone = false
+        layer.file = ""
+        layer.opacity = 0.001           // une opacité nulle empêche Qt de synchroniser la texture : jamais prête
+        visible = true
+        Qt.callLater(() => Native.attachToDesktop(win))
+        WallpaperCache.prepare(source, pixelWidth, pixelHeight)
+    }
 
     Connections {
         target: WallpaperCache
-        function onPrepared(source, w, h, ktxUrl, encodeMs) {
-            if (source !== win.source || w !== win.pixelWidth || h !== win.pixelHeight || ktxUrl === "")
+        function onPrepared(src, w, h, ktxUrl, encodeMs) {
+            if (src !== win.source || w !== win.pixelWidth || h !== win.pixelHeight || ktxUrl === "" || win.fadeDone)
                 return
-            win.lastEncodeMs = encodeMs
-            console.log("Fond prêt en", encodeMs, "ms :", ktxUrl)
-            if (win.front.file.toString() === "") {
-                win.front.file = ktxUrl
-                return
-            }
-            fade.stop()
-            win.back.opacity = 0.001   // une opacité nulle empêche Qt de synchroniser la texture : jamais prête
-            win.back.z = 1
-            win.front.z = 0
-            win.back.file = ktxUrl
+            console.log("Fond", win.targetScreen.name, "prêt en", encodeMs, "ms")
+            win.layer.file = ktxUrl
         }
     }
 
-    WallpaperLayer {
-        id: layerA
-        anchors.fill: parent
-        onReadyChanged: if (ready && this === win.back) fade.start()
+    Connections {
+        target: Native
+        function onSystemWallpaperApplied(url) {
+            if (url === win.source) {
+                win.systemDone = true
+                win.maybeHide()
+            }
+        }
     }
 
+    // Le dernier des deux (fondu fini, fond posé chez Windows) déclenche le masquage, avec un délai : l'Explorateur
+    // repeint son fond un peu après la fin de l'appel, et l'ancien réapparaissait un instant.
+    function maybeHide() {
+        if (fadeDone && systemDone && visible)
+            hideDelay.restart()
+    }
+    Timer {
+        id: hideDelay
+        interval: 800
+        onTriggered: {
+            if (!win.fadeDone || !win.systemDone)
+                return
+            win.visible = false
+            layer.file = ""
+        }
+    }
+
+    property alias layer: layer
     WallpaperLayer {
-        id: layerB
+        id: layer
         anchors.fill: parent
-        opacity: 0
-        onReadyChanged: if (ready && this === win.back) fade.start()
+        opacity: 0.001
+        onReadyChanged: if (ready) fade.start()
     }
 
     // effectsSlow (M3 expressive) approché : 600 ms, standard decelerate.
     NumberAnimation {
         id: fade
-        target: win.back
+        target: layer
         property: "opacity"
-        from: 0
+        from: 0.001
         to: 1
         duration: 600
         easing.type: Easing.BezierSpline
         easing.bezierCurve: [0, 0, 0, 1, 1, 1]
         onFinished: {
-            const old = win.front
-            win.front = win.back
-            win.back = old
-            old.file = ""   // libère la texture précédente
-            old.opacity = 0
+            win.current = win.source
+            win.fadeDone = true
+            // Windows reçoit le fond maintenant (notre fenêtre le couvre pendant qu'il le pose), sauf si un autre écran
+            // l'a déjà fait ; on se masque quand c'est fait.
+            if (win.systemDone)
+                win.maybeHide()
+            else
+                Native.setSystemWallpaper(win.source)
         }
     }
 
-    Component.onCompleted: {
-        Native.shareGraphicsDevice(win)
-        // Pas de fenêtre opaque ici : sans DirectComposition, l'enfant de Progman passe devant les icônes
-        // et la barre des tâches (essai du 1er déc. 2026), pour aucun gain de mémoire.
-        win.visible = true
-        Qt.callLater(afterShown)
-    }
-    function afterShown() {
-        win.attachedTo = Native.attachToDesktop(win)
-        console.log("Fond", targetScreen.name, "→", win.attachedTo === "" ? "ÉCHEC du rattachement" : win.attachedTo)
-        if (source !== "")
-            WallpaperCache.prepare(source, pixelWidth, pixelHeight)
-    }
+    // Masquée, la fenêtre rend sa chaîne d'échange et son graphe de scène (deux tampons de la taille de l'écran).
+    Component.onCompleted: Native.releaseWhenHidden(win)
 }

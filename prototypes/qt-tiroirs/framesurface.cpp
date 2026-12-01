@@ -1,7 +1,9 @@
-#include "blursurface.h"
+#include "framesurface.h"
 
 #include <QDebug>
 #include <QQuickWindow>
+#include <QScreen>
+#include <qscreen_platform.h>
 
 #include <windows.h>
 #include <dwmapi.h>
@@ -14,6 +16,7 @@
 #include <winrt/Windows.Foundation.Numerics.h>
 #include <winrt/Windows.Graphics.h>
 #include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Composition.h>
 #include <winrt/Windows.UI.Composition.Desktop.h>
 
@@ -23,8 +26,8 @@ namespace {
 
 constexpr DWORD DWMWA_USE_HOSTBACKDROPBRUSH_ = 17;
 
-// Composition exige une DispatcherQueue sur le fil qui crée le Compositor (ici le fil principal de Qt, dont la
-// boucle d'événements pompe les messages Win32).
+// Composition exige une DispatcherQueue sur le fil qui crée le Compositor (le fil principal de Qt, dont la boucle
+// d'événements pompe les messages Win32).
 wuc::Compositor &compositor()
 {
     static winrt::Windows::System::DispatcherQueueController controller{nullptr};
@@ -67,7 +70,7 @@ struct GeometrySource : winrt::implements<GeometrySource, winrt::Windows::Graphi
     winrt::com_ptr<ID2D1Geometry> geometry;
 };
 
-winrt::com_ptr<ID2D1Geometry> buildGeometry(const FrameShape &shape)
+wuc::CompositionPath toPath(const FrameShape &shape)
 {
     winrt::com_ptr<ID2D1PathGeometry> path;
     winrt::check_hresult(d2dFactory()->CreatePathGeometry(path.put()));
@@ -103,7 +106,7 @@ winrt::com_ptr<ID2D1Geometry> buildGeometry(const FrameShape &shape)
     } d2d{sink.get()};
     shape.walk(d2d);
     winrt::check_hresult(sink->Close());
-    return path.as<ID2D1Geometry>();
+    return wuc::CompositionPath(winrt::make<GeometrySource>(path.as<ID2D1Geometry>()));
 }
 
 LRESULT CALLBACK surfaceProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -115,22 +118,31 @@ LRESULT CALLBACK surfaceProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 } // namespace
 
-struct BlurSurface::Impl
+struct FrameSurface::Impl
 {
-    QQuickWindow *frame = nullptr;
     HWND hwnd = nullptr;
+    double scale = 1;     // pixels physiques par pixel logique
+    FrameShape shape;     // en pixels logiques
+    bool blur = false;
     wuc::Desktop::DesktopWindowTarget target{nullptr};
-    wuc::SpriteVisual sprite{nullptr};
-    wuc::CompositionPathGeometry geometry{nullptr};
-    bool visible = false;
-    bool hasPending = false;
-    FrameShape pending;
+    wuc::CompositionPathGeometry blurGeometry{nullptr};
 };
 
-BlurSurface::BlurSurface(QQuickWindow *frameWindow) : d(std::make_unique<Impl>())
+FrameSurface::FrameSurface(QScreen *screen, const QColor &color, bool blur, double frame, double frameRadius)
+    : d(std::make_unique<Impl>())
 {
-    d->frame = frameWindow;
-    static const wchar_t *className = L"AzuriaBlurSurface";
+    auto *ws = screen ? screen->nativeInterface<QNativeInterface::QWindowsScreen>() : nullptr;
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!ws || !GetMonitorInfoW(ws->handle(), &info))
+        return;
+    const RECT rc = info.rcMonitor;
+    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+    d->scale = screen->devicePixelRatio();
+    d->blur = blur;
+    d->shape = FrameShape{w / d->scale, h / d->scale, frame, frameRadius, 0, 0, 0, 0};
+
+    static const wchar_t *className = L"AzuriaFrameSurface";
     static bool registered = false;
     if (!registered) {
         WNDCLASSEXW wc{sizeof(wc)};
@@ -140,20 +152,19 @@ BlurSurface::BlurSurface(QQuickWindow *frameWindow) : d(std::make_unique<Impl>()
         RegisterClassExW(&wc);
         registered = true;
     }
-
-    RECT rc{};
-    GetWindowRect(reinterpret_cast<HWND>(frameWindow->winId()), &rc);
     d->hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
                                   | WS_EX_LAYERED | WS_EX_TOPMOST,
-                              className, L"", WS_POPUP, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
-                              nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+                              className, L"", WS_POPUP, rc.left, rc.top, w, h, nullptr, nullptr,
+                              GetModuleHandleW(nullptr), nullptr);
     if (!d->hwnd) {
-        qWarning("Fenêtre de flou : création impossible");
+        qWarning("Cadre : création de la fenêtre impossible");
         return;
     }
     SetLayeredWindowAttributes(d->hwnd, 0, 255, LWA_ALPHA);
-    BOOL on = TRUE;
-    DwmSetWindowAttribute(d->hwnd, DWMWA_USE_HOSTBACKDROPBRUSH_, &on, sizeof(on));
+    if (blur) {
+        BOOL on = TRUE;
+        DwmSetWindowAttribute(d->hwnd, DWMWA_USE_HOSTBACKDROPBRUSH_, &on, sizeof(on));
+    }
 
     try {
         auto &comp = compositor();
@@ -161,68 +172,64 @@ BlurSurface::BlurSurface(QQuickWindow *frameWindow) : d(std::make_unique<Impl>()
         winrt::check_hresult(interop->CreateDesktopWindowTarget(
             d->hwnd, FALSE,
             reinterpret_cast<ABI::Windows::UI::Composition::Desktop::IDesktopWindowTarget **>(winrt::put_abi(d->target))));
-        d->sprite = comp.CreateSpriteVisual();
-        d->sprite.RelativeSizeAdjustment({1.f, 1.f});
-        d->sprite.Brush(comp.CreateHostBackdropBrush());
-        d->geometry = comp.CreatePathGeometry();
-        d->sprite.Clip(comp.CreateGeometricClip(d->geometry));
-        d->target.Root(d->sprite);
+        auto root = comp.CreateContainerVisual();
+        root.RelativeSizeAdjustment({1.f, 1.f});
+
+        if (blur) {
+            // Flou sous le cadre et sous le tiroir : sa forme suit l'animation (setBlurDrawer).
+            auto backdrop = comp.CreateSpriteVisual();
+            backdrop.RelativeSizeAdjustment({1.f, 1.f});
+            backdrop.Brush(comp.CreateHostBackdropBrush());
+            d->blurGeometry = comp.CreatePathGeometry(toPath(d->shape.scaled(d->scale)));
+            backdrop.Clip(comp.CreateGeometricClip(d->blurGeometry));
+            root.Children().InsertAtTop(backdrop);
+        }
+        // La teinte du cadre : forme fixe.
+        auto tint = comp.CreateSpriteVisual();
+        tint.RelativeSizeAdjustment({1.f, 1.f});
+        const QColor c = blur ? QColor(color.red(), color.green(), color.blue(), 217) : color; // 85 %
+        tint.Brush(comp.CreateColorBrush(winrt::Windows::UI::Color{uint8_t(c.alpha()), uint8_t(c.red()),
+                                                                   uint8_t(c.green()), uint8_t(c.blue())}));
+        tint.Clip(comp.CreateGeometricClip(comp.CreatePathGeometry(toPath(d->shape.scaled(d->scale)))));
+        root.Children().InsertAtTop(tint);
+        d->target.Root(root);
     } catch (const winrt::hresult_error &e) {
-        qWarning() << "Fenêtre de flou : Composition indisponible" << QString::fromWCharArray(e.message().c_str());
+        qWarning() << "Cadre : Composition indisponible" << QString::fromWCharArray(e.message().c_str());
         DestroyWindow(d->hwnd);
         d->hwnd = nullptr;
+        return;
     }
+    SetWindowPos(d->hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
-BlurSurface::~BlurSurface()
+FrameSurface::~FrameSurface()
 {
     d->target = nullptr;
     if (d->hwnd)
         DestroyWindow(d->hwnd);
 }
 
-bool BlurSurface::isValid() const
+bool FrameSurface::isValid() const
 {
     return d->hwnd != nullptr;
 }
 
-void BlurSurface::setShape(const FrameShape &shape)
+void FrameSurface::placeBelow(QQuickWindow *above)
 {
-    if (!d->hwnd)
+    if (!d->hwnd || !above)
         return;
-    const FrameShape px = shape.scaled(d->frame->devicePixelRatio());
-    d->geometry.Path(wuc::CompositionPath(winrt::make<GeometrySource>(buildGeometry(px))));
+    SetWindowPos(d->hwnd, reinterpret_cast<HWND>(above->winId()), 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
-void BlurSurface::setPendingShape(const FrameShape &shape)
+void FrameSurface::setBlurDrawer(double drawerX, double drawerWidth, double drawerShown, double drawerRadius)
 {
-    d->pending = shape;
-    d->hasPending = true;
-    if (!d->visible)
-        applyPendingShape(); // pas encore affiché : rien à synchroniser
-}
-
-void BlurSurface::applyPendingShape()
-{
-    if (!d->hasPending)
+    if (!d->hwnd || !d->blurGeometry)
         return;
-    d->hasPending = false;
-    setShape(d->pending);
-}
-
-void BlurSurface::setVisible(bool visible)
-{
-    if (!d->hwnd || visible == d->visible)
-        return;
-    d->visible = visible;
-    if (visible) {
-        // Juste sous la fenêtre de cadre : le flou est vu à travers sa surface translucide.
-        RECT rc{};
-        HWND frame = reinterpret_cast<HWND>(d->frame->winId());
-        GetWindowRect(frame, &rc);
-        SetWindowPos(d->hwnd, frame, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
-                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    } else {
-        ShowWindow(d->hwnd, SW_HIDE);
-    }
+    FrameShape s = d->shape;
+    s.drawerX = drawerX;
+    s.drawerWidth = drawerWidth;
+    s.drawerShown = drawerShown;
+    s.drawerRadius = drawerRadius;
+    d->blurGeometry.Path(toPath(s.scaled(d->scale)));
 }

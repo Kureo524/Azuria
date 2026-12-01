@@ -7,48 +7,63 @@
 
 ## Ce que montre le banc d'essai
 
-- **Une fenêtre de cadre par écran.** C'est une fenêtre Qt Quick transparente en plein écran, au-dessus des
-  autres et jamais activée. Elle dessine le cadre (10 px, rayon 25) et un **tiroir** qui sort du bord haut au
-  survol. Le tiroir a des congés concaves, et s'ouvre en 500 ms avec la courbe M3 emphasized, et se ferme en
-  350 ms avec emphasized accelerate.
-- **Une fenêtre de fond par écran.** Elle est placée dans le WorkerW de l'Explorateur, sous les icônes du
-  bureau. Le bouton « Fond suivant » change de fond avec un fondu de 600 ms.
-- **`--flou`** active le mode transparent : la surface passe à 85 % d'opacité et le flou de Windows apparaît
-  dessous.
+L'architecture a été revue le 1er décembre 2026, après les retours du propriétaire (voir plus bas).
+
+- **Le cadre** (10 px, rayon 25) est dessiné par le compositeur de Windows (`FrameSurface` :
+  Windows.UI.Composition sur une fenêtre sans tampon, transparente aux clics). Il ne coûte presque rien en
+  mémoire.
+- **Le tiroir** du haut est une fenêtre Qt **à la taille du tiroir**. Le panneau, déjà à sa taille, **glisse**
+  depuis le bord avec son contenu, comme le tableau de bord de Caelestia (vidéo de référence analysée à 60 i/s).
+  - Il s'ouvre au survol de la bande du cadre en face de lui.
+  - Entrée : courbe M3 « expressive default spatial », 500 ms : départ rapide, léger dépassement.
+  - Sortie : « emphasized accelerate », 300 ms.
+  - Rien n'est recalculé pendant l'animation : le panneau se déplace dans une fente découpée, et les congés
+    concaves sont des formes fixes mises à l'échelle.
+- **Le fond** :
+  - au repos, c'est **Windows qui l'affiche** : on lui donne la même image, pour tous les bureaux virtuels ;
+  - pour un changement, une fenêtre transparente apparaît derrière les icônes (WorkerW) et y fait le fondu du
+    nouveau fond (600 ms, texture BC7 en cache) ;
+  - Windows reçoit ensuite l'image, puis la fenêtre se masque et rend ses ressources graphiques.
+- **`--flou`** : le cadre et le tiroir passent en mode transparent (teinte à 85 % sur le flou de Windows). La
+  forme du flou suit le tiroir et est appliquée après chaque image présentée par Qt.
 
 ## Résultats
 
-| Point de la phase 0 | Résultat |
+Les mesures ont été prises sur le portable : écran 1 en 1920×1080 à 144 Hz et 125 %, écran 2 en 2560×1600 à
+150 %, à gauche.
+
+| Point | Résultat |
 |---|---|
-| Fenêtre Qt transparente en plein écran | ✅ D3D11 + DirectComposition. Qt pose lui-même `WS_EX_LAYERED`. |
-| GPU utilisé | ✅ la Radeon intégrée (adaptateur 0) : la RTX ne se réveille pas |
-| Cadre + tiroir à congés concaves, courbe M3 | ✅ `Shape` (CurveRenderer) + `PathSvg`. La forme est définie une seule fois en C++ (`FrameShape`). |
-| Clics qui traversent hors du cadre et du tiroir | ✅ `SetWindowRgn`, mis à jour au début de l'ouverture et à la fin de la fermeture. La région coupe aussi le rendu : elle doit englober les congés. |
-| Ouverture au survol, sans sondage | ✅ `HoverHandler` sur le bord du cadre (fermeture 300 ms après la sortie) |
-| Fond dans le WorkerW (structure Windows 11 24H2+) | ✅ enfant de Progman, sous `SHELLDLL_DefView`. Les icônes et la barre des tâches restent au-dessus. |
-| Fondu du fond | ✅ 600 ms, sans toucher au fond de Windows |
-| Flou optionnel | ✅ fenêtre HostBackdrop sous la fenêtre Qt, à la même forme. Elle est synchronisée sur `frameSwapped`, faute de quoi elle avait une image d'avance. |
-| CPU au repos | ✅ 0,00 à 0,02 % |
-| Mémoire privée au repos | ✅ 61 Mo au démarrage, 71 Mo stable après ouverture du tiroir et changements de fond (8 changements de suite, sans fuite). Le budget est de 80 Mo. |
+| Fluidité du tiroir | ✅ **144 i/s stables** : 6,9 ms en moyenne entre deux images, pire 7–16 ms, sur 3 ouvertures et fermetures |
+| Mémoire privée au repos, **deux écrans** | ✅ **53–56 Mo**. Le budget est de 80 Mo ; la première version faisait 131 Mo sur ce montage. |
+| Mémoire pendant un changement de fond | environ 114 Mo pendant 2 à 3 s, puis retour à 56 Mo |
+| CPU au repos | ✅ ~0 % |
+| Deuxième écran (échelle différente, coordonnées négatives) | ✅ tiroir centré ; fond placé avec le rectangle physique de l'écran (HMONITOR), plus avec les coordonnées logiques de Qt |
+| Coutures cadre / tiroir | ✅ invisibles : géométrie alignée sur des pixels physiques entiers, et une rangée de recouvrement en mode opaque |
+| Changement de bureau virtuel (Ctrl+Win+flèche) | ✅ le bon fond dès la première image de l'animation ; cadre et tiroir présents sur tous les bureaux |
+| Changement de fond | ✅ fondu sur les deux écrans, sans flash noir ni retour de l'ancien fond |
+| Clics qui traversent | ✅ région de la fenêtre de tiroir : la bande déclencheur quand il est rangé, toute la fenêtre quand il est sorti |
+| GPU | ✅ Radeon intégrée |
 
-### Ce qui a fait baisser la mémoire (85 → 61 Mo)
+### Ce qu'on a appris (et qui vaut pour le vrai shell)
 
-1. **Le fond en BC7.** L'image est décodée hors du fil principal, recadrée à la taille de l'écran et compressée
-   en BC7 (`third_party/bc7enc`, MIT ou domaine public), puis mise en cache sur disque en KTX
-   (`%LOCALAPPDATA%\cache\Azuria\fonds`). L'encodage prend environ 0,35 s la première fois et devient
-   instantané ensuite.
-   - Une texture RGBA coûte environ 2,8 fois sa taille en mémoire privée (pilote) ; le BC7 est 4 fois plus
-     petit.
-   - Qt Quick ne sait pas lire le BC7 depuis un KTX. La texture est donc créée directement sur le
-     périphérique D3D11 (`WallpaperLayer`), puis importée par `QRhiTexture::createFrom`.
-2. **Un seul périphérique D3D11** partagé par toutes les fenêtres, avec la boucle de rendu `basic`. Le gain
-   est faible (environ 2 Mo par fenêtre), mais il se cumule avec plusieurs écrans.
-
-### Ce qui n'a rien donné
-
-- **Une fenêtre de fond opaque, sans canal alpha.** Aucun gain, et sans DirectComposition l'enfant de Progman
-  passe **devant** les icônes et la barre des tâches.
-- **Un atlas de textures réduit.** Aucun effet.
+1. **Une fenêtre Qt plein écran coûte deux tampons de la taille de l'écran**, même si elle est presque vide :
+   16 Mo en 1920×1080, 32 Mo en 2560×1600.
+   - D'où : un cadre dessiné par le compositeur, une fenêtre par tiroir à sa taille, et pas de fenêtre de fond au
+     repos.
+   - Le « une seule fenêtre plein écran par moniteur » de Caelestia **ne se transpose pas** sous Windows.
+2. **La boucle de rendu `threaded` est indispensable.**
+   - La boucle `basic` (toutes les fenêtres dans le fil principal) plafonnait à ~60 i/s avec des à-coups
+     (16 ms en moyenne, pire 39 ms) : c'était le « pas smooth du tout ».
+   - Partager un périphérique D3D11 entre fenêtres impose `basic` : abandonné.
+3. **Recalculer une forme `Shape` à chaque image est trop cher.** Il faut animer des transformations (position,
+   échelle) et des découpes.
+4. **Le fond de Windows doit toujours être le même que celui d'Azuria** : c'est lui que Windows montre pendant
+   l'animation de changement de bureau.
+5. **Fond compressé en BC7** (fenêtre de fond, pendant le fondu) :
+   - une texture RGBA coûte ~2,8 fois sa taille en mémoire privée, et le BC7 est 4 fois plus petit ;
+   - Qt Quick ne lit pas le BC7 depuis un KTX : la texture est créée sur le périphérique D3D11 de la fenêtre,
+     puis importée (`QRhiTexture::createFrom`).
 
 ## Pièges notés
 
@@ -61,6 +76,11 @@
   fondu part donc de 0,001.
 - **Depuis Qt 6.10**, les modules privés (`GuiPrivate`, pour QRhi) doivent être demandés explicitement dans
   `find_package`.
+- **QScreen::name()** ne donne pas toujours le nom de périphérique (« Display » pour le deuxième écran). Pour
+  Win32, il faut passer par `QNativeInterface::QWindowsScreen::handle()` (HMONITOR).
+- **`persistentGraphics` et `persistentSceneGraph`** ne sont pas des propriétés QML : on les règle en C++
+  (`setPersistentGraphics(false)`).
+- **En PowerShell**, `script.ps1 -1280` lit `-1280` comme un nom d'option : il faut des paramètres nommés.
 - **L'ancien Azuria** (`build\Azuria.exe`, lancé au démarrage de Windows) masque la barre des tâches et les
   icônes, et ouvre son tableau de bord sur le même bord. Il faut le fermer pendant les essais :
   `build\Azuria.exe --quitter`.
@@ -90,15 +110,13 @@ aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -m qtshadertools qtimage
 
 ## Reste à juger par le propriétaire, devant l'écran
 
-- **La fluidité et le « feeling »** de l'ouverture et de la fermeture du tiroir, à comparer avec la vidéo de
-  Caelestia.
-- **Le fondu du fond**, et la qualité du BC7 sur ses propres fonds.
-- **Le flou** : rendu, et synchronisation avec l'animation. Sur la toute première image de l'ouverture, une
-  fine bande floue peut encore dépasser.
-- **Les délais du survol** : 120 ms pour ouvrir, 300 ms pour fermer.
+- **Le tiroir** : son « feeling » comparé à Caelestia (courbe, durée, dépassement), et les délais de survol
+  (120 ms pour ouvrir, 300 ms pour fermer).
+- **Le fondu du fond** et la qualité du BC7 sur ses propres fonds.
+- **Le flou** (`--flou`).
 
 ## Non essayé
 
-- Deux écrans, à essayer sur le PC fixe. Le flou ne doit pas y être jugé à cause de Parsec.
-- Le redémarrage de l'Explorateur avec le fond rattaché, et le changement de bureau virtuel.
-- Win+D (afficher le bureau) avec le cadre.
+- Le redémarrage de l'Explorateur (le fond et la fenêtre de fond doivent être rattachés à nouveau).
+- Win+D (afficher le bureau).
+- Le PC fixe (Parsec, RX 6600).

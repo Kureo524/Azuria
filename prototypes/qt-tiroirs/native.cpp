@@ -1,11 +1,14 @@
 #include "native.h"
-#include "blursurface.h"
+#include "framesurface.h"
 #include "frameshape.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QPointer>
 #include <QElapsedTimer>
 #include <QQuickWindow>
 #include <QScreen>
+#include <qscreen_platform.h>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
@@ -13,10 +16,11 @@
 
 #include <windows.h>
 #include <psapi.h>
-#include <d3d11.h>
-#include <d3d10misc.h>
+#include <shobjidl.h>
 
-#include <QQuickGraphicsDevice>
+#include <string>
+#include <memory>
+#include <thread>
 
 namespace {
 
@@ -52,27 +56,10 @@ Native::Native(QObject *parent) : QObject(parent)
     refreshStats();
 }
 
-void Native::shareGraphicsDevice(QQuickWindow *window)
+void Native::releaseWhenHidden(QQuickWindow *window)
 {
-    static ID3D11Device *device = nullptr;
-    static ID3D11DeviceContext *context = nullptr;
-    if (qEnvironmentVariableIsSet("AZURIA_SANS_PARTAGE"))
-        return;
-    if (!device) {
-        const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
-        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                                     levels, 2, D3D11_SDK_VERSION, &device, nullptr, &context))) {
-            qWarning("D3D11CreateDevice a échoué : chaque fenêtre garde son propre périphérique");
-            return;
-        }
-        // Le contexte immédiat n'est pas sûr entre fils : on le protège (rendu en boucle « basic » de toute façon).
-        ID3D10Multithread *mt = nullptr;
-        if (SUCCEEDED(context->QueryInterface(__uuidof(ID3D10Multithread), reinterpret_cast<void **>(&mt)))) {
-            mt->SetMultithreadProtected(TRUE);
-            mt->Release();
-        }
-    }
-    window->setGraphicsDevice(QQuickGraphicsDevice::fromDeviceAndContext(device, context));
+    window->setPersistentGraphics(false);
+    window->setPersistentSceneGraph(false);
 }
 
 void Native::prepareOverlay(QQuickWindow *window)
@@ -88,30 +75,21 @@ void Native::prepareOverlay(QQuickWindow *window)
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
-void Native::setInputShape(QQuickWindow *window, qreal frame, qreal frameRadius, const QVariantList &drawers)
+void Native::setInputShape(QQuickWindow *window, const QVariantList &rects)
 {
     HWND hwnd = hwndOf(window);
     if (!hwnd)
         return;
-    const int w = px(window, window->width());
-    const int h = px(window, window->height());
-    const int t = px(window, frame);
-    const int r = px(window, frameRadius) * 2; // CreateRoundRectRgn prend un diamètre
-
-    HRGN shape = CreateRectRgn(0, 0, w, h);
-    HRGN hole = CreateRoundRectRgn(t, t, w - t + 1, h - t + 1, r, r);
-    CombineRgn(shape, shape, hole, RGN_DIFF);
-    DeleteObject(hole);
-
-    for (const QVariant &v : drawers) {
-        const QVariantMap d = v.toMap();
-        const int x = px(window, d.value("x").toReal());
-        const int y = px(window, d.value("y").toReal());
-        const int dw = px(window, d.value("width").toReal());
-        const int dh = px(window, d.value("height").toReal());
-        if (dw <= 0 || dh <= 0)
+    HRGN shape = CreateRectRgn(0, 0, 0, 0);
+    for (const QVariant &v : rects) {
+        const QVariantMap m = v.toMap();
+        const int x = px(window, m.value("x").toReal());
+        const int y = px(window, m.value("y").toReal());
+        const int w = px(window, m.value("width").toReal());
+        const int h = px(window, m.value("height").toReal());
+        if (w <= 0 || h <= 0)
             continue;
-        HRGN rect = CreateRectRgn(x, y, x + dw, y + dh);
+        HRGN rect = CreateRectRgn(x, y, x + w, y + h);
         CombineRgn(shape, shape, rect, RGN_OR);
         DeleteObject(rect);
     }
@@ -132,14 +110,17 @@ QString Native::attachToDesktop(QQuickWindow *window)
     DWORD_PTR unused = 0;
     SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, SMTO_NORMAL, 1000, &unused);
 
-    const QRect geo = window->geometry();
-    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    const qreal dpr = window->devicePixelRatio();
-    const int x = qRound(geo.x() * dpr) - vx;
-    const int y = qRound(geo.y() * dpr) - vy;
-    const int w = qRound(geo.width() * dpr);
-    const int h = qRound(geo.height() * dpr);
+    // Rectangle physique de l'écran, lu chez Windows : avec des écrans à échelles différentes, les coordonnées
+    // logiques de Qt ne se convertissent pas simplement (deuxième écran mal placé, 1er déc. 2026).
+    // Écran : son HMONITOR, donné par Qt (le nom n'est pas fiable : « Display » pour le deuxième écran).
+    auto *ws = window->screen() ? window->screen()->nativeInterface<QNativeInterface::QWindowsScreen>() : nullptr;
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!ws || !GetMonitorInfoW(ws->handle(), &info))
+        return {};
+    struct { RECT rect; } find{info.rcMonitor};
+    const int w = find.rect.right - find.rect.left;
+    const int h = find.rect.bottom - find.rect.top;
 
     auto makeChild = [&](HWND parent) {
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
@@ -155,9 +136,15 @@ QString Native::attachToDesktop(QQuickWindow *window)
     // icônes). On s'insère entre les deux.
     HWND defView = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
     HWND childWorker = FindWindowExW(progman, nullptr, L"WorkerW", nullptr);
+    auto origin = [&](HWND parent) {
+        POINT p{find.rect.left, find.rect.top};
+        ScreenToClient(parent, &p);
+        return p;
+    };
     if (defView && childWorker) {
         makeChild(progman);
-        SetWindowPos(hwnd, defView, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+        const POINT p = origin(progman);
+        SetWindowPos(hwnd, defView, p.x, p.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
         return QStringLiteral("Progman (24H2+), sous SHELLDLL_DefView");
     }
 
@@ -172,7 +159,8 @@ QString Native::attachToDesktop(QQuickWindow *window)
     }, reinterpret_cast<LPARAM>(&worker));
     if (worker) {
         makeChild(worker);
-        SetWindowPos(hwnd, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+        const POINT p = origin(worker);
+        SetWindowPos(hwnd, HWND_TOP, p.x, p.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
         return QStringLiteral("WorkerW de premier niveau");
     }
     return {};
@@ -197,7 +185,36 @@ QStringList Native::wallpapers() const
 
 void Native::watchFrames(QQuickWindow *window)
 {
-    connect(window, &QQuickWindow::frameSwapped, this, [this] { ++m_frames; }, Qt::DirectConnection);
+    // Mesure de fluidité : intervalles entre images présentées. Une rafale (animation) se termine après 80 ms
+    // sans image ; on écrit alors son nombre d'images, l'intervalle moyen et le pire.
+    struct Burst { QElapsedTimer clock; qint64 last = -1; int frames = 0; double sum = 0, worst = 0; };
+    auto burst = std::make_shared<Burst>();
+    burst->clock.start();
+    const QString name = window->title().isEmpty() ? window->screen()->name() : window->title();
+    auto *flush = new QTimer(window);
+    flush->setSingleShot(true);
+    flush->setInterval(80); // plus court que le délai d'ouverture au survol (120 ms)
+    connect(flush, &QTimer::timeout, this, [burst, name] {
+        if (burst->frames >= 5)
+            qInfo().noquote() << QStringLiteral("Rafale %1 : %2 images, moyenne %3 ms, pire %4 ms")
+                                     .arg(name).arg(burst->frames).arg(burst->sum / (burst->frames - 1), 0, 'f', 2)
+                                     .arg(burst->worst, 0, 'f', 2);
+        burst->last = -1;
+        burst->frames = 0;
+        burst->sum = burst->worst = 0;
+    });
+    connect(window, &QQuickWindow::frameSwapped, this, [this, burst, flush] {
+        ++m_frames;
+        const qint64 now = burst->clock.nsecsElapsed();
+        if (burst->last >= 0) {
+            const double ms = (now - burst->last) / 1e6;
+            burst->sum += ms;
+            burst->worst = std::max(burst->worst, ms);
+        }
+        burst->last = now;
+        ++burst->frames;
+        QMetaObject::invokeMethod(flush, qOverload<>(&QTimer::start), Qt::QueuedConnection);
+    }, Qt::DirectConnection);
 }
 
 void Native::refreshStats()
@@ -229,31 +246,102 @@ void Native::refreshStats()
     emit statsChanged();
 }
 
-QString Native::framePath(qreal width, qreal height, qreal frame, qreal frameRadius, qreal drawerX,
-                          qreal drawerWidth, qreal drawerShown, qreal drawerRadius) const
+void Native::showFrame(QQuickWindow *drawerWindow, const QColor &color, bool blur, qreal frame, qreal frameRadius)
 {
-    return FrameShape{width, height, frame, frameRadius, drawerX, drawerWidth, drawerShown, drawerRadius}.toSvg();
+    if (!drawerWindow || m_frameSurfaces.contains(drawerWindow))
+        return;
+    auto *surface = new FrameSurface(drawerWindow->screen(), color, blur, frame, frameRadius);
+    surface->placeBelow(drawerWindow);
+    m_frameSurfaces.insert(drawerWindow, FrameEntry{surface});
+    connect(drawerWindow, &QObject::destroyed, this, [this, drawerWindow] {
+        delete m_frameSurfaces.take(drawerWindow).surface;
+    });
+    // La forme du flou n'est appliquée qu'une fois l'image Qt correspondante présentée : appliquée tout de suite,
+    // elle avait une image d'avance (bande floue visible au bord du tiroir pendant l'animation).
+    connect(drawerWindow, &QQuickWindow::frameSwapped, this, [this, drawerWindow] {
+        auto it = m_frameSurfaces.find(drawerWindow);
+        if (it == m_frameSurfaces.end() || !it->pending)
+            return;
+        it->pending = false;
+        it->surface->setBlurDrawer(it->x, it->w, it->shown, it->r);
+    }, Qt::QueuedConnection);
 }
 
-void Native::updateBlur(QQuickWindow *window, bool enabled, qreal frame, qreal frameRadius, qreal drawerX,
-                        qreal drawerWidth, qreal drawerShown, qreal drawerRadius)
+void Native::updateFrameBlur(QQuickWindow *drawerWindow, qreal drawerX, qreal drawerWidth, qreal drawerShown,
+                             qreal drawerRadius)
 {
-    BlurSurface *blur = m_blurs.value(window);
-    if (!enabled) {
-        if (blur)
-            blur->setVisible(false);
+    auto it = m_frameSurfaces.find(drawerWindow);
+    if (it == m_frameSurfaces.end())
         return;
-    }
-    if (!blur) {
-        blur = new BlurSurface(window);
-        m_blurs.insert(window, blur);
-        connect(window, &QObject::destroyed, this, [this, window] { delete m_blurs.take(window); });
-        // La forme du flou n'est appliquée qu'une fois l'image Qt correspondante présentée : appliquée tout de
-        // suite, elle avait une image d'avance (bande floue visible au bord du tiroir pendant l'animation).
-        connect(window, &QQuickWindow::frameSwapped, this, [blur] { blur->applyPendingShape(); },
-                Qt::DirectConnection);
-    }
-    blur->setPendingShape(FrameShape{double(window->width()), double(window->height()), frame, frameRadius, drawerX,
-                                     drawerWidth, drawerShown, drawerRadius});
-    blur->setVisible(true);
+    it->pending = true;
+    it->x = drawerX;
+    it->w = drawerWidth;
+    it->shown = drawerShown;
+    it->r = drawerRadius;
+}
+
+void Native::setSystemWallpaper(const QString &url)
+{
+    const std::wstring path = QDir::toNativeSeparators(QUrl(url).toLocalFile()).toStdWString();
+    if (path.empty())
+        return;
+    // Fil à part : l'appel COM va jusqu'à l'Explorateur, qui décode et repeint son fond (invisible, sous le nôtre).
+    QPointer<Native> self(this);
+    std::thread([self, path, url] {
+        auto done = [&] {
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [self, url] {
+                if (self)
+                    emit self->systemWallpaperApplied(url);
+            }, Qt::QueuedConnection);
+        };
+        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+            return;
+        IDesktopWallpaper *dw = nullptr;
+        if (SUCCEEDED(CoCreateInstance(__uuidof(DesktopWallpaper), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dw)))) {
+            // Déjà posé partout, avec le bon cadrage : rien à faire (évite à l'Explorateur de tout repeindre).
+            bool same = true;
+            UINT count = 0;
+            dw->GetMonitorDevicePathCount(&count);
+            for (UINT i = 0; i < count && same; ++i) {
+                LPWSTR monitor = nullptr, current = nullptr;
+                if (SUCCEEDED(dw->GetMonitorDevicePathAt(i, &monitor))
+                    && SUCCEEDED(dw->GetWallpaper(monitor, &current)) && current)
+                    same = _wcsicmp(current, path.c_str()) == 0;
+                CoTaskMemFree(current);
+                CoTaskMemFree(monitor);
+            }
+            DESKTOP_WALLPAPER_POSITION position = DWPOS_FILL;
+            dw->GetPosition(&position);
+            if (!same || position != DWPOS_FILL) {
+                dw->SetPosition(DWPOS_FILL); // même cadrage que le nôtre (couvrir, centré)
+                dw->SetWallpaper(nullptr, path.c_str());
+            }
+            dw->Release();
+        }
+        // Windows 11 garde un fond par bureau virtuel : on l'écrit pour chacun (relu par l'Explorateur).
+        HKEY root = nullptr;
+        const wchar_t *key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, key, 0, KEY_READ, &root) == ERROR_SUCCESS) {
+            BYTE ids[16 * 64];
+            DWORD size = sizeof(ids);
+            if (RegQueryValueExW(root, L"VirtualDesktopIDs", nullptr, nullptr, ids, &size) == ERROR_SUCCESS) {
+                for (DWORD i = 0; i + 16 <= size; i += 16) {
+                    GUID id;
+                    memcpy(&id, ids + i, 16);
+                    wchar_t guid[64];
+                    StringFromGUID2(id, guid, 64);
+                    const std::wstring sub = std::wstring(L"Desktops\\") + guid;
+                    HKEY desk = nullptr;
+                    if (RegOpenKeyExW(root, sub.c_str(), 0, KEY_SET_VALUE, &desk) == ERROR_SUCCESS) {
+                        RegSetValueExW(desk, L"Wallpaper", 0, REG_SZ, reinterpret_cast<const BYTE *>(path.c_str()),
+                                       DWORD((path.size() + 1) * sizeof(wchar_t)));
+                        RegCloseKey(desk);
+                    }
+                }
+            }
+            RegCloseKey(root);
+        }
+        CoUninitialize();
+        done();
+    }).detach();
 }
