@@ -1,93 +1,68 @@
 # Contexte et décisions
 
-> Passage de relais : ce qui a été décidé avant le premier code, pourquoi, et par où commencer.
-> À lire après `CLAUDE.md`. On le met à jour quand une décision change ; quand il n'apprend plus rien que le
-> dépôt ne dise déjà, on le supprime.
-> État au 11 novembre 2026.
+> Passage de relais : ce qui a été décidé, pourquoi, et par où reprendre. À lire après `CLAUDE.md`. On le met à
+> jour quand une décision change.
+> État au 1er décembre 2026.
 
 ## 1. D'où vient le projet
 
 L'idée de départ du propriétaire : un OS avec le feeling et les performances d'Arch Linux + Caelestia, et la
 simplicité de Windows (jouer à League of Legends, lancer un `.exe`, ne pas vivre dans un terminal).
 
-## 2. Décisions prises, dans l'ordre
+## 2. Décisions en vigueur
 
-1. **Pas une distribution Linux.** La première piste était une distribution basée sur Arch. Elle a été abandonnée :
-   League of Legends exige Riot Vanguard, un anti-triche au niveau du noyau Windows, que Riot ne porte pas sur
-   Linux. Le propriétaire a tranché : **Vanguard est la priorité n° 1**, donc la base est Windows 11 et Azuria est
-   une surcouche. Conséquences : les `.exe` et les jeux marchent d'office ; les performances d'Arch sont perdues.
-2. **Le terme juste est « environnement de bureau pour Windows 11 »**, pas « OS ».
-3. **DA Encre, pas Caelestia.** Une DA reprise à l'identique de Caelestia a été rédigée puis écartée : son dépôt
-   est sous GPL-3.0, et le propriétaire ne veut pas d'un clone. On garde ses idées (tableau de bord à onglets,
-   panneaux à gauche et à droite), jamais son code ni ses fichiers.
-4. **Le verre flouté est la signature.** C'est ce que le propriétaire trouve le plus réussi ; il passe avant le
-   reste de l'apparence.
-5. **Fluide et agréable, sans surcharge** : transitions courtes, aucun rebond (section 11 de `docs/da.md`).
-6. **Dépôt public**, destiné à être montré sur un CV : historique git propre, règles de `docs/git.md`.
-7. **Technologie : C# .NET 8 (cœur natif) + WebView2 (interface HTML/CSS).** Décidé après le prototype,
-   critère « optimisé avant tout » du propriétaire. Détail et alternatives écartées dans `docs/techno.md`.
+1. **Pas une distribution Linux** (11 novembre 2026). League of Legends exige Riot Vanguard, qui n'existe que
+   sous Windows : **Vanguard est la priorité n° 1**, la base est Windows 11, et Azuria est une surcouche, un
+   « environnement de bureau pour Windows 11 ».
+2. **Le feeling exact de Caelestia** (1er décembre 2026). Le propriétaire jugeait le premier Azuria « à moitié
+   cuit » : peu de fonctions utiles au quotidien, et un PC qui rame (le changement de fond d'écran saccade). Le
+   cap devient un équivalent de Caelestia pour Windows ; Azuria s'en écartera plus tard. Inventaire dans
+   `docs/caelestia-veille.md`.
+3. **Réécriture sans reprise de code** (1er décembre 2026). Caelestia est sous GPL-3.0. Le propriétaire a
+   préféré refaire d'après les vidéos, la doc et l'usage, plutôt que de passer Azuria sous GPL. La règle de salle
+   blanche est dans `CLAUDE.md`.
+4. **DA « Material You »** (1er décembre 2026), qui remplace la DA « Encre » : couleurs tirées du fond, surfaces
+   opaques par défaut, **verre flouté en option** (`docs/da.md`).
+5. **Fond d'écran dessiné par Azuria** dans le `WorkerW` de l'Explorateur (1er décembre 2026). C'est accordé au
+   titre des règles Vanguard : ce n'est ni de l'injection ni un pilote.
+6. **Technologie : C++20 + Qt 6.8 LTS (QML)** (1er décembre 2026). Elle remplace C# .NET 8 + WebView2, après un
+   audit qui a trouvé la cause des ralentissements : 8 WebView2, des minuteurs permanents, des animations par
+   `SetWindowPos`. Le choix entre Qt, Avalonia et une solution sans boîte à outils a été tranché par le
+   propriétaire, au critère « le plus léger possible sans y passer des années ». Détails dans `docs/techno.md`.
+7. **Dépôt public**, montré sur un CV : historique propre, règles de `docs/git.md`.
 
 ## 3. Ce qui n'est pas décidé
 
-- **La disposition du shell** de la section 9 de `docs/da.md` (barre en haut, contenu des panneaux) : proposition
-  de Claude, pas encore validée par le propriétaire.
-- **Organisation des panneaux façon Caelestia** (demande du propriétaire, 12 nov. 2026) : barre verticale à
-  gauche, tableau de bord en haut, lanceur en bas, panneau droit ; tous en « tiroirs » collés aux bords, avec
-  congés concaves, couleurs et typo de la DA Encre. Les idées seulement, aucun code ni fichier de Caelestia.
-  Les deux écrans forment une seule zone. Acté dans la DA §9. (Après la barre « dynamic island » puis la barre
-  révélée au bord haut, essayées avant.)
-- **La licence** du dépôt, et le README.
-- **Le gestionnaire de fenêtres** (pavage) : en écrire un, ou s'appuyer sur un existant dont la licence le permet.
-- **Les règles anti-triche de `CLAUDE.md`** (aucun pilote, aucune injection, ne pas toucher à Secure Boot ni au
-  TPM) : déduction prudente de Claude, pas une liste publiée par Riot. Le propriétaire ne les a pas contestées.
+- **La licence** du dépôt, et le README. C'est à trancher avant la release `v0.2.0` (plan, phase 11). Qt est lié
+  dynamiquement (LGPL), donc le choix reste libre.
+- **Les bannières de notification de Windows** : peut-on les masquer proprement au profit de celles d'Azuria ?
+  C'est à essayer en phase 7, puis à trancher avec le propriétaire.
+- **Les règles anti-triche de `CLAUDE.md`** sont une déduction prudente de Claude, pas une liste publiée par Riot.
+  Le propriétaire ne les a pas contestées. L'essai réel avec Vanguard est prévu en phase 11, et plus tôt si
+  possible.
 
-## 4. Première étape : le prototype du verre flouté
+## 4. Où on en est
 
-Objectif : une fenêtre à nous, sur un vrai Windows 11, qui floute ce qui est derrière elle, avec la recette de la
-section 6 de `docs/da.md`. Point de départ : `docs/flou-windows.md`.
+- **Le premier Azuria** (C# + WebView2, `src/Azuria.Shell`, PR #2 à #18) fonctionne : cadre, barre, popouts,
+  tableau de bord, panneau droit, lanceur, pavage, zone de notification, terminal, réglages. Il reste la
+  **référence fonctionnelle** : son dossier `Native/` sert de spécification au cœur C++. Il sera supprimé en
+  phase 7 du plan.
+- **Prochaine étape : la phase 0 de `docs/plan-refonte.md`.** Il faut installer les outils (Build Tools, Qt),
+  monter un banc d'essai Qt qui prouve la fenêtre transparente, les tiroirs, les clics qui traversent, le fond
+  dans le WorkerW et le flou optionnel, puis le faire juger par le propriétaire devant l'écran.
+- **Les références visuelles** sont dans `References/caelestia-references.zip`, hors git : elles voyagent par
+  l'instantané privé. Le propriétaire peut y ajouter ses propres vidéos de Caelestia, qui sont les meilleures
+  références.
 
-Questions auxquelles le prototype doit répondre, dans cet ordre :
+## 5. Conditions de travail
 
-1. **Rayon libre.** La DA demande des rayons de 14 à 22 ; l'Acrylic de DWM n'offre que les coins de Windows
-   (environ 8). Pistes à essayer : découpe par région de fenêtre ; ou composer le flou nous-mêmes avec
-   `Windows.UI.Composition` (pinceau d'arrière-plan de l'hôte + effet de flou gaussien, découpé en rectangle
-   arrondi), ce qui donnerait aussi un rayon de flou réglable. Aucune de ces pistes n'a été testée.
-2. **Fenêtres sans cadre.** La barre et les panneaux ne sont pas des fenêtres classiques : pas de barre de titre,
-   toujours au-dessus, hors de la barre des tâches. `docs/flou-windows.md` montre que le flou DWM tient au cadre
-   natif : il faut vérifier ce qui reste possible pour ce type de fenêtre.
-3. **Fluidité** pendant un glissé de panneau de 0,20 s, flou actif, y compris sur carte graphique intégrée.
-4. **Repli** quand les effets de transparence de Windows sont coupés.
-
-Si le rayon libre s'avère impossible, on ne bricole pas : on le dit au propriétaire, et on ajuste la DA (rayons)
-plutôt que le flou, qui est prioritaire.
-
-Les deux documents se contredisent sur un point à trancher par un essai : `docs/da.md` (section 13) suppose qu'on
-peut colorer la bordure de la fenêtre active d'une autre application ; `docs/flou-windows.md` (section 6) pense
-que Windows le refusera.
-
-À chaque résultat, mettre à jour le tableau de la section 13 de `docs/da.md`.
-
-## 5. Ensuite
-
-Ordre envisagé, à revoir après le prototype :
-
-1. Choix de la technologie, squelette du projet et CI (build Windows à chaque PR, en artefact).
-2. Barre.
-3. Panneaux gauche et droit, tableau de bord.
-4. Pavage des fenêtres et bureaux.
-5. Réglages, puis installeur.
-
-Le test avec League of Legends demande une **vraie machine** : Vanguard refuse les machines virtuelles. Il est à
-faire dès que la barre existe, pour confirmer tôt qu'Azuria ne gêne pas l'anti-triche.
-
-## 6. Conditions de travail
-
-- Le PC de développement d'origine est sous Arch Linux + Hyprland + Caelestia : rien de ce qui touche à Windows
-  n'a pu y être testé. Tout ce que les documents disent de Windows est une hypothèse tant qu'un essai ne l'a pas
-  confirmé.
-- Le travail continue sur un PC Windows 11, où l'on peut compiler, lancer et regarder le résultat.
-- Une image vue à travers un bureau à distance (Parsec) est compressée : le jugement final sur le flou et la
-  fluidité se fait devant l'écran de la machine.
-- Les commits du dépôt utilisent l'adresse « noreply » GitHub du propriétaire, pas son adresse personnelle. Sur
-  une nouvelle machine : `git config user.email` dans le dépôt, avec cette même adresse (visible dans
-  `git log`).
+- **Deux machines.**
+  - Le PC fixe Windows 11 (build 26300, RX 6600) a un **affichage virtuel Parsec**, qui empêche le flou des
+    fenêtres d'autres applis : on n'y juge pas le flou.
+  - Le portable (iGPU Radeon + RTX 3060, sans Parsec) sert à juger le flou et la fluidité sur iGPU.
+- **Le jugement final** sur le rendu et la fluidité se fait devant l'écran physique, pas à travers Parsec.
+- **Le propriétaire a encore Caelestia sur son PC Arch** : il peut filmer un comportement précis à la demande.
+- Les commits du dépôt utilisent l'adresse « noreply » GitHub du propriétaire. Sur une nouvelle machine :
+  `git config user.email` avec cette même adresse (visible dans `git log`).
+- **Le push échoue en mode auto** (Git Credential Manager demande un terminal) : donner la commande au
+  propriétaire.
