@@ -2,7 +2,7 @@
 
 > Retour d'expérience de Manhwadle (Electron), dont la version Windows affiche le bureau flouté derrière le jeu.
 > Le rendu a été validé par le propriétaire sur un vrai Windows 11. Ce document sert de point de départ au
-> prototype « verre flouté » de `docs/da.md` (section 13) ; ce qui n'a pas été vérifié est marqué **à vérifier**.
+> prototype « verre flouté » de `docs/da.md` (§10, mode transparent) ; ce qui n'a pas été vérifié est marqué **à vérifier**.
 
 ## 1. Le principe
 
@@ -122,4 +122,4 @@ désactive aussi souvent la transparence.
 - [ ] Fond de l'interface transparent, teinte apportée par un voile translucide.
 - [ ] Lisible avec les effets de transparence désactivés.
 - [ ] Fluide pendant un déplacement de fenêtre (à mesurer aussi sur carte graphique intégrée).
-- [ ] Mettre à jour le tableau de la section 13 de `docs/da.md` avec le résultat.
+- [ ] Mettre à jour le tableau du §10 de `docs/da.md` avec le résultat.
