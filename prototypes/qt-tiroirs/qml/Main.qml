@@ -19,7 +19,7 @@ QtObject {
         delegate: BackgroundWindow {
             required property var modelData
             targetScreen: modelData
-            source: root.wallpaper
+            source: Qt.application.arguments.indexOf("--fond-vide") >= 0 ? "" : root.wallpaper
         }
     }
 
