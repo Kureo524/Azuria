@@ -4,3 +4,7 @@ obj/
 
 # Build locale pour tester à la main (hors dépôt).
 build/
+
+# Sorties CMake (Qt) : build, déploiement.
+out/
+aqtinstall.log
