@@ -1,4 +1,6 @@
 #include "native.h"
+#include "blursurface.h"
+#include "frameshape.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -225,4 +227,33 @@ void Native::refreshStats()
                   .arg(cpuPct, 0, 'f', 2)
                   .arg(m_frames);
     emit statsChanged();
+}
+
+QString Native::framePath(qreal width, qreal height, qreal frame, qreal frameRadius, qreal drawerX,
+                          qreal drawerWidth, qreal drawerShown, qreal drawerRadius) const
+{
+    return FrameShape{width, height, frame, frameRadius, drawerX, drawerWidth, drawerShown, drawerRadius}.toSvg();
+}
+
+void Native::updateBlur(QQuickWindow *window, bool enabled, qreal frame, qreal frameRadius, qreal drawerX,
+                        qreal drawerWidth, qreal drawerShown, qreal drawerRadius)
+{
+    BlurSurface *blur = m_blurs.value(window);
+    if (!enabled) {
+        if (blur)
+            blur->setVisible(false);
+        return;
+    }
+    if (!blur) {
+        blur = new BlurSurface(window);
+        m_blurs.insert(window, blur);
+        connect(window, &QObject::destroyed, this, [this, window] { delete m_blurs.take(window); });
+        // La forme du flou n'est appliquée qu'une fois l'image Qt correspondante présentée : appliquée tout de
+        // suite, elle avait une image d'avance (bande floue visible au bord du tiroir pendant l'animation).
+        connect(window, &QQuickWindow::frameSwapped, this, [blur] { blur->applyPendingShape(); },
+                Qt::DirectConnection);
+    }
+    blur->setPendingShape(FrameShape{double(window->width()), double(window->height()), frame, frameRadius, drawerX,
+                                     drawerWidth, drawerShown, drawerRadius});
+    blur->setVisible(true);
 }

@@ -27,7 +27,10 @@ Window {
     readonly property real drawerRadius: 28
     // --contraste : cadre clair, pour juger la forme sur des fenêtres sombres.
     readonly property bool contrast: Qt.application.arguments.indexOf("--contraste") >= 0
-    readonly property color surface: contrast ? "#8a7fae" : "#1d1b20"
+    // --flou : mode « transparence » (docs/da.md §9) : surface à 0,85, flou de Windows dessous.
+    readonly property bool blur: Qt.application.arguments.indexOf("--flou") >= 0
+    readonly property color surfaceOpaque: contrast ? "#8a7fae" : "#1d1b20"
+    readonly property color surface: blur ? Qt.rgba(surfaceOpaque.r, surfaceOpaque.g, surfaceOpaque.b, 0.85) : surfaceOpaque
     readonly property color surfaceContainer: "#2b2930"
     readonly property color surfaceText: "#e6e0e9"
     readonly property color surfaceText2: "#cac4d0"
@@ -60,35 +63,17 @@ Window {
             updateShape()        // la zone cliquable prend tout de suite la taille finale
     }
     onOpennessChanged: if (!open && openness === 0) updateShape()
+    onDrawerShownChanged: updateBlur()
+
+    function updateBlur() {
+        Native.updateBlur(win, blur, frame, frameRadius, drawerX, drawerWidth, drawerShown, drawerRadius)
+    }
 
     function updateShape() {
         // La région coupe aussi le rendu : elle englobe les congés concaves, de part et d'autre du tiroir.
         const drawers = open ? [{ x: drawerX - frameRadius, y: frame, width: drawerWidth + 2 * frameRadius,
                                   height: drawerHeight, radius: drawerRadius }] : []
         Native.setInputShape(win, frame, frameRadius, drawers)
-    }
-
-    // Chemin SVG : rectangle de l'écran, moins le trou intérieur ; le trou a une encoche là où le tiroir
-    // descend. Remplissage pair-impair : il reste le cadre et le tiroir, d'un seul tenant.
-    function framePath(w, h, t, R, xl, dw, dh, r) {
-        const xr = xl + dw
-        const yt = t
-        const e = Math.max(0, dh)
-        const f = Math.min(R, e / 2)          // congé concave cadre ↔ tiroir
-        const rr = Math.min(r, e / 2, dw / 2) // coins du tiroir
-        let p = `M0 0 H${w} V${h} H0 Z `
-        p += `M${t + R} ${yt} `
-        if (e > 0.5) {
-            p += `L${xl - f} ${yt} A${f} ${f} 0 0 1 ${xl} ${yt + f} `
-            p += `L${xl} ${yt + e - rr} A${rr} ${rr} 0 0 0 ${xl + rr} ${yt + e} `
-            p += `L${xr - rr} ${yt + e} A${rr} ${rr} 0 0 0 ${xr} ${yt + e - rr} `
-            p += `L${xr} ${yt + f} A${f} ${f} 0 0 1 ${xr + f} ${yt} `
-        }
-        p += `L${w - t - R} ${yt} A${R} ${R} 0 0 1 ${w - t} ${yt + R} `
-        p += `L${w - t} ${h - t - R} A${R} ${R} 0 0 1 ${w - t - R} ${h - t} `
-        p += `L${t + R} ${h - t} A${R} ${R} 0 0 1 ${t} ${h - t - R} `
-        p += `L${t} ${yt + R} A${R} ${R} 0 0 1 ${t + R} ${yt} Z`
-        return p
     }
 
     Shape {
@@ -99,8 +84,9 @@ Window {
             strokeWidth: -1
             fillRule: ShapePath.OddEvenFill
             PathSvg {
-                path: win.framePath(win.width, win.height, win.frame, win.frameRadius,
-                                    win.drawerX, win.drawerWidth, win.drawerShown, win.drawerRadius)
+                // Forme définie une seule fois en C++ (FrameShape) : la même sert au découpage du flou.
+                path: Native.framePath(win.width, win.height, win.frame, win.frameRadius,
+                                       win.drawerX, win.drawerWidth, win.drawerShown, win.drawerRadius)
             }
         }
     }
@@ -218,5 +204,6 @@ Window {
         Native.prepareOverlay(win)
         Native.watchFrames(win)
         updateShape()
+        updateBlur()
     }
 }

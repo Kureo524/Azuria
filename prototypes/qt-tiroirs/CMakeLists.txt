@@ -18,6 +18,10 @@ qt_add_executable(qt-tiroirs WIN32
     wallpapercache.cpp
     wallpaperlayer.h
     wallpaperlayer.cpp
+    frameshape.h
+    frameshape.cpp
+    blursurface.h
+    blursurface.cpp
     third_party/bc7enc/bc7enc.c
 )
 
@@ -31,7 +35,7 @@ qt_add_qml_module(qt-tiroirs
 )
 
 target_compile_definitions(qt-tiroirs PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(qt-tiroirs PRIVATE Qt6::Quick Qt6::GuiPrivate user32 gdi32 dwmapi psapi d3d11)
+target_link_libraries(qt-tiroirs PRIVATE Qt6::Quick Qt6::GuiPrivate user32 gdi32 dwmapi psapi d3d11 d2d1 windowsapp CoreMessaging)
 
 if(MSVC)
     target_compile_options(qt-tiroirs PRIVATE /W3 /utf-8 /permissive-)
