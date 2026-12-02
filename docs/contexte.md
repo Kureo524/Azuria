@@ -53,8 +53,10 @@ simplicité de Windows (jouer à League of Legends, lancer un `.exe`, ne pas viv
 - **La phase 1 est fusionnée** (PR #21 et #22, 2 décembre 2026) : socle C++/Qt, thème, config, CLI, galerie,
   services son, alimentation, bureaux virtuels et garde des jeux.
 - **Phase 2** : le cadre, les tiroirs vides sur les quatre bords, la réservation des bords et l'effacement devant
-  un jeu sont fusionnés (PR #23). Le pavage est porté sur `feature/pavage-qt` (`src/core/tiler.*`, `tiling.*`,
-  `standins.*`).
+  un jeu sont fusionnés (PR #23), le pavage aussi (PR #24).
+- **Phase 3 en cours** (`feature/fond-azuria`) : le changement de fond en fondu, posé chez Windows pour tous les
+  bureaux et l'écran de verrouillage (`src/core/wallpaper.*`, `src/shell/wallpaper/`). L'horloge et le
+  visualiseur (`background.*`) viendront dans une PR à part.
 - **Les références visuelles** sont dans `References/caelestia-references.zip`, hors git : elles voyagent par
   l'instantané privé. Le propriétaire peut y ajouter ses propres vidéos de Caelestia, qui sont les meilleures
   références.

@@ -8,6 +8,9 @@ qt_add_executable(azuria WIN32
     frame/frameshape.h frame/frameshape.cpp
     frame/framesurface.h frame/framesurface.cpp
     frame/frames.h frame/frames.cpp
+    wallpaper/background.h wallpaper/background.cpp
+    wallpaper/wallpapercache.h wallpaper/wallpapercache.cpp
+    wallpaper/wallpaperlayer.h wallpaper/wallpaperlayer.cpp
     azuria.rc
 )
 target_include_directories(azuria PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} frame)
@@ -32,6 +35,8 @@ qt_add_qml_module(azuria
         qml/frame/Drawers.qml
         qml/frame/Placeholder.qml
         qml/frame/ScreenDrawers.qml
+        qml/wallpaper/WallpaperFade.qml
+        qml/wallpaper/WallpaperRoot.qml
     RESOURCES
         assets/fonts/GoogleSansFlex.ttf
         assets/fonts/Rubik.ttf
@@ -39,7 +44,7 @@ qt_add_qml_module(azuria
 )
 
 target_compile_definitions(azuria PRIVATE AZURIA_VERSION="${PROJECT_VERSION}")
-target_link_libraries(azuria PRIVATE azuria_core Qt6::Quick Qt6::Concurrent
+target_link_libraries(azuria PRIVATE azuria_core bc7enc Qt6::Quick Qt6::GuiPrivate Qt6::Concurrent d3d11
     psapi user32 gdi32 dwmapi d2d1 windowsapp CoreMessaging)
 
 install(TARGETS azuria RUNTIME DESTINATION .)

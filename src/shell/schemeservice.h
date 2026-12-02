@@ -29,6 +29,8 @@ public:
     bool dark() const { return m_dark; }
     // D'où vient la couleur source : chemin du fond d'écran, ou « couleur choisie ».
     QString origin() const { return m_origin; }
+    // Le fond de Windows vient de changer : en mode « dynamic », la couleur source est recalculée (transition).
+    void refresh() { reconfigure(); }
 
 signals:
     void changed();

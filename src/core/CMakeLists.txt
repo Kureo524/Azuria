@@ -14,8 +14,9 @@ add_library(azuria_core STATIC
     standins.h standins.cpp
     tiler.h tiler.cpp
     tiling.h tiling.cpp
+    wallpaper.h wallpaper.cpp
 )
 target_include_directories(azuria_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(azuria_core
     PUBLIC Qt6::Core Qt6::Gui Qt6::Network
-    PRIVATE material_color_utilities ole32 user32 shell32 advapi32 dwmapi shcore)
+    PRIVATE material_color_utilities ole32 user32 shell32 advapi32 dwmapi shcore windowsapp)
