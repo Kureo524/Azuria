@@ -1,5 +1,7 @@
 #include "cli.h"
 
+#include <QFileInfo>
+
 #include "scheme.h"
 
 namespace azuria::cli {
@@ -96,8 +98,9 @@ Command parse(const QStringList &args)
         if (args.value(1) == QLatin1StringView("-f")) {
             if (args.size() != 3)
                 return fail(QStringLiteral("usage : azuria wallpaper -f <fichier>"));
+            // Chemin absolu, résolu ici : le shell ne tourne pas dans le dossier de la console.
             return Command{QStringLiteral("wallpaper"), QStringLiteral("file"),
-                           {{QStringLiteral("file"), args.at(2)}}, {}};
+                           {{QStringLiteral("file"), QFileInfo(args.at(2)).absoluteFilePath()}}, {}};
         }
         return fail(QStringLiteral("usage : azuria wallpaper -f <fichier> | -r"));
     }

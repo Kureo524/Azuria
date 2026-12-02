@@ -1,3 +1,4 @@
+#include <QFileInfo>
 #include <QTest>
 
 #include "cli.h"
@@ -35,6 +36,8 @@ private slots:
         const Command file = parse({"wallpaper", "-f", "C:/fond.png"});
         QVERIFY(file.isValid());
         QCOMPARE(file.action, QStringLiteral("file"));
+        // Un chemin relatif est rendu absolu chez le client (le shell tourne ailleurs).
+        QVERIFY(QFileInfo(parse({"wallpaper", "-f", "fond.png"}).options.value("file").toString()).isAbsolute());
         QCOMPARE(file.options.value("file").toString(), QStringLiteral("C:/fond.png"));
         QCOMPARE(parse({"wallpaper", "-r"}).action, QStringLiteral("random"));
         QVERIFY(!parse({"wallpaper"}).isValid());

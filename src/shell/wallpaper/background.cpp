@@ -1,0 +1,94 @@
+#include "background.h"
+
+#include <QGuiApplication>
+#include <QScreen>
+#include <qscreen_platform.h>
+
+#include <windows.h>
+
+namespace {
+
+// Les écrans de Qt.application.screens sont des QQuickScreenInfo : on retrouve le QScreen par sa position.
+QScreen *toScreen(QObject *info)
+{
+    if (auto *screen = qobject_cast<QScreen *>(info))
+        return screen;
+    if (!info)
+        return nullptr;
+    const QPoint topLeft(info->property("virtualX").toInt(), info->property("virtualY").toInt());
+    for (QScreen *screen : QGuiApplication::screens())
+        if (screen->geometry().topLeft() == topLeft)
+            return screen;
+    return nullptr;
+}
+
+bool monitorRect(QObject *screenInfo, RECT *out)
+{
+    QScreen *screen = toScreen(screenInfo);
+    auto *ws = screen ? screen->nativeInterface<QNativeInterface::QWindowsScreen>() : nullptr;
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!ws || !GetMonitorInfoW(ws->handle(), &info))
+        return false;
+    *out = info.rcMonitor;
+    return true;
+}
+
+} // namespace
+
+QSize BackgroundService::screenPixelSize(QObject *screen) const
+{
+    RECT r{};
+    if (!monitorRect(screen, &r))
+        return {};
+    return QSize(r.right - r.left, r.bottom - r.top);
+}
+
+bool BackgroundService::attachToDesktop(QQuickWindow *window, QObject *screen)
+{
+    HWND hwnd = window ? reinterpret_cast<HWND>(window->winId()) : nullptr;
+    HWND progman = FindWindowW(L"Progman", nullptr);
+    RECT rect{};
+    if (!hwnd || !progman || !monitorRect(screen, &rect))
+        return false;
+
+    // Le parent : sous les icônes. Windows 11 24H2 et suivants : enfant de Progman, entre SHELLDLL_DefView (les
+    // icônes) et le WorkerW du fond. Avant : un WorkerW de premier niveau.
+    HWND defView = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
+    HWND childWorker = FindWindowExW(progman, nullptr, L"WorkerW", nullptr);
+    HWND parent = nullptr;
+    HWND insertAfter = HWND_TOP;
+    if (defView && childWorker) {
+        parent = progman;
+        insertAfter = defView;
+    } else {
+        // Demande à l'Explorateur de créer le WorkerW (message public, utilisé par Lively et Wallpaper Engine ; il
+        // ne charge rien dans l'Explorateur).
+        DWORD_PTR unused = 0;
+        SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, SMTO_NORMAL, 1000, &unused);
+        EnumWindows([](HWND top, LPARAM out) -> BOOL {
+            if (FindWindowExW(top, nullptr, L"SHELLDLL_DefView", nullptr)) {
+                *reinterpret_cast<HWND *>(out) = FindWindowExW(nullptr, top, L"WorkerW", nullptr);
+                return FALSE;
+            }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&parent));
+    }
+    if (!parent)
+        return false;
+
+    if (GetParent(hwnd) != parent) {
+        LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        style = (style & ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME)) | WS_CHILD;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        ex = (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+        SetParent(hwnd, parent);
+    }
+    POINT p{rect.left, rect.top};
+    ScreenToClient(parent, &p);
+    SetWindowPos(hwnd, insertAfter, p.x, p.y, rect.right - rect.left, rect.bottom - rect.top,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+    return true;
+}

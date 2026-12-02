@@ -16,6 +16,9 @@
 #include "ipc.h"
 #include "schemeservice.h"
 #include "tiler.h"
+#include "wallpaper.h"
+#include "wallpaper/background.h"
+#include "wallpaper/wallpapercache.h"
 
 // Mouvement pour le QML (singleton Motion) : les ressorts M3, avec l'échelle d'animation de la config
 // (appearance.anim.scale ; 0 = sans animation).
@@ -81,8 +84,12 @@ private:
     std::unique_ptr<azuria::GameGuard> m_game;
     std::unique_ptr<FrameService> m_frames;
     std::unique_ptr<azuria::Tiler> m_tiler;
+    std::unique_ptr<azuria::WallpaperService> m_wallpapers;
+    BackgroundService m_background;
+    WallpaperCache m_wallpaperCache;
     azuria::ipc::Server m_ipc;
     QQmlApplicationEngine m_engine;
     QPointer<QQuickWindow> m_gallery;
+    std::unique_ptr<QObject> m_wallpaperFades; // wallpaper/WallpaperRoot.qml : un fondu par écran
     std::unique_ptr<QObject> m_drawers;   // Frame/Drawers.qml : les tiroirs de chaque écran
 };

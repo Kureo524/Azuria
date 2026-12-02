@@ -9,6 +9,7 @@
 
 #include "scheme.h"
 #include "springs.h"
+#include "wallpaper/wallpaperlayer.h"
 
 Motion::Motion(azuria::Config *config, QObject *parent) : QObject(parent), m_config(config)
 {
@@ -71,6 +72,9 @@ bool Shell::start()
     border();
     connect(&m_scheme, &SchemeService::paletteStepped, m_tiler.get(), border);
     connect(m_frames.get(), &FrameService::workAreaChanged, m_tiler.get(), &azuria::Tiler::relayout);
+    // Fonds : une fois le fond posé chez Windows, le schéma « dynamic » en tire sa couleur (transition 400 ms).
+    m_wallpapers = std::make_unique<azuria::WallpaperService>(&m_config);
+    connect(m_wallpapers.get(), &azuria::WallpaperService::applied, this, [this] { m_scheme.refresh(); });
 
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Audio", m_audio.get());
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Power", m_power.get());
@@ -81,6 +85,16 @@ bool Shell::start()
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Motion", &m_motion);
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Shell", this);
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Frames", m_frames.get());
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Wallpapers", m_wallpapers.get());
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Background", &m_background);
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "WallpaperCache", &m_wallpaperCache);
+    qmlRegisterType<WallpaperLayer>("Azuria.Native", 1, 0, "WallpaperLayer");
+
+    // Un fondu par écran pour les changements de fond (au repos, c'est Windows qui affiche le fond).
+    QQmlComponent fades(&m_engine, QStringLiteral("Azuria"), QStringLiteral("WallpaperRoot"));
+    m_wallpaperFades.reset(fades.create());
+    if (!m_wallpaperFades)
+        qWarning().noquote() << fades.errorString();
 
     // Les tiroirs de chaque écran (le cadre, lui, est déjà dessiné par FrameService).
     QQmlComponent drawers(&m_engine, QStringLiteral("Azuria"), QStringLiteral("Drawers"));
@@ -178,7 +192,18 @@ azuria::ipc::Reply Shell::handle(const azuria::cli::Command &c)
         m_frames->toggle(panel);
         return {true, QStringLiteral("Tiroir « %1 » basculé.").arg(panel)};
     }
-    if (c.group == QLatin1StringView("wallpaper"))
-        return {false, QStringLiteral("Le changement de fond arrive en phase 3 (docs/plan-refonte.md).")};
+    if (c.group == QLatin1StringView("wallpaper")) {
+        if (m_game->gameActive())
+            return {false, QStringLiteral("Un jeu est au premier plan : le fond changera après la partie.")};
+        if (c.action == QLatin1StringView("random")) {
+            if (!m_wallpapers->requestRandom())
+                return {false, QStringLiteral("Aucun fond dans le dossier (Images\\Wallpapers, ou paths.wallpaperDir).")};
+            return {true, QStringLiteral("Fond : %1").arg(m_wallpapers->requested())};
+        }
+        const QString file = c.options.value("file").toString();
+        if (!m_wallpapers->request(file))
+            return {false, QStringLiteral("Image introuvable ou illisible : %1").arg(file)};
+        return {true, QStringLiteral("Fond : %1").arg(m_wallpapers->requested())};
+    }
     return {false, QStringLiteral("Commande inconnue.")};
 }
