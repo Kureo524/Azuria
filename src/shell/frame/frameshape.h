@@ -17,6 +17,7 @@ struct FrameShape
     double drawerWidth = 0;
     double drawerShown = 0;         // hauteur sortie (0 = rangé)
     double drawerRadius = 28;       // coins bas du tiroir
+    double frameLeft = -1;          // épaisseur du bord gauche (barre permanente) ; négative = celle du cadre
 
     FrameShape scaled(double factor) const;
 
@@ -31,6 +32,7 @@ template <typename Sink>
 void FrameShape::walk(Sink &&s) const
 {
     const double w = width, h = height, t = frame, R = frameRadius;
+    const double tl = frameLeft >= 0 ? frameLeft : frame; // bord gauche : la barre, s'il y en a une
     const double xl = drawerX, xr = drawerX + drawerWidth, e = drawerShown > 0 ? drawerShown : 0;
     const double f = e / 2 < R ? e / 2 : R;                                   // congé concave
     double rr = drawerRadius;
@@ -45,7 +47,7 @@ void FrameShape::walk(Sink &&s) const
     s.close();
 
     // Trou intérieur, dans le sens horaire, avec l'encoche du tiroir.
-    s.moveTo(t + R, t);
+    s.moveTo(tl + R, t);
     if (e > 0.5) {
         s.lineTo(xl - f, t);
         s.arcTo(xl, t + f, f, true);
@@ -60,9 +62,9 @@ void FrameShape::walk(Sink &&s) const
     s.arcTo(w - t, t + R, R, true);
     s.lineTo(w - t, h - t - R);
     s.arcTo(w - t - R, h - t, R, true);
-    s.lineTo(t + R, h - t);
-    s.arcTo(t, h - t - R, R, true);
-    s.lineTo(t, t + R);
-    s.arcTo(t + R, t, R, true);
+    s.lineTo(tl + R, h - t);
+    s.arcTo(tl, h - t - R, R, true);
+    s.lineTo(tl, t + R);
+    s.arcTo(tl + R, t, R, true);
     s.close();
 }

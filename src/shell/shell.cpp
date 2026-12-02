@@ -9,6 +9,7 @@
 
 #include "scheme.h"
 #include "springs.h"
+#include "bar/appiconprovider.h"
 #include "wallpaper/spectrumbars.h"
 #include "wallpaper/wallpaperlayer.h"
 
@@ -88,6 +89,28 @@ bool Shell::start()
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Motion", &m_motion);
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Shell", this);
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Frames", m_frames.get());
+
+    // Barre : fenêtre active et bureaux occupés, disposition clavier, réseau ; tout s'arrête devant un jeu.
+    m_windows = std::make_unique<azuria::WindowList>(m_desktops.get());
+    m_keyboard = std::make_unique<azuria::KeyboardService>();
+    m_network = std::make_unique<azuria::NetworkService>();
+    connect(m_game.get(), &azuria::GameGuard::changed, m_windows.get(), [this] {
+        m_windows->setSuspended(m_game->gameActive() || m_game->fullscreen());
+    });
+    m_windows->setSuspended(m_game->gameActive() || m_game->fullscreen());
+
+    // Ctrl+Win+→ sur le dernier bureau en crée un, jusqu'au nombre affiché dans la barre (bar.workspaces).
+    m_hotkeys = std::make_unique<azuria::Hotkeys>([this] {
+        const int count = m_desktops->count();
+        return m_desktops->current() == count - 1 && count < m_frames->workspaces();
+    });
+    auto hotkeysForGame = [this] { m_hotkeys->setEnabled(!m_game->gameActive() && !m_game->fullscreen()); };
+    connect(m_game.get(), &azuria::GameGuard::changed, m_hotkeys.get(), hotkeysForGame);
+    hotkeysForGame();
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Windows", m_windows.get());
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Keyboard", m_keyboard.get());
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Network", m_network.get());
+    m_engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider); // le moteur le possède
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Wallpapers", m_wallpapers.get());
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Background", &m_background);
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "WallpaperCache", &m_wallpaperCache);
@@ -123,6 +146,12 @@ bool Shell::start()
     m_wallpaperFades.reset(fades.create());
     if (!m_wallpaperFades)
         qWarning().noquote() << fades.errorString();
+
+    // La barre verticale, sur l'écran principal.
+    QQmlComponent bar(&m_engine, QStringLiteral("Azuria"), QStringLiteral("BarRoot"));
+    m_bar.reset(bar.create());
+    if (!m_bar)
+        qWarning().noquote() << bar.errorString();
 
     // Les tiroirs de chaque écran (le cadre, lui, est déjà dessiné par FrameService).
     QQmlComponent drawers(&m_engine, QStringLiteral("Azuria"), QStringLiteral("Drawers"));
@@ -268,8 +297,10 @@ azuria::ipc::Reply Shell::handle(const azuria::cli::Command &c)
     if (c.group == QLatin1StringView("shell") && c.action == QLatin1StringView("toggle")) {
         // Tiroirs vides de la phase 2 ; les autres panneaux arrivent avec leur phase.
         static const QStringList drawers = {QStringLiteral("dashboard"), QStringLiteral("launcher"),
-                                            QStringLiteral("sidebar"), QStringLiteral("bar")};
+                                            QStringLiteral("sidebar")};
         const QString panel = c.options.value("panel").toString();
+        if (panel == QLatin1StringView("bar"))
+            return {false, QStringLiteral("La barre est permanente (bar.persistent) ; le mode au survol viendra plus tard.")};
         if (!drawers.contains(panel))
             return {false, QStringLiteral("Le panneau « %1 » arrive en phase 7 (docs/plan-refonte.md).").arg(panel)};
         if (m_frames->suspended())

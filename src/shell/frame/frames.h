@@ -28,6 +28,10 @@ class FrameService : public QObject
     Q_PROPERTY(qreal thickness READ thickness NOTIFY geometryChanged)
     Q_PROPERTY(qreal rounding READ rounding NOTIFY geometryChanged)
     Q_PROPERTY(bool suspended READ suspended NOTIFY suspendedChanged)
+    // Largeur de la barre permanente (bar.width), 0 si elle n'est pas permanente (bar.persistent).
+    Q_PROPERTY(qreal barWidth READ barWidth NOTIFY geometryChanged)
+    // Nombre de bureaux affichés dans la barre (bar.workspaces).
+    Q_PROPERTY(int workspaces READ workspaces NOTIFY geometryChanged)
 
 public:
     FrameService(azuria::Config *config, SchemeService *scheme, azuria::GameGuard *game,
@@ -37,6 +41,13 @@ public:
     qreal thickness() const { return m_thickness; }
     qreal rounding() const { return m_rounding; }
     bool suspended() const { return m_suspended; }
+    qreal barWidth() const;
+    int workspaces() const { return m_workspaces; }
+    // La barre est sur cet écran (l'écran principal, si elle est permanente).
+    Q_INVOKABLE bool isBarScreen(QObject *screen) const;
+    // Fenêtre de la barre : mêmes styles qu'un tiroir (jamais activée, toujours au-dessus), posée sur le bord gauche
+    // de l'écran, pleine hauteur, en pixels physiques.
+    Q_INVOKABLE void placeBar(QQuickWindow *window, QObject *screen);
 
     // Fenêtre de tiroir : hors barre des tâches et d'Alt+Tab, jamais activée, toujours au-dessus. Masquée quand le
     // tiroir est rangé (elle rend alors sa mémoire graphique) ; un déclencheur natif la remplace sur la bande du
@@ -58,8 +69,8 @@ public:
     // Refait cadres et réservations (redémarrage de l'Explorateur, qui a oublié nos barres d'application).
     void reattach() { scheduleRebuild(); }
 
-    // Ouvre ou range le tiroir `panel` de l'écran sous le curseur (commande `azuria shell toggle`).
-    void toggle(const QString &panel);
+    // Ouvre ou range le tiroir `panel` de l'écran sous le curseur (commande `azuria shell toggle`, logo de la barre).
+    Q_INVOKABLE void toggle(const QString &panel);
 
 signals:
     void geometryChanged();
@@ -90,6 +101,9 @@ private:
     std::unordered_map<QQuickWindow *, std::unique_ptr<Trigger>> m_triggers;
     qreal m_thickness = 10;
     qreal m_rounding = 25;
+    bool m_barPersistent = true;
+    qreal m_barWidth = 48;
+    int m_workspaces = 5;
     bool m_suspended = false;
     bool m_rebuildPending = false;
     bool m_reservePending = false;

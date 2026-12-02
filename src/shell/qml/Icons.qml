@@ -77,6 +77,19 @@ QtObject {
         "wallpaper": "\ue1bc",
         "warning": "\uf083",
         "wifi": "\ue63e",
-        "wifi_off": "\ue648"
+        "wifi_off": "\ue648",
+        "network_wifi_1_bar": "\uebe4",
+        "network_wifi_2_bar": "\uebd6",
+        "network_wifi_3_bar": "\uebe1",
+        "signal_wifi_4_bar": "\uf065",
+        "signal_wifi_statusbar_not_connected": "\uf0ef",
+        "battery_0_bar": "\uebdc",
+        "battery_1_bar": "\uf09c",
+        "battery_2_bar": "\uf09d",
+        "battery_3_bar": "\uf09e",
+        "battery_4_bar": "\uf09f",
+        "battery_5_bar": "\uf0a0",
+        "battery_6_bar": "\uf0a1",
+        "water_drop": "\ue798"
     })
 }

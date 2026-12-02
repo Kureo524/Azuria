@@ -18,6 +18,10 @@
 #include "tiler.h"
 #include "desktopview.h"
 #include "explorer.h"
+#include "hotkeys.h"
+#include "keyboard.h"
+#include "network.h"
+#include "windowlist.h"
 #include "spectrum.h"
 #include "wallpaper.h"
 #include "wallpaper/background.h"
@@ -103,6 +107,11 @@ private:
     std::unique_ptr<FrameService> m_frames;
     std::unique_ptr<azuria::Tiler> m_tiler;
     std::unique_ptr<azuria::WallpaperService> m_wallpapers;
+    // Barre (phase 4).
+    std::unique_ptr<azuria::WindowList> m_windows;
+    std::unique_ptr<azuria::KeyboardService> m_keyboard;
+    std::unique_ptr<azuria::NetworkService> m_network;
+    std::unique_ptr<azuria::Hotkeys> m_hotkeys;   // crochet clavier, retiré devant un jeu
     BackgroundService m_background;
     WallpaperCache m_wallpaperCache;
     azuria::AudioSpectrum m_spectrum;
@@ -117,5 +126,6 @@ private:
     QPointer<QQuickWindow> m_gallery;
     std::unique_ptr<QObject> m_wallpaperFades; // wallpaper/WallpaperRoot.qml : un fondu par écran
     std::unique_ptr<QObject> m_desktopLayers;  // wallpaper/DesktopRoot.qml : horloge et visualiseur
+    std::unique_ptr<QObject> m_bar;            // bar/BarRoot.qml : la barre verticale
     std::unique_ptr<QObject> m_drawers;   // Frame/Drawers.qml : les tiroirs de chaque écran
 };

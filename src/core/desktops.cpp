@@ -6,6 +6,8 @@
 #include <windows.h>
 #include <objbase.h>
 
+#include <vector>
+
 namespace azuria {
 
 namespace desktops {
@@ -94,9 +96,10 @@ void DesktopsService::refresh()
 {
     QStringList names;
     int current = 0;
+    QList<QByteArray> ids;
     if (m_key) {
         HKEY key = static_cast<HKEY>(m_key);
-        const QList<QByteArray> ids = desktops::splitIds(readBinary(key, L"VirtualDesktopIDs"));
+        ids = desktops::splitIds(readBinary(key, L"VirtualDesktopIDs"));
         current = qMax(0, desktops::indexOf(ids, readBinary(key, L"CurrentVirtualDesktop")));
         for (int i = 0; i < ids.size(); ++i) {
             const QString name = desktopName(key, ids.at(i));
@@ -105,11 +108,48 @@ void DesktopsService::refresh()
     }
     if (names.isEmpty())
         names << QStringLiteral("Bureau 1"); // un seul bureau : Windows n'écrit pas toujours la liste
-    if (names == m_names && current == m_current)
+    if (names == m_names && current == m_current && ids == m_ids)
         return;
     m_names = names;
     m_current = current;
+    m_ids = ids;
     emit changed();
+}
+
+namespace {
+
+INPUT key(WORD vk, bool up)
+{
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = vk;
+    const bool extended = vk == VK_LWIN || vk == VK_LEFT || vk == VK_RIGHT;
+    in.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0);
+    return in;
+}
+
+} // namespace
+
+void DesktopsService::switchTo(int index)
+{
+    index = qMax(0, index);
+    std::vector<INPUT> keys{key(VK_LCONTROL, false), key(VK_LWIN, false)};
+    const int count = this->count();
+    const int target = qMin(index, count - 1);
+    const int steps = target - m_current;
+    for (int i = 0; i < qAbs(steps); ++i) {
+        keys.push_back(key(steps > 0 ? VK_RIGHT : VK_LEFT, false));
+        keys.push_back(key(steps > 0 ? VK_RIGHT : VK_LEFT, true));
+    }
+    // Bureaux qui manquent : Ctrl+Win+D en crée un à la fin et y va.
+    for (int i = count; i <= index; ++i) {
+        keys.push_back(key('D', false));
+        keys.push_back(key('D', true));
+    }
+    keys.push_back(key(VK_LWIN, true));
+    keys.push_back(key(VK_LCONTROL, true));
+    if (keys.size() > 4)
+        SendInput(UINT(keys.size()), keys.data(), sizeof(INPUT));
 }
 
 } // namespace azuria

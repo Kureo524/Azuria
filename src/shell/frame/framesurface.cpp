@@ -126,11 +126,12 @@ struct FrameSurface::Impl
 };
 
 FrameSurface::FrameSurface(const QRect &monitor, double scale, const QColor &color, double frame,
-                           double frameRadius)
+                           double frameRadius, double frameLeft)
     : d(std::make_unique<Impl>())
 {
     const int w = monitor.width(), h = monitor.height();
-    const FrameShape shape{w / scale, h / scale, frame, frameRadius, 0, 0, 0, 0};
+    FrameShape shape{w / scale, h / scale, frame, frameRadius, 0, 0, 0, 0};
+    shape.frameLeft = frameLeft;
 
     static const wchar_t *className = L"AzuriaFrameSurface";
     static bool registered = false;

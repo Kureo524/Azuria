@@ -11,9 +11,11 @@
 class FrameSurface
 {
 public:
-    // `monitor` : rectangle physique de l'écran ; `scale` : pixels physiques par pixel logique. `frame` et
+    // `monitor` : rectangle physique de l'écran ; `scale` : pixels physiques par pixel logique. `frame`, `frameLeft` et
     // `frameRadius` sont en pixels logiques.
-    FrameSurface(const QRect &monitor, double scale, const QColor &color, double frame, double frameRadius);
+    // `frameLeft` : épaisseur du bord gauche (la barre permanente) ; négative = `frame`.
+    FrameSurface(const QRect &monitor, double scale, const QColor &color, double frame, double frameRadius,
+                 double frameLeft = -1);
     ~FrameSurface();
 
     bool isValid() const;
