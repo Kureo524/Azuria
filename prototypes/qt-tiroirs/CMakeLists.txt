@@ -31,7 +31,7 @@ qt_add_qml_module(qt-tiroirs
     QML_FILES
         qml/Main.qml
         qml/DrawerWindow.qml
-        qml/BackgroundWindow.qml
+        qml/BackgroundController.qml
 )
 
 target_compile_definitions(qt-tiroirs PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

@@ -3,6 +3,7 @@
 #include "frameshape.h"
 
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QDir>
 #include <QPointer>
 #include <QElapsedTimer>
@@ -170,6 +171,20 @@ QStringList desktopWallpapers()
     return out;
 }
 
+// Les écrans de Qt.application.screens sont des QQuickScreenInfo, pas des QScreen : on retrouve le QScreen par sa
+// position logique (le nom n'est pas fiable, « Display » pour le deuxième écran).
+QScreen *toScreen(QObject *info)
+{
+    if (auto *screen = qobject_cast<QScreen *>(info))
+        return screen;
+    if (!info)
+        return nullptr;
+    const QPoint topLeft(info->property("virtualX").toInt(), info->property("virtualY").toInt());
+    for (QScreen *screen : QGuiApplication::screens())
+        if (screen->geometry().topLeft() == topLeft)
+            return screen;
+    return nullptr;
+}
 } // namespace
 
 Native::Native(QObject *parent) : QObject(parent)
@@ -238,31 +253,63 @@ void Native::setInputShape(QQuickWindow *window, const QVariantList &rects)
         DeleteObject(shape);
 }
 
-QString Native::attachToDesktop(QQuickWindow *window)
+QSize Native::screenPixelSize(QObject *screenInfo) const
 {
+    QScreen *screen = toScreen(screenInfo);
+    auto *ws = screen ? screen->nativeInterface<QNativeInterface::QWindowsScreen>() : nullptr;
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!ws || !GetMonitorInfoW(ws->handle(), &info))
+        return {};
+    return QSize(info.rcMonitor.right - info.rcMonitor.left, info.rcMonitor.bottom - info.rcMonitor.top);
+}
+
+QString Native::attachToDesktop(QQuickWindow *window, QObject *screenInfo, bool full)
+{
+    QScreen *screen = toScreen(screenInfo);
     HWND hwnd = hwndOf(window);
     HWND progman = FindWindowW(L"Progman", nullptr);
     if (!hwnd || !progman)
         return {};
 
-    // Demande à l'Explorateur de créer le WorkerW qui porte le fond (message non documenté mais public,
-    // utilisé par Lively et Wallpaper Engine ; il ne charge rien dans l'Explorateur).
-    DWORD_PTR unused = 0;
-    SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, SMTO_NORMAL, 1000, &unused);
-
-    // Rectangle physique de l'écran, lu chez Windows : avec des écrans à échelles différentes, les coordonnées
-    // logiques de Qt ne se convertissent pas simplement (deuxième écran mal placé, 1er déc. 2026).
-    // Écran : son HMONITOR, donné par Qt (le nom n'est pas fiable : « Display » pour le deuxième écran).
-    auto *ws = window->screen() ? window->screen()->nativeInterface<QNativeInterface::QWindowsScreen>() : nullptr;
+    // Rectangle physique de l'écran voulu, lu chez Windows. L'écran est passé explicitement : celui que Qt
+    // associe à la fenêtre change dès qu'elle bouge (fond du deuxième écran retrouvé sur le premier, 2 déc. 2026).
+    auto *ws = screen ? screen->nativeInterface<QNativeInterface::QWindowsScreen>() : nullptr;
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     if (!ws || !GetMonitorInfoW(ws->handle(), &info))
         return {};
-    struct { RECT rect; } find{info.rcMonitor};
-    const int w = find.rect.right - find.rect.left;
-    const int h = find.rect.bottom - find.rect.top;
+    const RECT rect = info.rcMonitor;
 
-    auto makeChild = [&](HWND parent) {
+    // Le parent : WorkerW sous les icônes. Windows 11 24H2 et suivants : enfant de Progman, entre
+    // SHELLDLL_DefView (les icônes) et le WorkerW du fond. Avant : un WorkerW de premier niveau.
+    HWND defView = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
+    HWND childWorker = FindWindowExW(progman, nullptr, L"WorkerW", nullptr);
+    HWND parent = nullptr;
+    HWND insertAfter = HWND_TOP;
+    QString where;
+    if (defView && childWorker) {
+        parent = progman;
+        insertAfter = defView;
+        where = QStringLiteral("Progman (24H2+), sous SHELLDLL_DefView");
+    } else {
+        // Demande à l'Explorateur de créer le WorkerW (message public, utilisé par Lively et Wallpaper Engine ;
+        // il ne charge rien dans l'Explorateur).
+        DWORD_PTR unused = 0;
+        SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, SMTO_NORMAL, 1000, &unused);
+        EnumWindows([](HWND top, LPARAM out) -> BOOL {
+            if (FindWindowExW(top, nullptr, L"SHELLDLL_DefView", nullptr)) {
+                *reinterpret_cast<HWND *>(out) = FindWindowExW(nullptr, top, L"WorkerW", nullptr);
+                return FALSE;
+            }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&parent));
+        where = QStringLiteral("WorkerW de premier niveau");
+    }
+    if (!parent)
+        return {};
+
+    if (GetParent(hwnd) != parent) {
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         style = (style & ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME)) | WS_CHILD;
         SetWindowLongPtrW(hwnd, GWL_STYLE, style);
@@ -270,40 +317,16 @@ QString Native::attachToDesktop(QQuickWindow *window)
         ex = (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
         SetParent(hwnd, parent);
-    };
-
-    // Windows 11 24H2 et suivants : le WorkerW du fond est un enfant de Progman, sous SHELLDLL_DefView (les
-    // icônes). On s'insère entre les deux.
-    HWND defView = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
-    HWND childWorker = FindWindowExW(progman, nullptr, L"WorkerW", nullptr);
-    auto origin = [&](HWND parent) {
-        POINT p{find.rect.left, find.rect.top};
-        ScreenToClient(parent, &p);
-        return p;
-    };
-    if (defView && childWorker) {
-        makeChild(progman);
-        const POINT p = origin(progman);
-        SetWindowPos(hwnd, defView, p.x, p.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
-        return QStringLiteral("Progman (24H2+), sous SHELLDLL_DefView");
     }
 
-    // Ancienne structure : un WorkerW de premier niveau juste après celui qui contient SHELLDLL_DefView.
-    HWND worker = nullptr;
-    EnumWindows([](HWND top, LPARAM out) -> BOOL {
-        if (FindWindowExW(top, nullptr, L"SHELLDLL_DefView", nullptr)) {
-            *reinterpret_cast<HWND *>(out) = FindWindowExW(nullptr, top, L"WorkerW", nullptr);
-            return FALSE;
-        }
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&worker));
-    if (worker) {
-        makeChild(worker);
-        const POINT p = origin(worker);
-        SetWindowPos(hwnd, HWND_TOP, p.x, p.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
-        return QStringLiteral("WorkerW de premier niveau");
-    }
-    return {};
+    // Plein écran pendant un fondu ; au repos, réduite à 1 pixel : sa chaîne d'échange ne pèse plus rien, et Qt
+    // n'a jamais à la remontrer (c'est en la remontrant qu'il la replaçait à sa façon).
+    POINT p{rect.left, rect.top};
+    ScreenToClient(parent, &p);
+    const int w = full ? rect.right - rect.left : 1;
+    const int h = full ? rect.bottom - rect.top : 1;
+    SetWindowPos(hwnd, insertAfter, p.x, p.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+    return where;
 }
 
 QStringList Native::wallpapers() const

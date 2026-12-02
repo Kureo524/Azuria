@@ -31,9 +31,13 @@ L'architecture a été revue le 1er décembre 2026, après les retours du propri
     - l'interface n'est **pas documentée** : identifiant et ordre des méthodes de Windows 11 24H2+, d'après le
       projet MIT MScholtes/VirtualDesktop ;
     - si l'interface n'est pas trouvée, on s'en passe ;
-  - pour un changement, une fenêtre transparente apparaît derrière les icônes (WorkerW) et y fait le fondu du
-    nouveau fond (600 ms, texture BC7 en cache) ;
-  - Windows reçoit ensuite l'image, puis la fenêtre se masque et rend ses ressources graphiques.
+  - pour un changement, une fenêtre transparente **neuve** est créée derrière les icônes (WorkerW) et y fait le
+    fondu du nouveau fond (600 ms, texture BC7 en cache) ;
+  - Windows reçoit ensuite l'image, puis la fenêtre est **détruite**.
+  - Deux variantes ont échoué :
+    - masquer puis remontrer la fenêtre : Qt la replaçait à sa façon, et le fond du deuxième écran se
+      retrouvait sur le premier ;
+    - la garder réduite à 1 pixel : 12 Mo de plus par écran.
 - **`--flou`** : le cadre et le tiroir passent en mode transparent (teinte à 85 % sur le flou de Windows). La
   forme du flou suit le tiroir et est appliquée après chaque image présentée par Qt.
 
@@ -92,6 +96,10 @@ Les mesures ont été prises sur le portable : écran 1 en 1920×1080 à 144 Hz 
 - **`persistentGraphics` et `persistentSceneGraph`** ne sont pas des propriétés QML : on les règle en C++
   (`setPersistentGraphics(false)`).
 - **En PowerShell**, `script.ps1 -1280` lit `-1280` comme un nom d'option : il faut des paramètres nommés.
+- **`Qt.application.screens` donne des `QQuickScreenInfo`, pas des `QScreen`.** Pour les passer au C++, on
+  retrouve le `QScreen` par sa position (`toScreen`).
+- **Ne jamais masquer puis remontrer une fenêtre Qt reparentée dans l'Explorateur** : Qt lui réapplique sa
+  propre géométrie de fenêtre de premier niveau.
 - **Une demande de vidage de texture faite pendant que la fenêtre est masquée** reste en attente. Elle ne doit pas
   annuler l'image suivante : c'était la cause de « Fond suivant » qui échouait une fois sur deux.
 - **L'ancien Azuria** (`build\Azuria.exe`, lancé au démarrage de Windows) masque la barre des tâches et les

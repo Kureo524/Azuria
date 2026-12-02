@@ -20,7 +20,7 @@ QtObject {
 
     property Instantiator backgrounds: Instantiator {
         model: Qt.application.arguments.indexOf("--sans-fond") >= 0 ? [] : Qt.application.screens
-        delegate: BackgroundWindow {
+        delegate: BackgroundController {
             required property var modelData
             targetScreen: modelData
             source: Qt.application.arguments.indexOf("--fond-vide") >= 0 ? "" : root.wallpaper
