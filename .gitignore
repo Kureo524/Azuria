@@ -5,5 +5,9 @@ obj/
 # Build locale pour tester à la main (hors dépôt).
 build/
 
+# Sorties CMake (Qt) : build, déploiement.
+out/
+aqtinstall.log
+
 # Références visuelles (médias de tiers, voyagent par le dépôt privé) : jamais dans le dépôt public.
 References/

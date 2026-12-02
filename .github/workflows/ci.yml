@@ -42,3 +42,44 @@ jobs:
           name: azuria-shell-win-x64
           path: publish/
           if-no-files-found: error
+
+  # Refonte C++/Qt (docs/plan-refonte.md) : banc d'essai de la phase 0, compilé et joint en artefact pour être
+  # essayé sur une vraie machine. Ce job remplacera le build .NET à la phase 7.
+  build-qt:
+    name: Build Qt (banc d'essai)
+    runs-on: windows-latest
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Environnement MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Installer Qt 6.10
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.10.3"
+          arch: win64_msvc2022_64
+          modules: qtshadertools qtimageformats
+          cache: true
+
+      - name: Configurer
+        run: cmake -S prototypes/qt-tiroirs -B out/qt-tiroirs -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compiler
+        run: cmake --build out/qt-tiroirs
+
+      - name: Déployer (exe + DLL Qt)
+        run: |
+          cmake --install out/qt-tiroirs --prefix publish-qt
+          windeployqt --release --no-translations --qmldir prototypes/qt-tiroirs/qml publish-qt/qt-tiroirs.exe
+
+      - name: Joindre le banc d'essai en artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qt-tiroirs-win-x64
+          path: publish-qt/
+          if-no-files-found: error
