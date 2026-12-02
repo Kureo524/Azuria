@@ -19,15 +19,18 @@ Item {
         Behavior on color { ColorAnimation { duration: Tokens.duration.short4 } }
     }
 
+    // La pastille glisse par son centre, entre deux positions fixes (16 et 36 px) : sa position ne dépend pas de
+    // sa taille animée, sinon chaque image de l'agrandissement relancerait le glissement, qui finirait après lui.
     Rectangle {
         property real size: area.pressed ? 28 : toggle.checked ? 24 : 16
+        property real centerX: toggle.checked ? toggle.width - toggle.height / 2 : toggle.height / 2
         width: size
         height: size
         radius: size / 2
         anchors.verticalCenter: parent.verticalCenter
-        x: toggle.checked ? toggle.width - 4 - size : (toggle.height - size) / 2
+        x: centerX - size / 2
         color: toggle.checked ? Theme.onPrimary : Theme.outline
-        Behavior on x { NumberAnimation { duration: Motion.duration("spatialFast"); easing: Motion.spring("spatialFast") } }
+        Behavior on centerX { NumberAnimation { duration: Motion.duration("spatialFast"); easing: Motion.spring("spatialFast") } }
         Behavior on size { NumberAnimation { duration: Motion.duration("spatialFast"); easing: Motion.spring("spatialFast") } }
         Behavior on color { ColorAnimation { duration: Tokens.duration.short4 } }
     }
