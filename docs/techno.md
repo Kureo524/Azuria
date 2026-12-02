@@ -5,8 +5,10 @@
 
 ## La décision
 
-**Azuria est réécrit en C++20 avec Qt 6.8 LTS : interface en Qt Quick (QML), cœur natif en Win32 et
-C++/WinRT.**
+**Azuria est réécrit en C++20 avec Qt 6.10 : interface en Qt Quick (QML), cœur natif en Win32 et C++/WinRT.**
+
+> Qt 6.10 plutôt que 6.8 LTS : les correctifs open source de la 6.8 s'arrêtent à 6.8.3 (les suivants sont
+> réservés aux licences commerciales). Vérifié pendant la phase 0 (1er décembre 2026).
 
 - **Interface : Qt Quick / QML**, rendue par le RHI Direct3D 11 de Qt.
   - Le graphe de scène est sur GPU, avec un fil de rendu dédié, et **rien n'est redessiné au repos**.
@@ -20,17 +22,30 @@ C++/WinRT.**
   - Chaque service (son, réseau, média, notifications…) est un `QObject` exposé au QML. Ses `Q_PROPERTY` émettent
     un signal **quand Windows signale un changement**, au lieu d'être sondés en boucle.
   - Toutes les API sont documentées : **aucun pilote, aucune injection** (`CLAUDE.md`).
-- **Une fenêtre par moniteur, comme Caelestia.**
-  - C'est une fenêtre Qt transparente plein écran, au-dessus des autres, sans activation ni entrée dans la barre
-    des tâches. Elle porte le cadre et tous les tiroirs.
-  - Les tiroirs s'animent **dans** la fenêtre ; on ne déplace jamais une fenêtre image par image.
-  - La région de fenêtre laisse passer les clics hors des tiroirs. Elle est mise à jour au début et à la fin d'une
-    animation (enveloppe maximale), pas à chaque image.
-- **Transparence** : pour une fenêtre translucide, le RHI D3D11 de Qt 6.8 passe par DirectComposition
-  (`dcompDevice` et `dcompVisual` dans `qrhid3d11.cpp`). La phase 0 le confirme sur la machine.
-- **Flou optionnel** : le pinceau HostBackdrop de `Windows.UI.Composition`, en C++/WinRT, sur une fenêtre de
-  surface placée sous la fenêtre Qt. C'est le principe actuel de `ScreenSurface`/`GlassSurface`, voir
-  `docs/flou-windows.md`. Les formes sont transmises au changement d'état seulement.
+- **Le modèle de fenêtres**, validé par la phase 0 (`prototypes/qt-tiroirs/README.md`). Le modèle de Caelestia,
+  une fenêtre plein écran par moniteur, **ne se transpose pas** : une fenêtre Qt porte deux tampons de sa taille
+  (32 Mo en 2560×1600), même presque vide.
+  - **Le cadre** de chaque écran est dessiné par le compositeur de Windows (`Windows.UI.Composition`), sur une
+    fenêtre sans tampon et transparente aux clics. Il ne coûte presque rien.
+  - **Chaque tiroir** est une fenêtre Qt à sa taille, transparente (D3D11 + DirectComposition), au-dessus des
+    autres et jamais activée. Le panneau glisse dans une fente découpée : rien n'est recalculé pendant
+    l'animation, et on ne déplace jamais une fenêtre image par image.
+  - **La région** de la fenêtre laisse passer les clics : la bande du cadre qui sert de déclencheur quand le
+    tiroir est rangé, toute la fenêtre quand il est sorti.
+  - **Boucle de rendu `threaded` obligatoire** : la boucle `basic` plafonnait à ~60 i/s avec des à-coups.
+  - **Placement natif** : le rectangle physique de l'écran, avec son HMONITOR. Les coordonnées logiques de Qt sont
+    fausses avec des écrans à échelles différentes.
+- **Le fond d'écran** : au repos, c'est Windows qui l'affiche, avec la même image pour **tous** les bureaux
+  virtuels, car c'est ce fond que montre l'animation Ctrl+Win+flèche.
+  - L'API documentée `IDesktopWallpaper` ne change que le bureau courant. Pour les autres, on passe par
+    `IVirtualDesktopManagerInternal::UpdateWallpaperPathForAllDesktops`, un appel COM non documenté vers
+    l'Explorateur, ignoré s'il est introuvable.
+  - Pour un changement, une fenêtre neuve fait le fondu derrière les icônes (WorkerW, texture BC7 en cache), puis
+    elle est détruite.
+- **Flou optionnel** : le pinceau HostBackdrop de `Windows.UI.Composition`, dans la fenêtre du cadre, découpé à la
+  forme du cadre et du tiroir. Il est synchronisé sur les images présentées par Qt (voir `docs/flou-windows.md`).
+- **Mouvement** : les mouvements de Caelestia sont des **ressorts** M3 Expressive, confirmés sur sa vidéo. Ils
+  sont calculés en C++ et fournis au QML comme courbes d'easing.
 - **Couleurs** : `material-color-utilities` (C++, Google, Apache-2.0), vendorisé dans `third_party/`.
 
 ## Pourquoi
@@ -74,13 +89,13 @@ Le propriétaire demande un shell **qui ne fait pas ramer le PC** et le *feeling
 
 - **Compilateur** : MSVC (Visual Studio 2022 Build Tools, charge de travail « Desktop C++ » et SDK Windows 11).
   Ils sont installés par winget, avec l'accord du propriétaire.
-- **Qt 6.8 LTS** (`win64_msvc2022_64`, avec le module `qtshadertools`), installé par `aqtinstall` :
+- **Qt 6.10.3** (`win64_msvc2022_64`, avec les modules `qtshadertools` et `qtimageformats`), installé par
+  `aqtinstall` :
   ```sh
   pip install aqtinstall
-  aqt list-qt windows desktop                      # prendre le dernier correctif 6.8.x
-  aqt install-qt windows desktop 6.8.<x> win64_msvc2022_64 -m qtshadertools -O C:\Qt
+  aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -m qtshadertools qtimageformats -O C:\Qt
   ```
-  La version exacte est figée dans `CMakeLists.txt` (`find_package(Qt6 6.8 ...)`) et dans la CI.
+  La version minimale est dans `CMakeLists.txt` (`find_package(Qt6 6.10 ...)`), la version exacte dans la CI.
 - **CMake + Ninja**, qui viennent avec les Build Tools.
 - **CI** : `jurplel/install-qt-action`, puis configuration, build, `ctest` et `windeployqt`. L'artefact est
   `azuria-win-x64`.

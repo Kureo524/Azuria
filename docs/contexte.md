@@ -25,7 +25,7 @@ simplicité de Windows (jouer à League of Legends, lancer un `.exe`, ne pas viv
    opaques par défaut, **verre flouté en option** (`docs/da.md`).
 5. **Fond d'écran dessiné par Azuria** dans le `WorkerW` de l'Explorateur (1er décembre 2026). C'est accordé au
    titre des règles Vanguard : ce n'est ni de l'injection ni un pilote.
-6. **Technologie : C++20 + Qt 6.8 LTS (QML)** (1er décembre 2026). Elle remplace C# .NET 8 + WebView2, après un
+6. **Technologie : C++20 + Qt 6.10 (QML)** (1er décembre 2026 ; 6.10 et non 6.8, faute de correctifs open source). Elle remplace C# .NET 8 + WebView2, après un
    audit qui a trouvé la cause des ralentissements : 8 WebView2, des minuteurs permanents, des animations par
    `SetWindowPos`. Le choix entre Qt, Avalonia et une solution sans boîte à outils a été tranché par le
    propriétaire, au critère « le plus léger possible sans y passer des années ». Détails dans `docs/techno.md`.
@@ -47,9 +47,10 @@ simplicité de Windows (jouer à League of Legends, lancer un `.exe`, ne pas viv
   tableau de bord, panneau droit, lanceur, pavage, zone de notification, terminal, réglages. Il reste la
   **référence fonctionnelle** : son dossier `Native/` sert de spécification au cœur C++. Il sera supprimé en
   phase 7 du plan.
-- **Prochaine étape : la phase 0 de `docs/plan-refonte.md`.** Il faut installer les outils (Build Tools, Qt),
-  monter un banc d'essai Qt qui prouve la fenêtre transparente, les tiroirs, les clics qui traversent, le fond
-  dans le WorkerW et le flou optionnel, puis le faire juger par le propriétaire devant l'écran.
+- **La phase 0 est validée** (PR #20, 2 décembre 2026). Le banc d'essai `prototypes/qt-tiroirs` prouve le
+  modèle de fenêtres, le tiroir en ressort M3 à 144 i/s, le fond posé pour tous les bureaux et le flou optionnel,
+  pour 43 à 55 Mo sur deux écrans. Ses leçons sont reportées dans `docs/techno.md` et dans le plan.
+- **Prochaine étape : la phase 1 de `docs/plan-refonte.md`**, le socle du vrai shell.
 - **Les références visuelles** sont dans `References/caelestia-references.zip`, hors git : elles voyagent par
   l'instantané privé. Le propriétaire peut y ajouter ses propres vidéos de Caelestia, qui sont les meilleures
   références.
