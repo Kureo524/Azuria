@@ -92,8 +92,9 @@ azuria.exe
 │   SystemStats, VirtualDesktops, Windows (fenêtres ouvertes, active), Tray, Apps (catalogue),
 │   Wallpaper (fichiers, miniatures, source de couleur), Session, GameGuard (plein écran / jeux),
 │   Hotkeys (hook bas niveau), Taskbar, DesktopIcons, AppBar, Tiler, Ipc, Config
-├─ shell (C++)                      une ScreenWindow par moniteur (+ BackgroundWindow dans le WorkerW,
-│                                   + SurfaceWindow de flou si transparence), enregistrement QML
+├─ shell (C++)                      par moniteur : une FrameSurface (cadre + flou, compositeur Windows) et
+│                                   une fenêtre Qt par tiroir ; fenêtre de fond créée le temps d'un fondu ;
+│                                   enregistrement QML
 └─ qml/
     Theme/   Theme.qml (rôles M3, animés), Tokens.qml (coins, espacements, durées, courbes), Fonts
     Kit/     composants de base : Surface, Icon, Label, IconButton, Toggle, Slider, Tabs, Card,
@@ -116,7 +117,7 @@ d'écrire le shell.
 **Outillage**, à installer avec l'accord du propriétaire :
 1. Visual Studio 2022 Build Tools, charge de travail « Desktop development with C++ » et SDK Windows 11, par
    winget.
-2. Python, puis `aqtinstall` et Qt 6.8.x `win64_msvc2022_64`, avec `qtshadertools`, dans `C:\Qt`.
+2. Python, puis `aqtinstall` et Qt 6.10.3 `win64_msvc2022_64`, avec `qtshadertools`, dans `C:\Qt`.
 3. Noter les chemins dans la mémoire du projet. Comme `dotnet` avant lui, ils peuvent être hors PATH.
 
 **Prototype** `prototypes/qt-tiroirs/` (CMake, exe autonome). Il doit montrer cinq choses.
@@ -165,7 +166,7 @@ d'écrire le shell.
 - En cas de no-go sur un point, on n'avance pas : on présente les options au propriétaire.
 
 **Deuxième PR de la phase** : `ci/build-qt`, la CI Qt.
-- Dans `.github/workflows/ci.yml`, un job « Build Qt » : `jurplel/install-qt-action` (6.8.x, msvc2022_64),
+- Dans `.github/workflows/ci.yml`, un job « Build Qt » : `jurplel/install-qt-action` (6.10.3, msvc2022_64),
   configuration, build, `ctest`, `windeployqt`, puis l'artefact `azuria-win-x64`.
 - Le job .NET actuel est gardé jusqu'à la phase 7.
 - Le propriétaire ajoute le nouveau check aux protections de `dev` et `main` (`CLAUDE.md`) : on lui donne la
@@ -244,17 +245,21 @@ d'écrire le shell.
 
 **Branches** : `feature/cadre-tiroirs`, puis `feature/pavage-qt`.
 
-- **`ScreenWindow`** par moniteur, recréée sur `WM_DISPLAYCHANGE`. Elle porte le cadre, réservé par AppBar sur
-  chaque bord (épaisseur du cadre, plus la largeur de la barre à gauche si elle est permanente).
+- **`FrameSurface`** par moniteur, recréée sur `WM_DISPLAYCHANGE` : le cadre dessiné par le compositeur, comme
+  dans le banc d'essai. Il est réservé par AppBar sur chaque bord (épaisseur du cadre, plus la largeur de la
+  barre à gauche si elle est permanente).
+- **Une fenêtre Qt par tiroir**, à sa taille et placée nativement (HMONITOR), selon la méthode du banc d'essai :
+  fente découpée, congés fixes mis à l'échelle, géométrie alignée sur les pixels physiques.
 - **Le moteur de tiroirs** (`Frame/Drawer.qml`) : un tiroir a un bord d'attache (haut, bas, gauche, droite), un
   ancrage et une taille cible.
-  - Il est **ouvert** par le survol du bord (seuil réglable, avec un délai d'environ 150 ms pour éviter les
-    ouvertures accidentelles), par un raccourci ou par IPC.
+  - Il est **ouvert** par le survol de la bande du cadre en face de lui, sans délai (comme Caelestia), par un
+    raccourci ou par IPC.
+  - Son mouvement est le ressort M3 « spatial default », à l'aller comme au retour.
   - Il est **fermé** quand le curseur sort (avec une marge), par Échap ou par un clic ailleurs.
-  - Le moteur tient la région de fenêtre à jour (§Phase 0, point 3).
+  - Le moteur tient la région de chaque fenêtre de tiroir à jour (bande déclencheur / fenêtre entière).
   - Un seul tiroir par bord ; le tableau de bord et le lanceur peuvent être ouverts en même temps.
   - Les tiroirs qui prennent le clavier (lanceur, session) activent la fenêtre le temps de leur ouverture.
-- **`GameGuard` branché** : devant un jeu, toutes les `ScreenWindow` sont masquées, la réservation AppBar est
+- **`GameGuard` branché** : devant un jeu, toutes les fenêtres d'Azuria sont masquées (tiroirs et cadres), la réservation AppBar est
   levée et le hook est retiré. Tout revient à la sortie du jeu.
 - **Le pavage** : `Tiler` et `StandIns` sont portés en C++ avec la même logique (dwindle, tailles minimales,
   plein écran qui garde sa case, glissé qui réordonne). La bordure de la fenêtre active prend la couleur
@@ -275,8 +280,10 @@ d'écrire le shell.
 
 **Branche** : `feature/fond-azuria`. C'est la cause du « ça rame » signalé, donc la priorité.
 
-- **`BackgroundWindow`** par moniteur, dans le WorkerW (méthode validée en phase 0). Elle est rattachée à nouveau
-  au redémarrage de l'Explorateur.
+- **Au repos, Windows affiche le fond**, posé pour tous les bureaux virtuels (méthode validée en phase 0).
+  Pour un changement, une fenêtre de fondu neuve est créée par écran dans le WorkerW, puis détruite. Ne jamais la
+  masquer puis la remontrer : Qt la replacerait à sa façon. Elle est rattachée à nouveau au redémarrage de
+  l'Explorateur.
 - **Les fonds** viennent du dossier `Images\Wallpapers` (ou `Images\Wallpaper`, comme `Wallpaper.cs`), avec un
   dossier réglable.
   - Les miniatures (≈ 320 px, en JPEG) sont générées **en tâche de fond** dans
@@ -284,13 +291,16 @@ d'écrire le shell.
   - La liste s'affiche **tout de suite** avec des emplacements vides, qui se remplissent au fil de l'eau.
 - **Changer de fond** :
   1. décodage à la taille de l'écran, dans un fil de travail ;
-  2. fondu de 600 ms (`effectsSlow`) dans `BackgroundWindow` ;
+  2. fondu de 600 ms (`effectsSlow`) dans la fenêtre de fondu, au-dessus du fond de Windows qui transparaît ;
   3. calcul de la couleur source sur la miniature (quantification + score, `material-color-utilities`), puis
      transition du schéma à 400 ms ;
-  4. **une seule fois et en tâche de fond**, le fond est donné à Windows (`IDesktopWallpaper::SetWallpaper`) pour
-     les bureaux virtuels et l'écran de verrouillage (`LockScreen.SetImageFileAsync`).
+  4. **une seule fois et en tâche de fond**, le fond est donné à Windows : `IDesktopWallpaper` pour le bureau
+     courant, le service des bureaux virtuels pour tous les autres, et `LockScreen.SetImageFileAsync` pour l'écran
+     de verrouillage. La fenêtre de fondu est détruite quand Windows l'a posé.
 - **L'aperçu au survol** (lanceur, phase 5) ne fait que les étapes 1 et 2, sans toucher à l'Explorateur.
-  L'annulation revient au fond d'avant avec le même fondu.
+  L'annulation revient au fond d'avant avec le même fondu (la fenêtre de fondu reste ouverte pendant l'aperçu).
+- **Horloge ou visualiseur activés** : la fenêtre de fond reste alors ouverte en permanence. C'est un coût
+  mémoire accepté seulement si l'option est cochée.
 - **Le changement de bureau virtuel** ne provoque plus de rattrapage : notre fond est le même sur tous les
   bureaux.
 - **En option** (config `background.*`) :

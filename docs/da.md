@@ -102,8 +102,11 @@ Une icône active passe de `FILL 0` à `FILL 1` avec une animation de 200 ms.
 - `long1` 450 à `long4` 600 ;
 - `extraLong1` 700 à `extraLong4` 1000.
 
-**Ressorts expressifs** (M3 Expressive). Ils sont implémentés en C++ comme courbe d'easing personnalisée
-(`QEasingCurve::setCustomType`), avec une durée calculée au temps de stabilisation :
+**Ressorts expressifs** (M3 Expressive). **C'est le mouvement de Caelestia** : mesuré sur sa vidéo à 60 i/s
+(20 / 55 / 80 / 93 / 99 % du trajet à 33 / 66 / 100 / 133 / 166 ms), il colle au ressort `spatialDefault`. Les
+ressorts sont implémentés en C++ comme courbe d'easing personnalisée (`QEasingCurve::setCustomType`), avec une
+durée calculée au temps de stabilisation. Une courbe de Bézier ne fait qu'approcher ce mouvement, et son départ
+est trop lent :
 
 | Jeton | Amortissement | Raideur | Usage |
 |---|---|---|---|
@@ -115,8 +118,8 @@ Une icône active passe de `FILL 0` à `FILL 1` avec une animation de 200 ms.
 | `effectsSlow` | 1 | 800 | fondu du fond d'écran |
 
 **Barème par composant** (à ajuster d'après les vidéos de référence, devant l'écran) :
-- **Tiroir**, ouverture et fermeture : `spatialDefault` sur la taille, plus `effectsDefault` sur l'opacité du
-  contenu. Le contenu apparaît une fois que la forme a fait ~60 % du chemin.
+- **Tiroir**, ouverture et fermeture : `spatialDefault`. Le panneau, déjà à sa taille, **glisse** d'un bloc avec
+  son contenu, qui est visible dès le départ. Il ne grandit pas. Il part dès que le curseur touche le bord.
 - **Popout de la barre** : `spatialFast`. Quand on passe d'une icône à l'autre, le popout **glisse et change de
   taille** ; il ne se ferme pas pour se rouvrir.
 - **Indicateur de bureau actif** : il s'étire vers la cible puis se rétracte. Le bord avant suit `spatialFast` et
@@ -153,11 +156,11 @@ Les deux écrans ont chacun leur cadre. La barre n'est que sur l'écran principa
 
 | Point | Statut |
 |---|---|
-| Fenêtre Qt translucide plein écran via DirectComposition | à prouver (phase 0) |
-| Clics qui traversent hors des tiroirs (région de fenêtre) | à prouver (phase 0) |
-| Fenêtre de fond dans le WorkerW, fondu 4K fluide | à prouver (phase 0) |
-| Flou HostBackdrop sous une fenêtre Qt | à prouver (phase 0) ; HostBackdrop seul : prouvé (novembre 2026, portable sans Parsec) |
-| Animations à la fréquence de l'écran sur iGPU, < 80 Mo | à mesurer (phase 0, puis à chaque phase) |
+| Fenêtre Qt translucide via DirectComposition | ✅ prouvé (phase 0). Pas de fenêtre plein écran (mémoire) : une fenêtre par tiroir. |
+| Clics qui traversent hors des tiroirs (région de fenêtre) | ✅ prouvé (phase 0) |
+| Fond dans le WorkerW, fondu fluide | ✅ prouvé (phase 0), en fenêtre de fondu temporaire |
+| Flou HostBackdrop sous une fenêtre Qt | ✅ prouvé (phase 0, portable sans Parsec) |
+| Animations à la fréquence de l'écran sur iGPU, < 80 Mo | ✅ 144 i/s, 43–55 Mo sur deux écrans (phase 0) ; à remesurer à chaque phase |
 
 ## 11. Checklist avant de livrer une UI
 
