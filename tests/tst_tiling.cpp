@@ -70,6 +70,27 @@ private slots:
         // Minimum plus grand que la zone : ramené à la zone.
         QCOMPARE(tiling::fit(QRect(0, 0, 500, 600), QSize(2000, 900), area), QRect(0, 0, 1000, 600));
     }
+
+    void tooBigWindowFloats()
+    {
+        // Écran du portable : la zone fait 1868 px de large, une moitié ~929. Battle.net veut 1250 × 800.
+        const QRect area(26, 26, 1868, 968);
+        const QSize battleNet(1250, 800);
+        QCOMPARE(tiling::floating(area, {battleNet, QSize(), QSize()}, 10), (QList<bool>{true, false, false}));
+        // Seule sur l'écran, elle tient : pavée.
+        QCOMPARE(tiling::floating(area, {battleNet}, 10), QList<bool>{false});
+        // Deux trop grandes : la première flotte, la seconde, désormais seule, tient.
+        QCOMPARE(tiling::floating(area, {battleNet, battleNet}, 10), (QList<bool>{true, false}));
+        // Un minimum qui tient dans sa case ne fait rien flotter.
+        QCOMPARE(tiling::floating(area, {QSize(700, 600), QSize()}, 10), (QList<bool>{false, false}));
+    }
+
+    void floatingWindowIsCentredAtItsMinimum()
+    {
+        const QRect area(26, 26, 1868, 968);
+        QCOMPARE(tiling::centered(area, QSize(1250, 800)), QRect(335, 110, 1250, 800));
+        QCOMPARE(tiling::centered(area, QSize(4000, 3000)), area);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestTiling)

@@ -21,4 +21,13 @@ int share(int length, int gap, int first, int rest);
 // chevaucher sa voisine), plutôt que de sortir de l'écran.
 QRect fit(const QRect &tile, const QSize &min, const QRect &area);
 
+// Fenêtres qui ne tiennent pas dans leur case (choix du propriétaire, 2 décembre 2026, d'après Battle.net qui
+// refuse moins de 1250 × 800) : elles deviennent flottantes, hors du pavage, et les autres se partagent toute la
+// zone. Une à la fois, dans l'ordre : la retirer agrandit les cases des autres, qui peuvent alors tenir. Seule sur
+// son écran, une fenêtre n'est jamais flottante. Renvoie un drapeau par fenêtre.
+QList<bool> floating(const QRect &area, const QList<QSize> &floors, int gap);
+
+// Place d'une fenêtre flottante : à sa taille minimale (ramenée à la zone), centrée.
+QRect centered(const QRect &area, const QSize &min);
+
 } // namespace azuria::tiling

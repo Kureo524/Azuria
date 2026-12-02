@@ -375,6 +375,7 @@ void Tiler::forget(quintptr h)
     m_floor.remove(h);
     m_fresh.remove(h);
     m_full.remove(h);
+    m_floating.remove(h);
     m_standIns.release(h);
     if (m_focused == h)
         m_focused = 0;
@@ -403,10 +404,12 @@ void Tiler::dropped(quintptr h)
     const qsizetype i = m_order.indexOf(h);
     if (i < 0)
         return;
+    if (m_floating.contains(h))
+        return; // flottante : elle reste où on la lâche
     POINT p{};
     GetCursorPos(&p);
     for (quintptr o : tiledOn(m_monitorOf.value(h))) {
-        if (o != h && m_tiles.value(o).contains(QPoint(p.x, p.y))) {
+        if (o != h && !m_floating.contains(o) && m_tiles.value(o).contains(QPoint(p.x, p.y))) {
             m_order.swapItemsAt(i, m_order.indexOf(o));
             return;
         }
@@ -443,12 +446,34 @@ void Tiler::apply()
                 }
             }
         }
-        QList<QSize> floors;
+        QList<QSize> allFloors;
         for (quintptr h : windows)
-            floors.append(m_floor.value(h));
-        const QList<QRect> rects = tiling::dwindle(area, floors, inner);
+            allFloors.append(m_floor.value(h));
+        // Trop grande pour sa case : flottante, centrée à sa taille minimale quand elle le devient, puis laissée là
+        // où on la pose. Les autres se partagent toute la zone.
+        const QList<bool> floats = tiling::floating(area, allFloors, inner);
+        QList<quintptr> tiled;
+        QList<QSize> floors;
         for (qsizetype k = 0; k < windows.size(); ++k) {
             const quintptr h = windows[k];
+            if (!floats[k]) {
+                m_floating.remove(h);
+                tiled.append(h);
+                floors.append(allFloors[k]);
+                continue;
+            }
+            if (m_floating.contains(h))
+                continue;
+            m_floating.insert(h);
+            const QRect to = tiling::centered(area, allFloors[k]);
+            m_tiles.insert(h, to);
+            const auto from = m_standIns.shown(h) ? m_standIns.shown(h) : visibleRect(h);
+            if (from && !isFullScreen(h))
+                moves.append(Move{h, *from, to});
+        }
+        const QList<QRect> rects = tiling::dwindle(area, floors, inner);
+        for (qsizetype k = 0; k < tiled.size(); ++k) {
+            const quintptr h = tiled[k];
             m_tiles.insert(h, rects[k]);
             // En plein écran : sa case lui reste, mais on ne la déplace pas (elle y revient seule).
             if (isFullScreen(h)) {

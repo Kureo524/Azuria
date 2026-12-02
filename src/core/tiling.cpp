@@ -51,4 +51,37 @@ QRect fit(const QRect &tile, const QSize &min, const QRect &area)
     return QRect(x, y, w, h);
 }
 
+QList<bool> floating(const QRect &area, const QList<QSize> &floors, int gap)
+{
+    QList<bool> out(floors.size(), false);
+    for (;;) {
+        QList<qsizetype> tiled;
+        for (qsizetype i = 0; i < floors.size(); ++i)
+            if (!out[i])
+                tiled.append(i);
+        if (tiled.size() <= 1)
+            return out;
+        // Cases sans tenir compte des minimums : la part normale de chacune.
+        const QList<QRect> plain = dwindle(area, QList<QSize>(tiled.size()), gap);
+        bool changed = false;
+        for (qsizetype k = 0; k < tiled.size(); ++k) {
+            const QSize f = floors[tiled[k]];
+            if (f.width() > plain[k].width() || f.height() > plain[k].height()) {
+                out[tiled[k]] = true;
+                changed = true;
+                break;
+            }
+        }
+        if (!changed)
+            return out;
+    }
+}
+
+QRect centered(const QRect &area, const QSize &min)
+{
+    const int w = std::min(std::max(min.width(), 0), area.width());
+    const int h = std::min(std::max(min.height(), 0), area.height());
+    return QRect(area.x() + (area.width() - w) / 2, area.y() + (area.height() - h) / 2, w, h);
+}
+
 } // namespace azuria::tiling

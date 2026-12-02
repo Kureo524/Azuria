@@ -28,7 +28,8 @@
 //
 // Seules les fenêtres « normales » sont pavées : redimensionnables, avec un bouton agrandir, sans propriétaire,
 // pas toujours au-dessus, pas réduites. Une fenêtre agrandie à la main est laissée telle quelle ; une fenêtre qui
-// s'ouvre agrandie rejoint le pavage. Une fenêtre pavée qui passe en plein écran garde sa case.
+// s'ouvre agrandie rejoint le pavage. Une fenêtre pavée qui passe en plein écran garde sa case. Une fenêtre trop
+// grande pour sa case (taille minimale de l'appli) devient flottante : centrée par-dessus, puis libre.
 //
 // La fenêtre active prend un contour de la couleur `primary` du schéma (DWMWA_BORDER_COLOR). Le focus suit la
 // souris (option) : le curseur qui se pose 100 ms sur une fenêtre d'appli l'active.
@@ -98,6 +99,7 @@ private:
     QSet<quintptr> m_candidates;      // apparues, à examiner
     QSet<quintptr> m_fresh;           // nouvelles : on les sort de l'agrandi
     QSet<quintptr> m_full;            // pavées, actuellement en plein écran
+    QSet<quintptr> m_floating;        // trop grandes pour leur case : hors du pavage (tiling::floating)
     mutable QHash<quint32, bool> m_gamePid;
     quintptr m_dragged = 0;
     quintptr m_focused = 0;
