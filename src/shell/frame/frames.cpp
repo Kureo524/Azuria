@@ -237,6 +237,7 @@ void FrameService::reserve()
                 m->bars[i]->reserve(m->rect, edges[i], t);
         }
     }
+    emit workAreaChanged();
 }
 
 void FrameService::updateSuspended()

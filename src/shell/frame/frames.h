@@ -65,6 +65,8 @@ signals:
     void toggleRequested(const QString &panel, int x, int y);
     // Le curseur vient d'entrer dans la bande déclencheur du tiroir rangé `window`.
     void triggered(QQuickWindow *window);
+    // Les bandes réservées ont changé (écrans, épaisseur, jeu) : la zone de travail de Windows aussi.
+    void workAreaChanged();
 
 private:
     struct Monitor;

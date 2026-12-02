@@ -15,6 +15,7 @@
 #include "power.h"
 #include "ipc.h"
 #include "schemeservice.h"
+#include "tiler.h"
 
 // Mouvement pour le QML (singleton Motion) : les ressorts M3, avec l'échelle d'animation de la config
 // (appearance.anim.scale ; 0 = sans animation).
@@ -79,6 +80,7 @@ private:
     std::unique_ptr<azuria::DesktopsService> m_desktops;
     std::unique_ptr<azuria::GameGuard> m_game;
     std::unique_ptr<FrameService> m_frames;
+    std::unique_ptr<azuria::Tiler> m_tiler;
     azuria::ipc::Server m_ipc;
     QQmlApplicationEngine m_engine;
     QPointer<QQuickWindow> m_gallery;

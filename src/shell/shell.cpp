@@ -65,6 +65,12 @@ bool Shell::start()
     m_desktops = std::make_unique<azuria::DesktopsService>();
     m_game = std::make_unique<azuria::GameGuard>();
     m_frames = std::make_unique<FrameService>(&m_config, &m_scheme, m_game.get());
+    // Pavage : contour de la fenêtre active à la couleur `primary` ; recalage quand les bords réservés changent.
+    m_tiler = std::make_unique<azuria::Tiler>(&m_config, m_game.get());
+    auto border = [this] { m_tiler->setBorderColor(m_scheme.palette()->value(QStringLiteral("primary")).value<QColor>()); };
+    border();
+    connect(&m_scheme, &SchemeService::paletteStepped, m_tiler.get(), border);
+    connect(m_frames.get(), &FrameService::workAreaChanged, m_tiler.get(), &azuria::Tiler::relayout);
 
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Audio", m_audio.get());
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Power", m_power.get());
