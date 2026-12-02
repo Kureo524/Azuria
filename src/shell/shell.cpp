@@ -60,6 +60,15 @@ bool Shell::start()
             qWarning().noquote() << "Police introuvable :" << path;
     }
 
+    m_audio = std::make_unique<azuria::AudioService>();
+    m_power = std::make_unique<azuria::PowerService>();
+    m_desktops = std::make_unique<azuria::DesktopsService>();
+    m_game = std::make_unique<azuria::GameGuard>();
+
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Audio", m_audio.get());
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Power", m_power.get());
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Desktops", m_desktops.get());
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Game", m_game.get());
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Theme", m_scheme.palette());
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Scheme", &m_scheme);
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Motion", &m_motion);

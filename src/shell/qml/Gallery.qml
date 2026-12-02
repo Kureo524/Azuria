@@ -157,6 +157,54 @@ Window {
                 }
             }
 
+            SectionTitle { text: "Services (en direct)" }
+            Flow {
+                width: content.width
+                spacing: Tokens.spacing.md
+                Surface {
+                    width: 300; height: 96; level: 1
+                    Column {
+                        anchors.fill: parent; anchors.margins: Tokens.spacing.md; spacing: 4
+                        Label { text: "Son · " + (Audio.available ? Audio.output : "aucune sortie"); font.weight: Font.Medium; width: parent.width }
+                        Label { text: "Volume " + Math.round(Audio.volume * 100) + " %" + (Audio.muted ? " (coupé)" : ""); color: Theme.onSurfaceVariant }
+                        Label { text: "Micro " + (Audio.micAvailable ? Math.round(Audio.micVolume * 100) + " %" + (Audio.micMuted ? " (coupé)" : "") : "absent"); color: Theme.onSurfaceVariant }
+                    }
+                    IconButton {
+                        anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: Tokens.spacing.sm
+                        icon: Audio.muted ? "volume_off" : "volume_up"
+                        variant: "tonal"
+                        onClicked: Audio.muted = !Audio.muted
+                    }
+                }
+                Surface {
+                    width: 220; height: 96; level: 1
+                    Column {
+                        anchors.fill: parent; anchors.margins: Tokens.spacing.md; spacing: 4
+                        Label { text: "Batterie"; font.weight: Font.Medium }
+                        Label {
+                            text: Power.hasBattery ? Power.percent + " %" + (Power.charging ? " · en charge" : Power.pluggedIn ? " · secteur" : " · sur batterie") : "pas de batterie"
+                            color: Theme.onSurfaceVariant
+                        }
+                    }
+                }
+                Surface {
+                    width: 260; height: 96; level: 1
+                    Column {
+                        anchors.fill: parent; anchors.margins: Tokens.spacing.md; spacing: 4
+                        Label { text: "Bureaux virtuels · " + Desktops.count; font.weight: Font.Medium }
+                        Label { text: "Courant : " + (Desktops.names[Desktops.current] ?? "?"); color: Theme.onSurfaceVariant }
+                    }
+                }
+                Surface {
+                    width: 340; height: 96; level: 1
+                    Column {
+                        anchors.fill: parent; anchors.margins: Tokens.spacing.md; spacing: 4
+                        Label { text: "Premier plan" + (Game.gameActive ? " · JEU" : "") + (Game.fullscreen ? " · plein écran" : ""); font.weight: Font.Medium }
+                        Label { text: Game.foregroundExe.split("\\").pop() || "—"; color: Theme.onSurfaceVariant; width: parent.width }
+                    }
+                }
+            }
+
             SectionTitle { text: "Typographie" }
             Label { text: "Display small · 36"; font.pixelSize: Tokens.font.displaySmall }
             Label { text: "Headline small · 24"; font.pixelSize: Tokens.font.headlineSmall }

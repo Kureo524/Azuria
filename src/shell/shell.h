@@ -5,8 +5,13 @@
 #include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <memory>
 
+#include "audio.h"
 #include "config.h"
+#include "desktops.h"
+#include "gameguard.h"
+#include "power.h"
 #include "ipc.h"
 #include "schemeservice.h"
 
@@ -67,6 +72,11 @@ private:
     azuria::Config m_config;
     SchemeService m_scheme;
     Motion m_motion;
+    // Services du cœur (phase 1), créés au démarrage du shell.
+    std::unique_ptr<azuria::AudioService> m_audio;
+    std::unique_ptr<azuria::PowerService> m_power;
+    std::unique_ptr<azuria::DesktopsService> m_desktops;
+    std::unique_ptr<azuria::GameGuard> m_game;
     azuria::ipc::Server m_ipc;
     QQmlApplicationEngine m_engine;
     QPointer<QQuickWindow> m_gallery;
