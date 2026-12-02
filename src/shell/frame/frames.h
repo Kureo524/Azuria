@@ -55,6 +55,9 @@ public:
     // Le curseur est dans le rectangle de la fenêtre (lu chez Windows : Qt ne sait le dire qu'après un mouvement).
     Q_INVOKABLE bool cursorInside(QQuickWindow *window) const;
 
+    // Refait cadres et réservations (redémarrage de l'Explorateur, qui a oublié nos barres d'application).
+    void reattach() { scheduleRebuild(); }
+
     // Ouvre ou range le tiroir `panel` de l'écran sous le curseur (commande `azuria shell toggle`).
     void toggle(const QString &panel);
 

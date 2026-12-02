@@ -26,6 +26,8 @@
 | `appearance.transparency.layers` | `0.4` | Opacité des calques (cartes) en mode transparent. |
 | `border.thickness` | `10` | Épaisseur du cadre autour des écrans (phase 2). |
 | `border.rounding` | `25` | Rayon intérieur du cadre (phase 2). |
+| `background.clock` | `false` | Horloge du bureau, en bas à droite (Rubik). |
+| `background.visualiser` | `false` | Visualiseur audio en bas du bureau, actif seulement si le bureau est visible et pas pendant un jeu. |
 | `paths.wallpaperDir` | `""` | Dossier des fonds d'écran ; vide = `Images\Wallpapers`, ou `Images\Wallpaper` (phase 3). |
 | `tiling.enabled` | `true` | Pavage des fenêtres (phase 2). |
 | `tiling.focusFollowsMouse` | `true` | Le focus suit la souris (phase 2). |
