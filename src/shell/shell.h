@@ -18,6 +18,7 @@
 #include "tiler.h"
 #include "desktopview.h"
 #include "explorer.h"
+#include "hotkeys.h"
 #include "keyboard.h"
 #include "network.h"
 #include "windowlist.h"
@@ -110,6 +111,7 @@ private:
     std::unique_ptr<azuria::WindowList> m_windows;
     std::unique_ptr<azuria::KeyboardService> m_keyboard;
     std::unique_ptr<azuria::NetworkService> m_network;
+    std::unique_ptr<azuria::Hotkeys> m_hotkeys;   // crochet clavier, retiré devant un jeu
     BackgroundService m_background;
     WallpaperCache m_wallpaperCache;
     azuria::AudioSpectrum m_spectrum;

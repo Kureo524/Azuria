@@ -9,6 +9,7 @@ add_library(azuria_core STATIC
     desktopview.h desktopview.cpp
     explorer.h explorer.cpp
     gameguard.h gameguard.cpp
+    hotkeys.h hotkeys.cpp
     power.h power.cpp
     ipc.h ipc.cpp
     keyboard.h keyboard.cpp
