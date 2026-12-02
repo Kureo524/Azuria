@@ -37,6 +37,10 @@ private slots:
         QVERIFY(!game::isGamePath(R"(C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe)"));
         QVERIFY(!game::isGamePath(R"(C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe)"));
         QVERIFY(!game::isGamePath(R"(C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe)"));
+        // Les jeux Blizzard, dans leurs propres dossiers.
+        QVERIFY(game::isGamePath(R"(C:\Program Files (x86)\Overwatch\_retail_\Overwatch.exe)"));
+        QVERIFY(game::isGamePath(R"(C:\Program Files (x86)\World of Warcraft\_retail_\Wow.exe)"));
+        QVERIFY(game::isGamePath(R"(C:\Program Files (x86)\Call of Duty\_retail_\cod.exe)"));
         // Riot : intouchable, lanceur compris.
         QVERIFY(game::isGamePath(R"(C:\Riot Games\Riot Client\RiotClientServices.exe)"));
         QVERIFY(game::isGamePath(R"(C:\Riot Games\League of Legends\LeagueClientUx.exe)"));
