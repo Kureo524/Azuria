@@ -16,6 +16,9 @@
 #include "ipc.h"
 #include "schemeservice.h"
 #include "tiler.h"
+#include "desktopview.h"
+#include "explorer.h"
+#include "spectrum.h"
 #include "wallpaper.h"
 #include "wallpaper/background.h"
 #include "wallpaper/wallpapercache.h"
@@ -50,6 +53,10 @@ class Shell : public QObject
     Q_PROPERTY(QStringList variants READ variants CONSTANT)
     Q_PROPERTY(QStringList roles READ roles CONSTANT)
     Q_PROPERTY(QStringList configWarnings READ configWarnings NOTIFY configChanged)
+    // Fenêtre de bureau (horloge, visualiseur) : options background.*, jamais pendant un jeu.
+    Q_PROPERTY(bool desktopActive READ desktopActive NOTIFY desktopChanged)
+    Q_PROPERTY(bool desktopClock READ desktopClock NOTIFY desktopChanged)
+    Q_PROPERTY(bool desktopVisualiser READ desktopVisualiser NOTIFY desktopChanged)
 
 public:
     Shell();
@@ -62,6 +69,9 @@ public:
     QStringList variants() const;
     QStringList roles() const;
     QStringList configWarnings() const { return m_config.warnings(); }
+    bool desktopActive() const { return m_desktopActive; }
+    bool desktopClock() const { return m_desktopClock; }
+    bool desktopVisualiser() const { return m_desktopVisualiser; }
 
     Q_INVOKABLE void openGallery();
     Q_INVOKABLE void quit();
@@ -70,9 +80,15 @@ public:
 
 signals:
     void configChanged();
+    void desktopChanged();
 
 private:
     azuria::ipc::Reply handle(const azuria::cli::Command &command);
+    // Options du bureau, jeu, Explorateur : crée ou détruit la fenêtre de bureau.
+    void updateDesktop();
+    // Le visualiseur ne capture le son que si sa bande est visible sur au moins un écran.
+    void updateSpectrum();
+    void explorerRestarted();
 
     azuria::Config m_config;
     SchemeService m_scheme;
@@ -87,9 +103,16 @@ private:
     std::unique_ptr<azuria::WallpaperService> m_wallpapers;
     BackgroundService m_background;
     WallpaperCache m_wallpaperCache;
+    azuria::AudioSpectrum m_spectrum;
+    azuria::DesktopView m_desktopView;
+    azuria::ExplorerWatch m_explorer;
+    bool m_desktopActive = false;
+    bool m_desktopClock = false;
+    bool m_desktopVisualiser = false;
     azuria::ipc::Server m_ipc;
     QQmlApplicationEngine m_engine;
     QPointer<QQuickWindow> m_gallery;
     std::unique_ptr<QObject> m_wallpaperFades; // wallpaper/WallpaperRoot.qml : un fondu par écran
+    std::unique_ptr<QObject> m_desktopLayers;  // wallpaper/DesktopRoot.qml : horloge et visualiseur
     std::unique_ptr<QObject> m_drawers;   // Frame/Drawers.qml : les tiroirs de chaque écran
 };

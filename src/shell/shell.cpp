@@ -9,7 +9,10 @@
 
 #include "scheme.h"
 #include "springs.h"
+#include "wallpaper/spectrumbars.h"
 #include "wallpaper/wallpaperlayer.h"
+
+#include <QScreen>
 
 Motion::Motion(azuria::Config *config, QObject *parent) : QObject(parent), m_config(config)
 {
@@ -89,6 +92,21 @@ bool Shell::start()
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Background", &m_background);
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "WallpaperCache", &m_wallpaperCache);
     qmlRegisterType<WallpaperLayer>("Azuria.Native", 1, 0, "WallpaperLayer");
+    qmlRegisterType<SpectrumBars>("Azuria.Native", 1, 0, "SpectrumBars");
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Spectrum", &m_spectrum);
+
+    // Fenêtre de bureau (horloge, visualiseur), selon les options background.* ; redémarrage de l'Explorateur.
+    connect(&m_config, &azuria::Config::changed, this, &Shell::updateDesktop);
+    connect(m_game.get(), &azuria::GameGuard::changed, this, &Shell::updateDesktop);
+    connect(&m_desktopView, &azuria::DesktopView::changed, this, &Shell::updateSpectrum);
+    connect(&m_explorer, &azuria::ExplorerWatch::restarted, this, &Shell::explorerRestarted);
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, &Shell::updateSpectrum);
+    connect(qGuiApp, &QGuiApplication::screenRemoved, this, &Shell::updateSpectrum);
+    updateDesktop();
+    QQmlComponent desktop(&m_engine, QStringLiteral("Azuria"), QStringLiteral("DesktopRoot"));
+    m_desktopLayers.reset(desktop.create());
+    if (!m_desktopLayers)
+        qWarning().noquote() << desktop.errorString();
 
     // Un fondu par écran pour les changements de fond (au repos, c'est Windows qui affiche le fond).
     QQmlComponent fades(&m_engine, QStringLiteral("Azuria"), QStringLiteral("WallpaperRoot"));
@@ -145,6 +163,50 @@ void Shell::openGallery()
     });
     m_gallery->show();
     m_gallery->requestActivate();
+}
+
+void Shell::updateDesktop()
+{
+    const bool clock = m_config.value(QStringLiteral("background.clock")).toBool();
+    const bool visualiser = m_config.value(QStringLiteral("background.visualiser")).toBool();
+    const bool active = (clock || visualiser) && !m_game->gameActive() && !m_game->fullscreen();
+    if (clock != m_desktopClock || visualiser != m_desktopVisualiser || active != m_desktopActive) {
+        m_desktopClock = clock;
+        m_desktopVisualiser = visualiser;
+        m_desktopActive = active;
+        emit desktopChanged();
+    }
+    // Les fenêtres ne sont suivies que pour le visualiseur.
+    m_desktopView.setWatching(active && visualiser);
+    updateSpectrum();
+}
+
+void Shell::updateSpectrum()
+{
+    bool visible = false;
+    // AZURIA_VISUALISEUR_TOUJOURS=1 (diagnostic) : capture même bureau couvert, pour vérifier le son sans rien
+    // déplacer à l'écran.
+    if (m_desktopActive && m_desktopVisualiser && qEnvironmentVariableIsSet("AZURIA_VISUALISEUR_TOUJOURS"))
+        visible = true;
+    else if (m_desktopActive && m_desktopVisualiser) {
+        for (QScreen *screen : QGuiApplication::screens())
+            if (m_desktopView.uncovered(BackgroundService::bandRect(screen, BackgroundService::kDesktopBand)))
+                visible = true;
+    }
+    m_spectrum.setRunning(visible);
+}
+
+// L'Explorateur a redémarré : son WorkerW est neuf (fenêtre de bureau à recréer), et ses barres d'application
+// ont oublié nos réservations.
+void Shell::explorerRestarted()
+{
+    qInfo("L'Explorateur a redémarré : cadre, réservations et fenêtre de bureau refaits.");
+    m_frames->reattach();
+    if (m_desktopActive) {
+        m_desktopActive = false;
+        emit desktopChanged();
+        QMetaObject::invokeMethod(this, &Shell::updateDesktop, Qt::QueuedConnection);
+    }
 }
 
 void Shell::quit()

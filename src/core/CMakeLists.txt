@@ -6,10 +6,13 @@ add_library(azuria_core STATIC
     config.h config.cpp
     desktop.h desktop.cpp
     desktops.h desktops.cpp
+    desktopview.h desktopview.cpp
+    explorer.h explorer.cpp
     gameguard.h gameguard.cpp
     power.h power.cpp
     ipc.h ipc.cpp
     scheme.h scheme.cpp
+    spectrum.h spectrum.cpp
     springs.h springs.cpp
     standins.h standins.cpp
     tiler.h tiler.cpp

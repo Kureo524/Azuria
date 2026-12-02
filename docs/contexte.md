@@ -54,9 +54,8 @@ simplicité de Windows (jouer à League of Legends, lancer un `.exe`, ne pas viv
   services son, alimentation, bureaux virtuels et garde des jeux.
 - **Phase 2** : le cadre, les tiroirs vides sur les quatre bords, la réservation des bords et l'effacement devant
   un jeu sont fusionnés (PR #23), le pavage aussi (PR #24).
-- **Phase 3 en cours** (`feature/fond-azuria`) : le changement de fond en fondu, posé chez Windows pour tous les
-  bureaux et l'écran de verrouillage (`src/core/wallpaper.*`, `src/shell/wallpaper/`). L'horloge et le
-  visualiseur (`background.*`) viendront dans une PR à part.
+- **Phase 3** : le changement de fond est fusionné (PR #25). L'horloge et le visualiseur du bureau, en option
+  (`background.*`), sont sur `feature/fond-options`, avec la reprise après un redémarrage de l'Explorateur.
 - **Les références visuelles** sont dans `References/caelestia-references.zip`, hors git : elles voyagent par
   l'instantané privé. Le propriétaire peut y ajouter ses propres vidéos de Caelestia, qui sont les meilleures
   références.
