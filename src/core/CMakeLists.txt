@@ -1,0 +1,17 @@
+# Cœur d'Azuria : logique et services Windows, sans QML (docs/techno.md).
+add_library(azuria_core STATIC
+    audio.h audio.cpp
+    cli.h cli.cpp
+    config.h config.cpp
+    desktop.h desktop.cpp
+    desktops.h desktops.cpp
+    gameguard.h gameguard.cpp
+    power.h power.cpp
+    ipc.h ipc.cpp
+    scheme.h scheme.cpp
+    springs.h springs.cpp
+)
+target_include_directories(azuria_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(azuria_core
+    PUBLIC Qt6::Core Qt6::Gui Qt6::Network
+    PRIVATE material_color_utilities ole32 user32 shell32 advapi32)
