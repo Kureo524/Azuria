@@ -25,14 +25,15 @@ QScreen *toScreen(QObject *info)
     return nullptr;
 }
 
-bool monitorRect(QScreen *screen, RECT *out)
+// Rectangle de l'écran, ou sa zone utile (`work` : sans la barre des tâches ni les bords réservés par le cadre).
+bool monitorRect(QScreen *screen, RECT *out, bool work = false)
 {
     auto *ws = screen ? screen->nativeInterface<QNativeInterface::QWindowsScreen>() : nullptr;
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     if (!ws || !GetMonitorInfoW(ws->handle(), &info))
         return false;
-    *out = info.rcMonitor;
+    *out = work ? info.rcWork : info.rcMonitor;
     return true;
 }
 
@@ -48,8 +49,9 @@ QSize BackgroundService::screenPixelSize(QObject *screen) const
 
 QRect BackgroundService::bandRect(QScreen *screen, qreal bandHeight)
 {
+    // Dans la zone utile : au-dessus de la barre des tâches de Windows (qui la couvrait) et à l'intérieur du cadre.
     RECT r{};
-    if (!screen || !monitorRect(screen, &r))
+    if (!screen || !monitorRect(screen, &r, true))
         return {};
     const int h = std::min(int(r.bottom - r.top), int(std::lround(bandHeight * screen->devicePixelRatio())));
     return QRect(r.left, r.bottom - h, r.right - r.left, h);

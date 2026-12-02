@@ -100,6 +100,16 @@ bool Shell::start()
     connect(m_game.get(), &azuria::GameGuard::changed, this, &Shell::updateDesktop);
     connect(&m_desktopView, &azuria::DesktopView::changed, this, &Shell::updateSpectrum);
     connect(&m_explorer, &azuria::ExplorerWatch::restarted, this, &Shell::explorerRestarted);
+    // La bande du bas suit la zone utile (barre des tâches, épaisseur du cadre) : si elle change, la fenêtre de
+    // bureau est recréée à sa nouvelle place (on ne déplace jamais une fenêtre rattachée à l'Explorateur).
+    m_desktopBands = desktopBands();
+    connect(m_frames.get(), &FrameService::workAreaChanged, this, [this] {
+        const QList<QRect> bands = desktopBands();
+        if (bands == m_desktopBands)
+            return;
+        m_desktopBands = bands;
+        recreateDesktop();
+    });
     connect(qGuiApp, &QGuiApplication::screenAdded, this, &Shell::updateSpectrum);
     connect(qGuiApp, &QGuiApplication::screenRemoved, this, &Shell::updateSpectrum);
     updateDesktop();
@@ -202,11 +212,24 @@ void Shell::explorerRestarted()
 {
     qInfo("L'Explorateur a redémarré : cadre, réservations et fenêtre de bureau refaits.");
     m_frames->reattach();
-    if (m_desktopActive) {
-        m_desktopActive = false;
-        emit desktopChanged();
-        QMetaObject::invokeMethod(this, &Shell::updateDesktop, Qt::QueuedConnection);
-    }
+    recreateDesktop();
+}
+
+void Shell::recreateDesktop()
+{
+    if (!m_desktopActive)
+        return;
+    m_desktopActive = false;
+    emit desktopChanged();
+    QMetaObject::invokeMethod(this, &Shell::updateDesktop, Qt::QueuedConnection);
+}
+
+QList<QRect> Shell::desktopBands() const
+{
+    QList<QRect> bands;
+    for (QScreen *screen : QGuiApplication::screens())
+        bands.append(BackgroundService::bandRect(screen, BackgroundService::kDesktopBand));
+    return bands;
 }
 
 void Shell::quit()

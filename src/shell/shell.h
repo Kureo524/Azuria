@@ -89,6 +89,8 @@ private:
     // Le visualiseur ne capture le son que si sa bande est visible sur au moins un écran.
     void updateSpectrum();
     void explorerRestarted();
+    void recreateDesktop();
+    QList<QRect> desktopBands() const;
 
     azuria::Config m_config;
     SchemeService m_scheme;
@@ -109,6 +111,7 @@ private:
     bool m_desktopActive = false;
     bool m_desktopClock = false;
     bool m_desktopVisualiser = false;
+    QList<QRect> m_desktopBands;   // bande du bas de chaque écran, pour savoir si elle a bougé
     azuria::ipc::Server m_ipc;
     QQmlApplicationEngine m_engine;
     QPointer<QQuickWindow> m_gallery;

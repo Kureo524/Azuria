@@ -32,7 +32,8 @@ QtObject {
         visible: true
         Component.onCompleted: Qt.callLater(() => Background.attachToDesktop(win, layer.modelData, Background.desktopBand))
 
-        readonly property real inset: Frames.thickness + Tokens.spacing.xxl
+        // La bande est déjà dans la zone utile (à l'intérieur du cadre, au-dessus de la barre des tâches).
+        readonly property real inset: Tokens.spacing.xxl
 
         Column {
             visible: Shell.desktopClock
