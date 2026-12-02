@@ -30,8 +30,17 @@
   - **Chaque tiroir** est une fenêtre Qt à sa taille, transparente (D3D11 + DirectComposition), au-dessus des
     autres et jamais activée. Le panneau glisse dans une fente découpée : rien n'est recalculé pendant
     l'animation, et on ne déplace jamais une fenêtre image par image.
-  - **La région** de la fenêtre laisse passer les clics : la bande du cadre qui sert de déclencheur quand le
-    tiroir est rangé, toute la fenêtre quand il est sorti.
+  - **Tiroir rangé = fenêtre Qt masquée** (phase 2, mesuré le 2 décembre 2026). Une fenêtre Qt visible coûte
+    ~18 Mo même vide : son périphérique Direct3D. Quatre tiroirs toujours visibles faisaient 94 Mo au repos sur un
+    seul écran. Rangée, la fenêtre est donc masquée. Une petite fenêtre Win32 sans rendu (`Trigger`, dans
+    `src/shell/frame/frames.cpp`) guette le curseur sur la bande du cadre et fait sortir le tiroir.
+    - **Froide** (elle rend son périphérique une fois masquée) : ~32 ms avant la première image, et une image
+      perdue au départ. C'est le cas des tiroirs ouverts au clavier ou par commande.
+    - **Chaude** (`setPersistentGraphics`) : ~1,2 ms, aucune image perdue, ~14 Mo. C'est le cas des tiroirs qui
+      s'ouvrent au survol, préparés dès le démarrage.
+  - **La région** de la fenêtre sortie laisse passer les clics hors du tiroir et de la bande du cadre.
+  - **La réservation des bords** : une barre d'application Windows (`SHAppBarMessage`) par bord et par écran,
+    de l'épaisseur du cadre (`src/core/appbar.*`). Elle est levée devant un jeu.
   - **Boucle de rendu `threaded` obligatoire** : la boucle `basic` plafonnait à ~60 i/s avec des à-coups.
   - **Placement natif** : le rectangle physique de l'écran, avec son HMONITOR. Les coordonnées logiques de Qt sont
     fausses avec des écrans à échelles différentes.

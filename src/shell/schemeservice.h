@@ -32,6 +32,9 @@ public:
 
 signals:
     void changed();
+    // Les couleurs de `palette` viennent de changer (à chaque pas de la transition). QQmlPropertyMap ne le signale
+    // pas pour des valeurs écrites depuis le C++ : ce signal sert au C++ (le cadre).
+    void paletteStepped();
 
 private:
     void reconfigure();

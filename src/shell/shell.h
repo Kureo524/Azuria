@@ -10,6 +10,7 @@
 #include "audio.h"
 #include "config.h"
 #include "desktops.h"
+#include "frames.h"
 #include "gameguard.h"
 #include "power.h"
 #include "ipc.h"
@@ -77,7 +78,9 @@ private:
     std::unique_ptr<azuria::PowerService> m_power;
     std::unique_ptr<azuria::DesktopsService> m_desktops;
     std::unique_ptr<azuria::GameGuard> m_game;
+    std::unique_ptr<FrameService> m_frames;
     azuria::ipc::Server m_ipc;
     QQmlApplicationEngine m_engine;
     QPointer<QQuickWindow> m_gallery;
+    std::unique_ptr<QObject> m_drawers;   // Frame/Drawers.qml : les tiroirs de chaque écran
 };
