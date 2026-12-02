@@ -41,6 +41,11 @@
   - **La région** de la fenêtre sortie laisse passer les clics hors du tiroir et de la bande du cadre.
   - **La réservation des bords** : une barre d'application Windows (`SHAppBarMessage`) par bord et par écran,
     de l'épaisseur du cadre (`src/core/appbar.*`). Elle est levée devant un jeu.
+- **Le pavage** (`src/core/tiler.*`) : porté du premier Azuria, sans sondage. Le focus qui suit la souris écoute
+  les déplacements du curseur (`EVENT_OBJECT_LOCATIONCHANGE`, `OBJID_CURSOR`) et attend 100 ms d'arrêt. Le
+  passage d'une fenêtre pavée en plein écran est suivi par `GameGuard`. L'animation fait glisser des miniatures
+  DWM (`standins.*`), cadencées par `DwmFlush` dans un fil à part, avec le ressort `spatialDefault`. Tous les
+  crochets sont retirés devant un jeu.
   - **Boucle de rendu `threaded` obligatoire** : la boucle `basic` plafonnait à ~60 i/s avec des à-coups.
   - **Placement natif** : le rectangle physique de l'écran, avec son HMONITOR. Les coordonnées logiques de Qt sont
     fausses avec des écrans à échelles différentes.

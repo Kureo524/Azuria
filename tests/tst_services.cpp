@@ -16,7 +16,7 @@ private slots:
         QVERIFY(game::isGamePath(R"(C:\Program Files\Riot Vanguard\vgtray.exe)"));
         QVERIFY(game::isGamePath(R"(D:\SteamLibrary\steamapps\common\Hades\Hades.exe)"));
         QVERIFY(game::isGamePath(R"(C:\Program Files\Epic Games\Fortnite\FortniteClient.exe)"));
-        QVERIFY(game::isGamePath(R"(C:\Program Files (x86)\Battle.net\Battle.net.exe)"));
+        QVERIFY(game::isGamePath(R"(C:\Program Files (x86)\Battle.net\Agent\Agent.exe)"));
         QVERIFY(game::isGamePath(R"(C:\Program Files\EA Games\Apex\r5apex.exe)"));
         QVERIFY(game::isGamePath(R"(C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\x.exe)"));
         QVERIFY(game::isGamePath(R"(C:\XboxGames\Halo Infinite\Content\HaloInfinite.exe)"));
@@ -29,6 +29,17 @@ private slots:
         QVERIFY(!game::isGamePath(R"(C:\Windows\explorer.exe)"));
         QVERIFY(!game::isGamePath(R"(C:\Program Files\WindowsApps\Microsoft.WindowsTerminal\wt.exe)"));
         QVERIFY(!game::isGamePath(""));
+    }
+
+    void launchersAreNotGamesExceptRiot()
+    {
+        QVERIFY(!game::isGamePath(R"(C:\Program Files (x86)\Battle.net\Battle.net.exe)"));
+        QVERIFY(!game::isGamePath(R"(C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe)"));
+        QVERIFY(!game::isGamePath(R"(C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EADesktop.exe)"));
+        QVERIFY(!game::isGamePath(R"(C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe)"));
+        // Riot : intouchable, lanceur compris.
+        QVERIFY(game::isGamePath(R"(C:\Riot Games\Riot Client\RiotClientServices.exe)"));
+        QVERIFY(game::isGamePath(R"(C:\Riot Games\League of Legends\LeagueClientUx.exe)"));
     }
 
     void extraFoldersFromConfig()

@@ -21,8 +21,19 @@ bool isGamePath(const QString &exePath, const QStringList &extraFolders)
         QStringLiteral("\\ea games\\"),      QStringLiteral("\\electronic arts\\"), QStringLiteral("\\ubisoft\\"),
         QStringLiteral("\\xboxgames\\"),     QStringLiteral("\\gog galaxy\\games\\"), QStringLiteral("\\gog games\\"),
     };
+    // Les lanceurs eux-mêmes sont des fenêtres ordinaires (Chromium, Qt…) : ils se pavent, et Azuria ne s'efface
+    // pas devant eux. Les jeux qu'ils lancent ont leur propre exe. Exception : rien de Riot ni de Vanguard n'est
+    // jamais touché (CLAUDE.md, priorité Vanguard), lanceur compris.
+    static const QStringList launchers = {
+        QStringLiteral("battle.net.exe"),       QStringLiteral("battle.net launcher.exe"),
+        QStringLiteral("epicgameslauncher.exe"), QStringLiteral("eadesktop.exe"),
+        QStringLiteral("upc.exe"),              QStringLiteral("ubisoftconnect.exe"),
+        QStringLiteral("galaxyclient.exe"),
+    };
     const QString path = QDir::toNativeSeparators(exePath).toLower();
     if (path.isEmpty())
+        return false;
+    if (launchers.contains(path.section(u'\\', -1)))
         return false;
     for (const QString &folder : folders)
         if (path.contains(folder))
