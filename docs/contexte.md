@@ -2,7 +2,7 @@
 
 > Passage de relais : ce qui a été décidé, pourquoi, et par où reprendre. À lire après `CLAUDE.md`. On le met à
 > jour quand une décision change.
-> État au 1er décembre 2026.
+> État au 2 décembre 2026.
 
 ## 1. D'où vient le projet
 
@@ -50,7 +50,10 @@ simplicité de Windows (jouer à League of Legends, lancer un `.exe`, ne pas viv
 - **La phase 0 est validée** (PR #20, 2 décembre 2026). Le banc d'essai `prototypes/qt-tiroirs` prouve le
   modèle de fenêtres, le tiroir en ressort M3 à 144 i/s, le fond posé pour tous les bureaux et le flou optionnel,
   pour 43 à 55 Mo sur deux écrans. Ses leçons sont reportées dans `docs/techno.md` et dans le plan.
-- **Prochaine étape : la phase 1 de `docs/plan-refonte.md`**, le socle du vrai shell.
+- **La phase 1 est fusionnée** (PR #21 et #22, 2 décembre 2026) : socle C++/Qt, thème, config, CLI, galerie,
+  services son, alimentation, bureaux virtuels et garde des jeux.
+- **Phase 2 en cours** (branche `feature/cadre-tiroirs`) : le cadre, les tiroirs vides sur les quatre bords, la
+  réservation des bords et l'effacement devant un jeu. Le pavage suivra sur `feature/pavage-qt`.
 - **Les références visuelles** sont dans `References/caelestia-references.zip`, hors git : elles voyagent par
   l'instantané privé. Le propriétaire peut y ajouter ses propres vidéos de Caelestia, qui sont les meilleures
   références.

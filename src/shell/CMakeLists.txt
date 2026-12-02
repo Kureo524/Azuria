@@ -5,8 +5,12 @@ qt_add_executable(azuria WIN32
     main.cpp
     shell.h shell.cpp
     schemeservice.h schemeservice.cpp
+    frame/frameshape.h frame/frameshape.cpp
+    frame/framesurface.h frame/framesurface.cpp
+    frame/frames.h frame/frames.cpp
     azuria.rc
 )
+target_include_directories(azuria PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} frame)
 
 set_source_files_properties(qml/Tokens.qml qml/Icons.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
@@ -24,6 +28,10 @@ qt_add_qml_module(azuria
         qml/kit/IconButton.qml
         qml/kit/Toggle.qml
         qml/kit/Tabs.qml
+        qml/frame/Drawer.qml
+        qml/frame/Drawers.qml
+        qml/frame/Placeholder.qml
+        qml/frame/ScreenDrawers.qml
     RESOURCES
         assets/fonts/GoogleSansFlex.ttf
         assets/fonts/Rubik.ttf
@@ -31,6 +39,7 @@ qt_add_qml_module(azuria
 )
 
 target_compile_definitions(azuria PRIVATE AZURIA_VERSION="${PROJECT_VERSION}")
-target_link_libraries(azuria PRIVATE azuria_core Qt6::Quick Qt6::Concurrent psapi)
+target_link_libraries(azuria PRIVATE azuria_core Qt6::Quick Qt6::Concurrent
+    psapi user32 gdi32 dwmapi d2d1 windowsapp CoreMessaging)
 
 install(TARGETS azuria RUNTIME DESTINATION .)

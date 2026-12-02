@@ -64,6 +64,7 @@ bool Shell::start()
     m_power = std::make_unique<azuria::PowerService>();
     m_desktops = std::make_unique<azuria::DesktopsService>();
     m_game = std::make_unique<azuria::GameGuard>();
+    m_frames = std::make_unique<FrameService>(&m_config, &m_scheme, m_game.get());
 
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Audio", m_audio.get());
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Power", m_power.get());
@@ -73,6 +74,13 @@ bool Shell::start()
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Scheme", &m_scheme);
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Motion", &m_motion);
     qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Shell", this);
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Frames", m_frames.get());
+
+    // Les tiroirs de chaque écran (le cadre, lui, est déjà dessiné par FrameService).
+    QQmlComponent drawers(&m_engine, QStringLiteral("Azuria"), QStringLiteral("Drawers"));
+    m_drawers.reset(drawers.create());
+    if (!m_drawers)
+        qWarning().noquote() << drawers.errorString();
     return true;
 }
 
@@ -152,8 +160,18 @@ azuria::ipc::Reply Shell::handle(const azuria::cli::Command &c)
                                m_config.value("appearance.variant").toString(),
                                m_config.value("appearance.mode").toString())};
     }
-    if (c.group == QLatin1StringView("shell") && c.action == QLatin1StringView("toggle"))
-        return {false, QStringLiteral("Les panneaux arrivent en phase 2 (docs/plan-refonte.md).")};
+    if (c.group == QLatin1StringView("shell") && c.action == QLatin1StringView("toggle")) {
+        // Tiroirs vides de la phase 2 ; les autres panneaux arrivent avec leur phase.
+        static const QStringList drawers = {QStringLiteral("dashboard"), QStringLiteral("launcher"),
+                                            QStringLiteral("sidebar"), QStringLiteral("bar")};
+        const QString panel = c.options.value("panel").toString();
+        if (!drawers.contains(panel))
+            return {false, QStringLiteral("Le panneau « %1 » arrive en phase 7 (docs/plan-refonte.md).").arg(panel)};
+        if (m_frames->suspended())
+            return {false, QStringLiteral("Un jeu est au premier plan : les tiroirs sont masqués.")};
+        m_frames->toggle(panel);
+        return {true, QStringLiteral("Tiroir « %1 » basculé.").arg(panel)};
+    }
     if (c.group == QLatin1StringView("wallpaper"))
         return {false, QStringLiteral("Le changement de fond arrive en phase 3 (docs/plan-refonte.md).")};
     return {false, QStringLiteral("Commande inconnue.")};

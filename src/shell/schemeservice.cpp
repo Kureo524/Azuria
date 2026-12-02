@@ -103,4 +103,5 @@ void SchemeService::step(qreal t)
 {
     for (auto it = m_to.cbegin(); it != m_to.cend(); ++it)
         m_palette.insert(it.key(), mix(m_from.value(it.key(), it.value()), it.value(), t));
+    emit paletteStepped();
 }
