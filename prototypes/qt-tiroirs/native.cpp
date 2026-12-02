@@ -17,12 +17,58 @@
 #include <windows.h>
 #include <psapi.h>
 #include <shobjidl.h>
+#include <objectarray.h>
+#include <servprov.h>
+#include <winstring.h>
 
 #include <string>
+#include <cmath>
 #include <memory>
 #include <thread>
 
 namespace {
+
+// Ressort amorti (masse 1) lâché à 0 et tiré vers 1 : position au temps t (s). Raideur k, amortissement relatif z.
+double springAt(double k, double z, double t)
+{
+    const double w = std::sqrt(k);
+    if (z >= 1.0)
+        return 1.0 - std::exp(-w * t) * (1.0 + w * t);
+    const double wd = w * std::sqrt(1.0 - z * z);
+    return 1.0 - std::exp(-z * w * t) * (std::cos(wd * t) + z / std::sqrt(1.0 - z * z) * std::sin(wd * t));
+}
+
+// Durée (s) au bout de laquelle le ressort reste à moins de 0,1 % de sa cible.
+double springSettle(double k, double z)
+{
+    const double w = std::sqrt(k);
+    return std::log(1000.0) / (std::min(z, 1.0) * w) * 1.15;
+}
+
+struct SpringSpec { const char *name; double k, z; };
+constexpr SpringSpec kSprings[] = {
+    {"spatialFast", 1400, 0.9},  {"spatialDefault", 700, 0.9}, {"spatialSlow", 300, 0.9},
+    {"effectsFast", 3800, 1.0},  {"effectsDefault", 1600, 1.0}, {"effectsSlow", 800, 1.0},
+};
+
+// QEasingCurve n'accepte qu'un pointeur de fonction : une fonction par ressort.
+template <int I>
+qreal springEasing(qreal progress)
+{
+    const SpringSpec &s = kSprings[I];
+    return progress >= 1.0 ? 1.0 : springAt(s.k, s.z, progress * springSettle(s.k, s.z));
+}
+constexpr QEasingCurve::EasingFunction kSpringFns[] = {
+    springEasing<0>, springEasing<1>, springEasing<2>, springEasing<3>, springEasing<4>, springEasing<5>,
+};
+
+int springIndex(const QString &name)
+{
+    for (int i = 0; i < 6; ++i)
+        if (name == QLatin1StringView(kSprings[i].name))
+            return i;
+    return 1;
+}
 
 HWND hwndOf(QQuickWindow *window)
 {
@@ -43,6 +89,87 @@ quint64 fileTimeToUs(const FILETIME &ft)
     return u.QuadPart / 10;
 }
 
+// --- Bureaux virtuels : le fond de TOUS les bureaux ------------------------------------------------------------
+// IDesktopWallpaper (documenté) ne change que le bureau courant ; les autres gardent leur fond tant que
+// l'Explorateur n'a pas redémarré, et c'est lui que Windows montre pendant Ctrl+Win+flèche. Le réglage « tous les
+// bureaux » des Paramètres passe par IVirtualDesktopManagerInternal (service de l'Explorateur, non documenté) :
+// un appel COM vers l'Explorateur, rien n'y est chargé. Identifiant et ordre des méthodes de Windows 11 24H2+,
+// tels que publiés par le projet MIT MScholtes/VirtualDesktop. Si l'interface n'est pas trouvée (autre version de
+// Windows), on s'en passe.
+const CLSID kImmersiveShell = {0xC2F03A33, 0x21F5, 0x47FA, {0xB4, 0xBB, 0x15, 0x63, 0x62, 0xA2, 0xF2, 0x39}};
+const GUID kSidVdmInternal = {0xC5E0CDCA, 0x7B6E, 0x41B2, {0x9F, 0xC4, 0xD9, 0x39, 0x75, 0xCC, 0x46, 0x7B}};
+const IID kIidVdmInternal24H2 = {0x53F5CA0B, 0x158F, 0x4124, {0x90, 0x0C, 0x05, 0x71, 0x58, 0x06, 0x0B, 0x27}};
+const IID kIidVirtualDesktop24H2 = {0x3F07F4BE, 0xB107, 0x441A, {0xAF, 0x0F, 0x39, 0xD8, 0x25, 0x29, 0x07, 0x2C}};
+constexpr int kSlotGetDesktops = 7;                       // IVirtualDesktopManagerInternal
+constexpr int kSlotUpdateWallpaperForAll = 18;
+constexpr int kSlotGetWallpaperPath = 6;                  // IVirtualDesktop
+
+IUnknown *virtualDesktopManagerInternal()
+{
+    IServiceProvider *shell = nullptr;
+    if (FAILED(CoCreateInstance(kImmersiveShell, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&shell))))
+        return nullptr;
+    IUnknown *vdm = nullptr;
+    if (FAILED(shell->QueryService(kSidVdmInternal, kIidVdmInternal24H2, reinterpret_cast<void **>(&vdm))))
+        vdm = nullptr;
+    shell->Release();
+    return vdm;
+}
+
+template <typename Fn>
+Fn slot(IUnknown *object, int index)
+{
+    return reinterpret_cast<Fn>((*reinterpret_cast<void ***>(object))[index]);
+}
+
+bool setWallpaperForAllDesktops(const std::wstring &path)
+{
+    IUnknown *vdm = virtualDesktopManagerInternal();
+    if (!vdm)
+        return false;
+    HSTRING str = nullptr;
+    HRESULT hr = WindowsCreateString(path.c_str(), UINT32(path.size()), &str);
+    if (SUCCEEDED(hr)) {
+        using Fn = HRESULT(STDMETHODCALLTYPE *)(IUnknown *, HSTRING);
+        hr = slot<Fn>(vdm, kSlotUpdateWallpaperForAll)(vdm, str);
+        WindowsDeleteString(str);
+    }
+    vdm->Release();
+    return SUCCEEDED(hr);
+}
+
+// Le fond que l'Explorateur a en mémoire pour chaque bureau (pour vérifier, dans le journal).
+QStringList desktopWallpapers()
+{
+    QStringList out;
+    IUnknown *vdm = virtualDesktopManagerInternal();
+    if (!vdm)
+        return {QStringLiteral("(interface des bureaux virtuels introuvable)")};
+    IObjectArray *desktops = nullptr;
+    using GetDesktops = HRESULT(STDMETHODCALLTYPE *)(IUnknown *, IObjectArray **);
+    if (SUCCEEDED(slot<GetDesktops>(vdm, kSlotGetDesktops)(vdm, &desktops)) && desktops) {
+        UINT count = 0;
+        desktops->GetCount(&count);
+        for (UINT i = 0; i < count; ++i) {
+            IUnknown *desktop = nullptr;
+            if (FAILED(desktops->GetAt(i, kIidVirtualDesktop24H2, reinterpret_cast<void **>(&desktop))))
+                continue;
+            HSTRING path = nullptr;
+            using GetPath = HRESULT(STDMETHODCALLTYPE *)(IUnknown *, HSTRING *);
+            if (SUCCEEDED(slot<GetPath>(desktop, kSlotGetWallpaperPath)(desktop, &path))) {
+                UINT32 len = 0;
+                const wchar_t *raw = WindowsGetStringRawBuffer(path, &len);
+                out << QString::fromWCharArray(raw, int(len));
+                WindowsDeleteString(path);
+            }
+            desktop->Release();
+        }
+        desktops->Release();
+    }
+    vdm->Release();
+    return out;
+}
+
 } // namespace
 
 Native::Native(QObject *parent) : QObject(parent)
@@ -54,6 +181,19 @@ Native::Native(QObject *parent) : QObject(parent)
     connect(timer, &QTimer::timeout, this, &Native::refreshStats);
     timer->start();
     refreshStats();
+}
+
+QEasingCurve Native::spring(const QString &name) const
+{
+    QEasingCurve curve;
+    curve.setCustomType(kSpringFns[springIndex(name)]);
+    return curve;
+}
+
+int Native::springDuration(const QString &name) const
+{
+    const SpringSpec &s = kSprings[springIndex(name)];
+    return int(std::lround(springSettle(s.k, s.z) * 1000.0));
 }
 
 void Native::releaseWhenHidden(QQuickWindow *window)
@@ -318,7 +458,13 @@ void Native::setSystemWallpaper(const QString &url)
             }
             dw->Release();
         }
-        // Windows 11 garde un fond par bureau virtuel : on l'écrit pour chacun (relu par l'Explorateur).
+        const bool all = setWallpaperForAllDesktops(path);
+        const QStringList perDesktop = desktopWallpapers();
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [all, perDesktop] {
+            qInfo().noquote() << (all ? "Fond posé pour tous les bureaux." : "Fond : interface « tous les bureaux » indisponible.")
+                              << "Fonds par bureau :" << perDesktop.join(QStringLiteral(" | "));
+        }, Qt::QueuedConnection);
+        // Windows 11 garde aussi un fond par bureau virtuel : on l'écrit pour chacun (relu par l'Explorateur).
         HKEY root = nullptr;
         const wchar_t *key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops";
         if (RegOpenKeyExW(HKEY_CURRENT_USER, key, 0, KEY_READ, &root) == ERROR_SUCCESS) {

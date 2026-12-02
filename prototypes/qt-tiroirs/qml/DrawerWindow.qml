@@ -34,10 +34,11 @@ Window {
     readonly property color primary: "#d0bcff"
     readonly property color primaryText: "#381e72"
 
-    // Mouvement (spécification M3). Entrée : « expressive default spatial », qui part vite, ralentit et dépasse à
-    // peine. Sortie : « emphasized accelerate », plus courte.
-    readonly property var expressiveSpatial: [0.38, 1.21, 0.22, 1, 1, 1]
-    readonly property var emphasizedAccelerate: [0.3, 0, 0.8, 0.15, 1, 1]
+    // Mouvement : le ressort M3 Expressive « spatial default » (raideur 700, amortissement 0,9). Mesuré sur la vidéo
+    // de Caelestia à 60 i/s : 20 / 55 / 80 / 93 / 99 % du trajet à 33 / 66 / 100 / 133 / 166 ms, ce que ce ressort
+    // donne à quelques points près. Même ressort à l'aller et au retour.
+    readonly property var drawerEasing: Native.spring("spatialDefault")
+    readonly property int drawerDuration: Native.springDuration("spatialDefault")
 
     readonly property real drawerWidth: snap(620)
     readonly property real drawerHeight: snap(260)
@@ -63,9 +64,8 @@ Window {
 
     Behavior on openness {
         NumberAnimation {
-            duration: win.open ? 500 : 300
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: win.open ? win.expressiveSpatial : win.emphasizedAccelerate
+            duration: win.drawerDuration
+            easing: win.drawerEasing
         }
     }
 
@@ -222,7 +222,7 @@ Window {
 
     Timer {
         id: openDelay
-        interval: 120
+        interval: 0           // Caelestia : le tiroir part dès que le curseur touche le bord
         onTriggered: if (edgeHover.hovered) win.open = true
     }
     Timer {

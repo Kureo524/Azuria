@@ -37,6 +37,7 @@ Window {
         }
         if (source === current)
             return
+        trace("changement → " + source.split("/").pop())
         fade.stop()
         hideDelay.stop()
         fadeDone = false
@@ -63,6 +64,7 @@ Window {
         function onSystemWallpaperApplied(url) {
             if (url === win.source) {
                 win.systemDone = true
+                win.trace("Windows a le fond")
                 win.maybeHide()
             }
         }
@@ -70,6 +72,8 @@ Window {
 
     // Le dernier des deux (fondu fini, fond posé chez Windows) déclenche le masquage, avec un délai : l'Explorateur
     // repeint son fond un peu après la fin de l'appel, et l'ancien réapparaissait un instant.
+    function trace(msg) { console.log("[fond " + targetScreen.name + "]", msg, "| fondu fini:", fadeDone, "posé:", systemDone, "visible:", visible) }
+
     function maybeHide() {
         if (fadeDone && systemDone && visible)
             hideDelay.restart()
@@ -80,6 +84,7 @@ Window {
         onTriggered: {
             if (!win.fadeDone || !win.systemDone)
                 return
+            win.trace("masquée")
             win.visible = false
             layer.file = ""
         }
@@ -90,7 +95,10 @@ Window {
         id: layer
         anchors.fill: parent
         opacity: 0.001
-        onReadyChanged: if (ready) fade.start()
+        onReadyChanged: {
+            win.trace("calque prêt: " + ready)
+            if (ready) fade.start()
+        }
     }
 
     // effectsSlow (M3 expressive) approché : 600 ms, standard decelerate.
@@ -106,6 +114,7 @@ Window {
         onFinished: {
             win.current = win.source
             win.fadeDone = true
+            win.trace("fondu terminé")
             // Windows reçoit le fond maintenant (notre fenêtre le couvre pendant qu'il le pose), sauf si un autre écran
             // l'a déjà fait ; on se masque quand c'est fait.
             if (win.systemDone)

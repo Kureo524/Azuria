@@ -14,13 +14,23 @@ L'architecture a été revue le 1er décembre 2026, après les retours du propri
   mémoire.
 - **Le tiroir** du haut est une fenêtre Qt **à la taille du tiroir**. Le panneau, déjà à sa taille, **glisse**
   depuis le bord avec son contenu, comme le tableau de bord de Caelestia (vidéo de référence analysée à 60 i/s).
-  - Il s'ouvre au survol de la bande du cadre en face de lui.
-  - Entrée : courbe M3 « expressive default spatial », 500 ms : départ rapide, léger dépassement.
-  - Sortie : « emphasized accelerate », 300 ms.
+  - Il s'ouvre dès que le curseur touche la bande du cadre en face de lui, sans délai, comme chez Caelestia.
+  - Mouvement : un **vrai ressort** M3 Expressive « spatial default » (raideur 700, amortissement 0,9), calculé
+    en C++ (`Native::spring`), à l'aller comme au retour.
+  - Mesuré sur la vidéo de Caelestia à 60 i/s : 20 / 55 / 80 / 93 / 99 % du trajet à 33 / 66 / 100 / 133 /
+    166 ms. Ce ressort donne 23 / 55 / 79 / 91 / 97 %.
+  - Une courbe de Bézier ne fait qu'approcher ce mouvement : la première version démarrait trop lentement.
   - Rien n'est recalculé pendant l'animation : le panneau se déplace dans une fente découpée, et les congés
     concaves sont des formes fixes mises à l'échelle.
 - **Le fond** :
-  - au repos, c'est **Windows qui l'affiche** : on lui donne la même image, pour tous les bureaux virtuels ;
+  - au repos, c'est **Windows qui l'affiche** : on lui donne la même image, **pour tous les bureaux virtuels**.
+    `IDesktopWallpaper`, l'API documentée, ne change que le bureau courant. Pour les autres, on passe par
+    `IVirtualDesktopManagerInternal::UpdateWallpaperPathForAllDesktops`, le service de l'Explorateur qu'utilisent
+    les Paramètres :
+    - c'est un appel COM, rien n'est chargé dans l'Explorateur ;
+    - l'interface n'est **pas documentée** : identifiant et ordre des méthodes de Windows 11 24H2+, d'après le
+      projet MIT MScholtes/VirtualDesktop ;
+    - si l'interface n'est pas trouvée, on s'en passe ;
   - pour un changement, une fenêtre transparente apparaît derrière les icônes (WorkerW) et y fait le fondu du
     nouveau fond (600 ms, texture BC7 en cache) ;
   - Windows reçoit ensuite l'image, puis la fenêtre se masque et rend ses ressources graphiques.
@@ -40,8 +50,8 @@ Les mesures ont été prises sur le portable : écran 1 en 1920×1080 à 144 Hz 
 | CPU au repos | ✅ ~0 % |
 | Deuxième écran (échelle différente, coordonnées négatives) | ✅ tiroir centré ; fond placé avec le rectangle physique de l'écran (HMONITOR), plus avec les coordonnées logiques de Qt |
 | Coutures cadre / tiroir | ✅ invisibles : géométrie alignée sur des pixels physiques entiers, et une rangée de recouvrement en mode opaque |
-| Changement de bureau virtuel (Ctrl+Win+flèche) | ✅ le bon fond dès la première image de l'animation ; cadre et tiroir présents sur tous les bureaux |
-| Changement de fond | ✅ fondu sur les deux écrans, sans flash noir ni retour de l'ancien fond |
+| Changement de bureau virtuel (Ctrl+Win+flèche) | ✅ même fond pendant toute l'animation. Le journal relit le fond de chaque bureau dans l'Explorateur. Cadre et tiroir présents sur tous les bureaux. |
+| Changement de fond | ✅ fondu sur les deux écrans, sans flash ; 4 changements espacés et 7 changements rapides (1,2 s) de suite : état final cohérent, fenêtres masquées |
 | Clics qui traversent | ✅ région de la fenêtre de tiroir : la bande déclencheur quand il est rangé, toute la fenêtre quand il est sorti |
 | GPU | ✅ Radeon intégrée |
 
@@ -58,8 +68,9 @@ Les mesures ont été prises sur le portable : écran 1 en 1920×1080 à 144 Hz 
    - Partager un périphérique D3D11 entre fenêtres impose `basic` : abandonné.
 3. **Recalculer une forme `Shape` à chaque image est trop cher.** Il faut animer des transformations (position,
    échelle) et des découpes.
-4. **Le fond de Windows doit toujours être le même que celui d'Azuria** : c'est lui que Windows montre pendant
-   l'animation de changement de bureau.
+4. **Le fond de Windows doit toujours être le même que celui d'Azuria, sur tous les bureaux** : c'est lui que
+   Windows montre pendant l'animation de changement de bureau. L'API documentée ne suffit pas (voir plus haut).
+6. **Les mouvements de Caelestia sont des ressorts M3**, pas des courbes de Bézier.
 5. **Fond compressé en BC7** (fenêtre de fond, pendant le fondu) :
    - une texture RGBA coûte ~2,8 fois sa taille en mémoire privée, et le BC7 est 4 fois plus petit ;
    - Qt Quick ne lit pas le BC7 depuis un KTX : la texture est créée sur le périphérique D3D11 de la fenêtre,
@@ -81,6 +92,8 @@ Les mesures ont été prises sur le portable : écran 1 en 1920×1080 à 144 Hz 
 - **`persistentGraphics` et `persistentSceneGraph`** ne sont pas des propriétés QML : on les règle en C++
   (`setPersistentGraphics(false)`).
 - **En PowerShell**, `script.ps1 -1280` lit `-1280` comme un nom d'option : il faut des paramètres nommés.
+- **Une demande de vidage de texture faite pendant que la fenêtre est masquée** reste en attente. Elle ne doit pas
+  annuler l'image suivante : c'était la cause de « Fond suivant » qui échouait une fois sur deux.
 - **L'ancien Azuria** (`build\Azuria.exe`, lancé au démarrage de Windows) masque la barre des tâches et les
   icônes, et ouvre son tableau de bord sur le même bord. Il faut le fermer pendant les essais :
   `build\Azuria.exe --quitter`.
@@ -111,7 +124,7 @@ aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -m qtshadertools qtimage
 ## Reste à juger par le propriétaire, devant l'écran
 
 - **Le tiroir** : son « feeling » comparé à Caelestia (courbe, durée, dépassement), et les délais de survol
-  (120 ms pour ouvrir, 300 ms pour fermer).
+  (ouverture immédiate, fermeture 300 ms après la sortie).
 - **Le fondu du fond** et la qualité du BC7 sur ses propres fonds.
 - **Le flou** (`--flou`).
 

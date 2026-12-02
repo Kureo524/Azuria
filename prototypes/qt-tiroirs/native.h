@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QColor>
+#include <QEasingCurve>
 #include <QQuickWindow>
 
 class FrameSurface;
@@ -24,6 +25,12 @@ class Native : public QObject
 
 public:
     explicit Native(QObject *parent = nullptr);
+
+    // Ressort M3 Expressive (spécification publique) en courbe d'easing, et sa durée de stabilisation en ms.
+    // Noms : spatialFast (raideur 1400, amortissement 0,9), spatialDefault (700 ; 0,9), spatialSlow (300 ; 0,9),
+    // effectsFast (3800 ; 1), effectsDefault (1600 ; 1), effectsSlow (800 ; 1).
+    Q_INVOKABLE QEasingCurve spring(const QString &name) const;
+    Q_INVOKABLE int springDuration(const QString &name) const;
 
     // Masquée, la fenêtre rend ses ressources graphiques (chaîne d'échange, graphe de scène).
     Q_INVOKABLE void releaseWhenHidden(QQuickWindow *window);

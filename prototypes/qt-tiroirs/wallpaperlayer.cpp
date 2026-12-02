@@ -82,6 +82,7 @@ void WallpaperLayer::setFile(const QUrl &file)
     emit fileChanged();
     setReady(false);
     const int generation = ++m_generation;
+    m_blocks.clear();
     if (m_file.isEmpty()) {
         m_blocks.clear();
         m_drop = true;
@@ -108,10 +109,14 @@ void WallpaperLayer::setFile(const QUrl &file)
 QSGNode *WallpaperLayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
 {
     auto *node = static_cast<Bc7Node *>(oldNode);
+    // Une demande de vidage peut rester en attente (fenêtre masquée : pas de synchronisation) ; elle ne doit pas
+    // empêcher la nouvelle image d'arriver (« Fond suivant » qui ne marchait qu'une fois sur deux).
     if (m_drop) {
         m_drop = false;
         delete node;
-        return nullptr;
+        node = nullptr;
+        if (m_blocks.isEmpty())
+            return nullptr;
     }
     if (!m_blocks.isEmpty()) {
         auto *ri = window()->rendererInterface();
