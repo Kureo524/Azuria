@@ -11,6 +11,7 @@ qt_add_executable(azuria WIN32
     wallpaper/background.h wallpaper/background.cpp
     wallpaper/wallpapercache.h wallpaper/wallpapercache.cpp
     wallpaper/wallpaperlayer.h wallpaper/wallpaperlayer.cpp
+    wallpaper/spectrumbars.h wallpaper/spectrumbars.cpp
     azuria.rc
 )
 target_include_directories(azuria PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} frame)
@@ -37,6 +38,8 @@ qt_add_qml_module(azuria
         qml/frame/ScreenDrawers.qml
         qml/wallpaper/WallpaperFade.qml
         qml/wallpaper/WallpaperRoot.qml
+        qml/wallpaper/DesktopLayer.qml
+        qml/wallpaper/DesktopRoot.qml
     RESOURCES
         assets/fonts/GoogleSansFlex.ttf
         assets/fonts/Rubik.ttf
