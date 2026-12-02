@@ -20,6 +20,11 @@ bool isGamePath(const QString &exePath, const QStringList &extraFolders)
         QStringLiteral("\\epic games\\"),    QStringLiteral("\\battle.net\\"),    QStringLiteral("\\blizzard\\"),
         QStringLiteral("\\ea games\\"),      QStringLiteral("\\electronic arts\\"), QStringLiteral("\\ubisoft\\"),
         QStringLiteral("\\xboxgames\\"),     QStringLiteral("\\gog galaxy\\games\\"), QStringLiteral("\\gog games\\"),
+        // Jeux Blizzard (Battle.net) : chacun dans son propre dossier, pas sous celui du lanceur.
+        QStringLiteral("\\overwatch\\"),     QStringLiteral("\\world of warcraft\\"), QStringLiteral("\\diablo iv\\"),
+        QStringLiteral("\\diablo iii\\"),    QStringLiteral("\\diablo ii resurrected\\"),
+        QStringLiteral("\\hearthstone\\"),   QStringLiteral("\\heroes of the storm\\"),
+        QStringLiteral("\\starcraft\\"),     QStringLiteral("\\starcraft ii\\"),  QStringLiteral("\\call of duty\\"),
     };
     // Les lanceurs eux-mêmes sont des fenêtres ordinaires (Chromium, Qt…) : ils se pavent, et Azuria ne s'efface
     // pas devant eux. Les jeux qu'ils lancent ont leur propre exe. Exception : rien de Riot ni de Vanguard n'est
