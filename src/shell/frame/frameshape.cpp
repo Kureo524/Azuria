@@ -11,6 +11,8 @@ FrameShape FrameShape::scaled(double k) const
     s.drawerWidth *= k;
     s.drawerShown *= k;
     s.drawerRadius *= k;
+    if (s.frameLeft >= 0)
+        s.frameLeft *= k;
     return s;
 }
 

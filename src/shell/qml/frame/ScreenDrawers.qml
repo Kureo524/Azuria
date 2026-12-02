@@ -1,6 +1,7 @@
 import QtQuick
 
-// Les tiroirs d'un écran : un par bord (docs/da.md §8). Vides pour l'instant : chacun sera rempli par sa phase.
+// Les tiroirs d'un écran : haut, bas et droite (docs/da.md §8) ; à gauche, c'est la barre (bar/Bar.qml). Vides pour
+// l'instant : chacun sera rempli par sa phase.
 // Seul le tableau de bord s'ouvre au survol ; les autres par `azuria shell toggle <nom>` (raccourcis en phase 5).
 QtObject {
     id: root
@@ -30,13 +31,5 @@ QtObject {
         length: 520
         depth: 340
         Placeholder { icon: "notifications"; title: "Barre latérale"; phase: "Remplie en phase 7." }
-    }
-    property Drawer bar: Drawer {
-        targetScreen: root.modelData
-        name: "bar"
-        edge: "left"
-        length: 420
-        depth: 260
-        Placeholder { icon: "apps"; title: "Barre"; phase: "Devient la barre verticale permanente en phase 4." }
     }
 }

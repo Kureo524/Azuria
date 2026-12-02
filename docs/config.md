@@ -26,6 +26,9 @@
 | `appearance.transparency.layers` | `0.4` | Opacité des calques (cartes) en mode transparent. |
 | `border.thickness` | `10` | Épaisseur du cadre autour des écrans (phase 2). |
 | `border.rounding` | `25` | Rayon intérieur du cadre (phase 2). |
+| `bar.persistent` | `true` | Barre verticale permanente, à gauche de l'écran principal (phase 4). Le mode « au survol » n'est pas encore fait : `false` retire la barre. |
+| `bar.width` | `48` | Largeur de la barre (de 32 à 96) : c'est aussi l'épaisseur du bord gauche du cadre sur cet écran. |
+| `bar.workspaces` | `5` | Nombre de bureaux affichés dans la barre. Cliquer un bureau qui n'existe pas encore le crée. |
 | `background.clock` | `false` | Horloge du bureau, en bas à droite (Rubik). |
 | `background.visualiser` | `false` | Visualiseur audio en bas du bureau, actif seulement si le bureau est visible et pas pendant un jeu. |
 | `paths.wallpaperDir` | `""` | Dossier des fonds d'écran ; vide = `Images\Wallpapers`, ou `Images\Wallpaper` (phase 3). |

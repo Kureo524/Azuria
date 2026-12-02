@@ -73,3 +73,16 @@ wallpaper
 warning
 wifi
 wifi_off
+network_wifi_1_bar
+network_wifi_2_bar
+network_wifi_3_bar
+signal_wifi_4_bar
+signal_wifi_statusbar_not_connected
+battery_0_bar
+battery_1_bar
+battery_2_bar
+battery_3_bar
+battery_4_bar
+battery_5_bar
+battery_6_bar
+water_drop

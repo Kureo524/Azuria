@@ -97,6 +97,8 @@ QJsonObject Config::defaults()
              {"transparency", QJsonObject{{"enabled", false}, {"base", 0.85}, {"layers", 0.4}}},
          }},
         {"border", QJsonObject{{"thickness", 10}, {"rounding", 25}}},
+        // Barre verticale (docs/plan-refonte.md, phase 4), à gauche de l'écran principal.
+        {"bar", QJsonObject{{"persistent", true}, {"width", 48}, {"workspaces", 5}}},
         // Bureau (docs/plan-refonte.md, phase 3) : coûtent une fenêtre permanente, donc désactivés par défaut.
         {"background", QJsonObject{{"clock", false}, {"visualiser", false}}},
         {"paths", QJsonObject{{"wallpaperDir", ""}}},

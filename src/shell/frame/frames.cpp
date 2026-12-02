@@ -126,6 +126,7 @@ struct FrameService::Monitor
     QPointer<QScreen> screen;
     QRect rect;      // pixels physiques
     double scale = 1;
+    double left = 0; // épaisseur du bord gauche (logique) : la barre sur son écran, sinon le cadre
     std::unique_ptr<FrameSurface> surface;
     std::unique_ptr<azuria::AppBar> bars[4];
 };
@@ -136,9 +137,12 @@ FrameService::FrameService(azuria::Config *config, SchemeService *scheme, azuria
 {
     readConfig();
     connect(m_config, &azuria::Config::changed, this, [this] {
-        const qreal t = m_thickness, r = m_rounding;
+        const qreal t = m_thickness, r = m_rounding, b = barWidth();
+        const int w = m_workspaces;
         readConfig();
-        if (t != m_thickness || r != m_rounding) {
+        if (w != m_workspaces && t == m_thickness && r == m_rounding && b == barWidth())
+            emit geometryChanged(); // seul le nombre de bureaux change : rien à reconstruire
+        if (t != m_thickness || r != m_rounding || b != barWidth()) {
             emit geometryChanged();
             scheduleRebuild();
         }
@@ -175,6 +179,19 @@ void FrameService::readConfig()
 {
     m_thickness = qBound(0.0, m_config->value(QStringLiteral("border.thickness")).toReal(), 64.0);
     m_rounding = qBound(0.0, m_config->value(QStringLiteral("border.rounding")).toReal(), 96.0);
+    m_barPersistent = m_config->value(QStringLiteral("bar.persistent")).toBool();
+    m_barWidth = qBound(32.0, m_config->value(QStringLiteral("bar.width")).toReal(), 96.0);
+    m_workspaces = qBound(1, m_config->value(QStringLiteral("bar.workspaces")).toInt(), 20);
+}
+
+qreal FrameService::barWidth() const
+{
+    return m_barPersistent ? m_barWidth : 0;
+}
+
+bool FrameService::isBarScreen(QObject *screenInfo) const
+{
+    return m_barPersistent && toScreen(screenInfo) == QGuiApplication::primaryScreen();
 }
 
 QColor FrameService::frameColor() const
@@ -204,8 +221,11 @@ void FrameService::rebuild()
         m->scale = screen->devicePixelRatio();
         if (m->rect.isEmpty())
             continue;
-        if (m_thickness > 0) {
-            m->surface = std::make_unique<FrameSurface>(m->rect, m->scale, frameColor(), m_thickness, m_rounding);
+        // La barre permanente est le bord gauche du cadre, élargi, sur l'écran principal (docs/da.md §8).
+        m->left = isBarScreen(screen) ? std::max(m_barWidth, m_thickness) : m_thickness;
+        if (m_thickness > 0 || m->left > 0) {
+            m->surface = std::make_unique<FrameSurface>(m->rect, m->scale, frameColor(), m_thickness, m_rounding,
+                                                        m->left);
             m->surface->setVisible(!m_suspended);
         }
         for (auto &bar : m->bars)
@@ -230,11 +250,12 @@ void FrameService::reserve()
     static const Edge edges[4] = {Edge::Left, Edge::Top, Edge::Right, Edge::Bottom};
     for (auto &m : m_monitors) {
         const int t = int(std::lround(m_thickness * m->scale));
+        const int left = int(std::lround(m->left * m->scale)); // la barre, sur son écran
         for (int i = 0; i < 4; ++i) {
             if (m_suspended)
                 m->bars[i]->release();
             else
-                m->bars[i]->reserve(m->rect, edges[i], t);
+                m->bars[i]->reserve(m->rect, edges[i], edges[i] == Edge::Left ? left : t);
         }
     }
     emit workAreaChanged();
@@ -331,6 +352,21 @@ void FrameService::updateTrigger(QQuickWindow *window)
 {
     if (auto it = m_triggers.find(window); it != m_triggers.end())
         it->second->setVisible(it->second->hover && !m_suspended && !window->isVisible());
+}
+
+void FrameService::placeBar(QQuickWindow *window, QObject *screenInfo)
+{
+    HWND hwnd = hwndOf(window);
+    QScreen *screen = toScreen(screenInfo);
+    const QRect m = monitorRect(screen);
+    if (!hwnd || m.isEmpty())
+        return;
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    ex = (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST) & ~WS_EX_APPWINDOW;
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+    const int w = int(std::lround(std::max(m_barWidth, m_thickness) * screen->devicePixelRatio()));
+    SetWindowPos(hwnd, HWND_TOPMOST, m.left(), m.top(), w, m.height(),
+                 SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
 void FrameService::setInputShape(QQuickWindow *window, const QVariantList &rects)

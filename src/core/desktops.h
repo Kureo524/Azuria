@@ -34,6 +34,13 @@ public:
     int count() const { return m_names.size(); }
     int current() const { return m_current; }
     QStringList names() const { return m_names; }
+    // Identifiants (GUID binaires) des bureaux, dans l'ordre.
+    QList<QByteArray> ids() const { return m_ids; }
+
+    // Va au bureau `index` (0 = premier), en créant les bureaux qui manquent. Windows n'offre pas d'API documentée
+    // pour changer de bureau : on envoie le raccourci de Windows (Ctrl+Win+flèche, Ctrl+Win+D), comme le premier
+    // Azuria. Jamais pendant un jeu : c'est à l'appelant de le vérifier.
+    Q_INVOKABLE void switchTo(int index);
 
 signals:
     void changed();
@@ -46,6 +53,7 @@ private:
     void *m_event = nullptr;
     QWinEventNotifier *m_notifier = nullptr;
     QStringList m_names;
+    QList<QByteArray> m_ids;
     int m_current = 0;
 };
 
