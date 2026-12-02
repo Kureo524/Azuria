@@ -1,0 +1,151 @@
+#include "shell.h"
+
+#include <QCoreApplication>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QtQml>
+
+#include "scheme.h"
+#include "springs.h"
+
+Motion::Motion(azuria::Config *config, QObject *parent) : QObject(parent), m_config(config)
+{
+    auto read = [this] {
+        const qreal s = qBound(0.0, m_config->value(QStringLiteral("appearance.anim.scale")).toReal(), 4.0);
+        if (!qFuzzyCompare(s + 1.0, m_scale + 1.0)) {
+            m_scale = s;
+            emit scaleChanged();
+        }
+    };
+    connect(m_config, &azuria::Config::changed, this, read);
+    read();
+}
+
+QEasingCurve Motion::spring(const QString &name) const
+{
+    return azuria::springs::curve(name);
+}
+
+int Motion::duration(const QString &name) const
+{
+    return int(azuria::springs::durationMs(name) * m_scale);
+}
+
+Shell::Shell()
+    : m_scheme(&m_config), m_motion(&m_config),
+      m_ipc([this](const azuria::cli::Command &c) { return handle(c); })
+{
+    connect(&m_config, &azuria::Config::changed, this, &Shell::configChanged);
+}
+
+Shell::~Shell() = default;
+
+bool Shell::start()
+{
+    if (!m_ipc.listen())
+        return false;
+    m_config.load();
+    for (const QString &w : m_config.warnings())
+        qWarning().noquote() << "Config :" << w;
+
+    // Polices embarquées (réduites par tools/fonts/subset-fonts.py).
+    const QByteArray only = qgetenv("AZURIA_POLICES"); // diagnostic : ne charger que certaines polices
+    for (const char *font : {"GoogleSansFlex.ttf", "Rubik.ttf", "MaterialSymbolsRounded.ttf"}) {
+        if (!only.isNull() && !only.contains(font))
+            continue;
+        const QString path = QStringLiteral(":/qt/qml/Azuria/assets/fonts/%1").arg(QLatin1StringView(font));
+        if (QFontDatabase::addApplicationFont(path) < 0)
+            qWarning().noquote() << "Police introuvable :" << path;
+    }
+
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Theme", m_scheme.palette());
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Scheme", &m_scheme);
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Motion", &m_motion);
+    qmlRegisterSingletonInstance("Azuria.Native", 1, 0, "Shell", this);
+    return true;
+}
+
+QString Shell::version() const
+{
+    return QCoreApplication::applicationVersion();
+}
+
+QStringList Shell::variants() const
+{
+    return azuria::scheme::variants();
+}
+
+QStringList Shell::roles() const
+{
+    return azuria::scheme::roleNames();
+}
+
+void Shell::openGallery()
+{
+    if (m_gallery) {
+        m_gallery->show();
+        m_gallery->raise();
+        m_gallery->requestActivate();
+        return;
+    }
+    QQmlComponent component(&m_engine, QStringLiteral("Azuria"), QStringLiteral("Gallery"));
+    QObject *object = component.create();
+    if (!object) {
+        qWarning().noquote() << component.errorString();
+        return;
+    }
+    m_gallery = qobject_cast<QQuickWindow *>(object);
+    if (!m_gallery) {
+        delete object;
+        return;
+    }
+    // Fermée, la galerie est détruite : rien ne reste en mémoire.
+    connect(m_gallery, &QWindow::visibleChanged, m_gallery, [w = m_gallery.data()](bool visible) {
+        if (!visible)
+            w->deleteLater();
+    });
+    m_gallery->show();
+    m_gallery->requestActivate();
+}
+
+void Shell::quit()
+{
+    QCoreApplication::quit();
+}
+
+void Shell::setScheme(const QString &name, const QString &variant, const QString &mode)
+{
+    if (!name.isEmpty())
+        m_config.setValue(QStringLiteral("appearance.scheme"), name);
+    if (!variant.isEmpty())
+        m_config.setValue(QStringLiteral("appearance.variant"), variant);
+    if (!mode.isEmpty())
+        m_config.setValue(QStringLiteral("appearance.mode"), mode);
+}
+
+azuria::ipc::Reply Shell::handle(const azuria::cli::Command &c)
+{
+    if (c.group == QLatin1StringView("shell") && c.action == QLatin1StringView("gallery")) {
+        openGallery();
+        return {true, QStringLiteral("Galerie ouverte.")};
+    }
+    if (c.group == QLatin1StringView("shell") && c.action == QLatin1StringView("quit")) {
+        QMetaObject::invokeMethod(this, &Shell::quit, Qt::QueuedConnection); // après la réponse
+        return {true, QStringLiteral("Azuria se ferme.")};
+    }
+    if (c.group == QLatin1StringView("scheme") && c.action == QLatin1StringView("set")) {
+        setScheme(c.options.value("name").toString(), c.options.value("variant").toString(),
+                  c.options.value("mode").toString());
+        return {true, QStringLiteral("Schéma : %1, %2, %3.")
+                          .arg(m_config.value("appearance.scheme").toString(),
+                               m_config.value("appearance.variant").toString(),
+                               m_config.value("appearance.mode").toString())};
+    }
+    if (c.group == QLatin1StringView("shell") && c.action == QLatin1StringView("toggle"))
+        return {false, QStringLiteral("Les panneaux arrivent en phase 2 (docs/plan-refonte.md).")};
+    if (c.group == QLatin1StringView("wallpaper"))
+        return {false, QStringLiteral("Le changement de fond arrive en phase 3 (docs/plan-refonte.md).")};
+    return {false, QStringLiteral("Commande inconnue.")};
+}

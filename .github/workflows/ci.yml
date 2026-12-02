@@ -43,10 +43,10 @@ jobs:
           path: publish/
           if-no-files-found: error
 
-  # Refonte C++/Qt (docs/plan-refonte.md) : banc d'essai de la phase 0, compilé et joint en artefact pour être
-  # essayé sur une vraie machine. Ce job remplacera le build .NET à la phase 7.
+  # Refonte C++/Qt (docs/plan-refonte.md) : compile Azuria, lance les tests, puis joint l'exe et les DLL Qt en
+  # artefact pour être essayé sur une vraie machine. Ce job remplacera le build .NET à la phase 7.
   build-qt:
-    name: Build Qt (banc d'essai)
+    name: Build Qt
     runs-on: windows-latest
 
     steps:
@@ -67,19 +67,22 @@ jobs:
           cache: true
 
       - name: Configurer
-        run: cmake -S prototypes/qt-tiroirs -B out/qt-tiroirs -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B out/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Compiler
-        run: cmake --build out/qt-tiroirs
+        run: cmake --build out/build
+
+      - name: Tests
+        run: ctest --test-dir out/build --output-on-failure
 
       - name: Déployer (exe + DLL Qt)
         run: |
-          cmake --install out/qt-tiroirs --prefix publish-qt
-          windeployqt --release --no-translations --qmldir prototypes/qt-tiroirs/qml publish-qt/qt-tiroirs.exe
+          cmake --install out/build --prefix publish-qt
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw --qmldir src/shell/qml publish-qt/azuria.exe
 
-      - name: Joindre le banc d'essai en artefact
+      - name: Joindre Azuria en artefact
         uses: actions/upload-artifact@v4
         with:
-          name: qt-tiroirs-win-x64
+          name: azuria-win-x64
           path: publish-qt/
           if-no-files-found: error
