@@ -16,7 +16,7 @@ class Hotkeys : public QObject
     Q_OBJECT
 
 public:
-    // `shouldCreateDesktop` : vrai si Ctrl+Win+→ doit créer un bureau (on est sur le dernier, sous la limite).
+    // `shouldCreateDesktop` : vrai si Ctrl+Win+→ doit créer un bureau (on est sur le dernier).
     explicit Hotkeys(std::function<bool()> shouldCreateDesktop, QObject *parent = nullptr);
     ~Hotkeys() override;
 

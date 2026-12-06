@@ -1,4 +1,5 @@
 #include "windowlist.h"
+#include "appwindow.h"
 #include "gameguard.h"
 
 #include <QFileInfo>
@@ -28,28 +29,6 @@ HWND hw(quintptr h)
     return reinterpret_cast<HWND>(h);
 }
 
-// Mêmes règles que la barre des tâches : visible, avec un titre, sans propriétaire ou marquée « appli », pas une
-// palette d'outils ; jamais les fenêtres d'Azuria. `otherDesktop` : les fenêtres des autres bureaux sont masquées
-// par le shell (DWM_CLOAKED_SHELL) ; on les compte aussi.
-bool isAppWindow(HWND h, bool otherDesktop)
-{
-    if (!IsWindowVisible(h) || GetWindowTextLengthW(h) == 0)
-        return false;
-    const LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-    const bool appWindow = ex & WS_EX_APPWINDOW;
-    if (!appWindow && (ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)))
-        return false;
-    if (!appWindow && GetWindow(h, GW_OWNER))
-        return false;
-    int cloaked = 0;
-    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
-    if (otherDesktop ? (cloaked != 0 && cloaked != DWM_CLOAKED_SHELL) : cloaked != 0)
-        return false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(h, &pid);
-    return pid != GetCurrentProcessId();
-}
-
 QString exeOf(HWND h)
 {
     DWORD pid = 0;
@@ -70,16 +49,6 @@ QString titleOf(HWND h)
     wchar_t buffer[512] = {};
     GetWindowTextW(h, buffer, 512);
     return QString::fromWCharArray(buffer);
-}
-
-IVirtualDesktopManager *desktopManager()
-{
-    static IVirtualDesktopManager *manager = [] {
-        IVirtualDesktopManager *m = nullptr;
-        CoCreateInstance(CLSID_VirtualDesktopManager, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&m));
-        return m;
-    }();
-    return manager;
 }
 
 } // namespace

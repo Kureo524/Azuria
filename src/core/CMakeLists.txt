@@ -1,6 +1,7 @@
 # Cœur d'Azuria : logique et services Windows, sans QML (docs/techno.md).
 add_library(azuria_core STATIC
     appbar.h appbar.cpp
+    appwindow.h appwindow.cpp
     audio.h audio.cpp
     cli.h cli.cpp
     config.h config.cpp

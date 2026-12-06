@@ -1,5 +1,7 @@
 #include "desktops.h"
+#include "appwindow.h"
 
+#include <QTimer>
 #include <QUuid>
 #include <QWinEventNotifier>
 
@@ -77,6 +79,8 @@ DesktopsService::DesktopsService(QObject *parent) : QObject(parent)
 
 DesktopsService::~DesktopsService()
 {
+    if (m_helper)
+        DestroyWindow(static_cast<HWND>(m_helper));
     delete m_notifier;
     if (m_event)
         CloseHandle(static_cast<HANDLE>(m_event));
@@ -114,9 +118,17 @@ void DesktopsService::refresh()
     m_current = current;
     m_ids = ids;
     emit changed();
+    // Saut réussi : la fenêtre d'aide n'a plus de raison d'être.
+    if (m_helperActivated && m_current == m_helperTarget)
+        releaseHelper();
 }
 
 namespace {
+
+const wchar_t *kHelperClass = L"AzuriaDesktopJump";
+constexpr int kHelperTick = 5;        // ms entre deux essais de déplacement
+constexpr int kHelperMaxTries = 60;   // ~300 ms pour que Windows crée la vue de la fenêtre, puis repli clavier
+constexpr int kHelperTimeout = 1500;  // ms : le bureau n'a pas changé, on range la fenêtre d'aide
 
 INPUT key(WORD vk, bool up)
 {
@@ -128,9 +140,146 @@ INPUT key(WORD vk, bool up)
     return in;
 }
 
+GUID guidOf(const QByteArray &id)
+{
+    GUID g{};
+    memcpy(&g, id.constData(), 16);
+    return g;
+}
+
+// Retire le bouton de la barre des tâches de la fenêtre d'aide (elle n'est visible que le temps du saut).
+void hideFromTaskbar(HWND h)
+{
+    ITaskbarList *list = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&list)))) {
+        if (SUCCEEDED(list->HrInit()))
+            list->DeleteTab(h);
+        list->Release();
+    }
+}
+
 } // namespace
 
 void DesktopsService::switchTo(int index)
+{
+    index = qMax(0, index);
+    // Bureaux à créer, ou liste des bureaux illisible : le raccourci de Windows.
+    if (index >= count() || m_ids.size() != count()) {
+        sendKeys(index);
+        return;
+    }
+    if (index == m_current)
+        return;
+    if (activateWindowOn(m_ids.at(index)))
+        return;
+    jumpWithHelper(index);
+}
+
+// Active la fenêtre d'appli la plus haute (hors fenêtres réduites) du bureau `id` : Windows y emmène directement.
+bool DesktopsService::activateWindowOn(const QByteArray &id)
+{
+    if (!desktopManager() || id.size() != 16)
+        return false;
+    struct Find
+    {
+        GUID target;
+        HWND found = nullptr;
+    } find{guidOf(id)};
+    EnumWindows([](HWND h, LPARAM p) -> BOOL {
+        auto *f = reinterpret_cast<Find *>(p);
+        if (IsIconic(h) || !isAppWindow(h, true))
+            return TRUE;
+        GUID g{};
+        if (FAILED(desktopManager()->GetWindowDesktopId(h, &g)) || !IsEqualGUID(g, f->target))
+            return TRUE;
+        f->found = h;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&find));
+    return find.found && SetForegroundWindow(find.found);
+}
+
+// Bureau vide : une fenêtre à nous, invisible, y est déplacée puis activée.
+void DesktopsService::jumpWithHelper(int index)
+{
+    if (!desktopManager()) {
+        sendKeys(index);
+        return;
+    }
+    if (!m_helper) {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = kHelperClass;
+        RegisterClassW(&wc);
+        // Pas WS_EX_TOOLWINDOW ni WS_EX_NOACTIVATE : Windows ne range pas ces fenêtres sur un bureau.
+        HWND h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT, kHelperClass, L"", WS_POPUP, 0, 0, 1, 1, nullptr,
+                                 nullptr, wc.hInstance, nullptr);
+        if (!h) {
+            sendKeys(index);
+            return;
+        }
+        SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA);
+        m_helper = h;
+        m_helperTimer = new QTimer(this);
+        m_helperTimer->setSingleShot(true);
+        connect(m_helperTimer, &QTimer::timeout, this, &DesktopsService::helperTick);
+    }
+    HWND h = static_cast<HWND>(m_helper);
+    m_helperTarget = index;
+    m_helperTries = 0;
+    m_helperActivated = false;
+    if (!IsWindowVisible(h)) {
+        ShowWindow(h, SW_SHOWNOACTIVATE);
+        hideFromTaskbar(h);
+    }
+    helperTick();
+}
+
+void DesktopsService::helperTick()
+{
+    HWND h = static_cast<HWND>(m_helper);
+    if (m_helperActivated || m_helperTarget < 0 || m_helperTarget >= m_ids.size()) {
+        releaseHelper(); // délai dépassé, ou bureau disparu entre-temps
+        return;
+    }
+    // La vue de bureau d'une fenêtre qu'on vient d'afficher arrive ~16 ms plus tard : on réessaie jusque-là.
+    if (SUCCEEDED(desktopManager()->MoveWindowToDesktop(h, guidOf(m_ids.at(m_helperTarget))))) {
+        if (SetForegroundWindow(h)) {
+            m_helperActivated = true;
+            m_helperTimer->start(kHelperTimeout);
+        } else {
+            const int target = m_helperTarget;
+            releaseHelper();
+            sendKeys(target);
+        }
+        return;
+    }
+    if (++m_helperTries > kHelperMaxTries) {
+        const int target = m_helperTarget;
+        releaseHelper();
+        sendKeys(target);
+        return;
+    }
+    m_helperTimer->start(kHelperTick);
+}
+
+// Range la fenêtre d'aide. Si elle a le focus, on le rend au bureau (présent sur tous les bureaux virtuels) : sinon
+// Windows pourrait activer une fenêtre d'un autre bureau, et y retourner.
+void DesktopsService::releaseHelper()
+{
+    m_helperTarget = -1;
+    m_helperActivated = false;
+    if (m_helperTimer)
+        m_helperTimer->stop();
+    HWND h = static_cast<HWND>(m_helper);
+    if (!h || !IsWindowVisible(h))
+        return;
+    if (GetForegroundWindow() == h)
+        SetForegroundWindow(GetShellWindow());
+    ShowWindow(h, SW_HIDE);
+}
+
+void DesktopsService::sendKeys(int index)
 {
     index = qMax(0, index);
     std::vector<INPUT> keys{key(VK_LCONTROL, false), key(VK_LWIN, false)};

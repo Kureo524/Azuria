@@ -99,11 +99,9 @@ bool Shell::start()
     });
     m_windows->setSuspended(m_game->gameActive() || m_game->fullscreen());
 
-    // Ctrl+Win+→ sur le dernier bureau en crée un, jusqu'au nombre affiché dans la barre (bar.workspaces).
-    m_hotkeys = std::make_unique<azuria::Hotkeys>([this] {
-        const int count = m_desktops->count();
-        return m_desktops->current() == count - 1 && count < m_frames->workspaces();
-    });
+    // Ctrl+Win+→ sur le dernier bureau en crée un (sans limite, comme Windows avec Ctrl+Win+D).
+    m_hotkeys = std::make_unique<azuria::Hotkeys>(
+        [this] { return m_desktops->current() == m_desktops->count() - 1; });
     auto hotkeysForGame = [this] { m_hotkeys->setEnabled(!m_game->gameActive() && !m_game->fullscreen()); };
     connect(m_game.get(), &azuria::GameGuard::changed, m_hotkeys.get(), hotkeysForGame);
     hotkeysForGame();

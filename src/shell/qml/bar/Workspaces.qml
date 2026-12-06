@@ -7,7 +7,8 @@ import Azuria.Native
 Item {
     id: root
 
-    property int count: Frames.workspaces
+    // Au moins bar.workspaces cases, plus s'il existe davantage de bureaux.
+    property int count: Math.max(Frames.workspaces, Desktops.count)
     readonly property real slot: 28            // hauteur d'un bureau
     readonly property real pill: 28            // largeur de la colonne
     readonly property int current: Desktops.current
