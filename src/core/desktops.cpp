@@ -147,17 +147,6 @@ GUID guidOf(const QByteArray &id)
     return g;
 }
 
-// Retire le bouton de la barre des tâches de la fenêtre d'aide (elle n'est visible que le temps du saut).
-void hideFromTaskbar(HWND h)
-{
-    ITaskbarList *list = nullptr;
-    if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&list)))) {
-        if (SUCCEEDED(list->HrInit()))
-            list->DeleteTab(h);
-        list->Release();
-    }
-}
-
 } // namespace
 
 void DesktopsService::switchTo(int index)
@@ -228,11 +217,12 @@ void DesktopsService::jumpWithHelper(int index)
     m_helperTarget = index;
     m_helperTries = 0;
     m_helperActivated = false;
-    if (!IsWindowVisible(h)) {
+    // Pas de ITaskbarList::DeleteTab : il retire aussi la fenêtre de la vue des bureaux, et le saut n'a plus lieu.
+    if (!IsWindowVisible(h))
         ShowWindow(h, SW_SHOWNOACTIVATE);
-        hideFromTaskbar(h);
-    }
-    helperTick();
+    // Jamais dans la foulée de l'affichage : tant que Windows n'a pas créé la vue de la fenêtre, le déplacement
+    // répond « réussi » sans rien faire.
+    m_helperTimer->start(kHelperTick);
 }
 
 void DesktopsService::helperTick()
@@ -242,8 +232,14 @@ void DesktopsService::helperTick()
         releaseHelper(); // délai dépassé, ou bureau disparu entre-temps
         return;
     }
-    // La vue de bureau d'une fenêtre qu'on vient d'afficher arrive ~16 ms plus tard : on réessaie jusque-là.
-    if (SUCCEEDED(desktopManager()->MoveWindowToDesktop(h, guidOf(m_ids.at(m_helperTarget))))) {
+    // La vue de bureau d'une fenêtre qu'on vient d'afficher arrive ~16 ms plus tard : on réessaie jusqu'à ce que
+    // Windows la range bien sur le bureau cible (relu, pas seulement le code de retour).
+    const GUID target = guidOf(m_ids.at(m_helperTarget));
+    GUID now{};
+    const HRESULT moved = desktopManager()->MoveWindowToDesktop(h, target);
+    const bool arrived = SUCCEEDED(moved) && SUCCEEDED(desktopManager()->GetWindowDesktopId(h, &now))
+                         && IsEqualGUID(now, target);
+    if (arrived) {
         if (SetForegroundWindow(h)) {
             m_helperActivated = true;
             m_helperTimer->start(kHelperTimeout);
