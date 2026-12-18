@@ -10,6 +10,7 @@ import statistics
 import sys
 from collections import defaultdict
 
+sys.stdout.reconfigure(encoding="utf-8")
 folder = sys.argv[1]
 runs = defaultdict(list)
 for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
