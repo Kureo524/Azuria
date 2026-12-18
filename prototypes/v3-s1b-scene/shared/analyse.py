@@ -27,9 +27,9 @@ METRICS = [
     ("CPU des 30 cycles (ms)", lambda d: d["cycles"]["cpu_ms"], "med"),
     ("CPU des cycles, % d'un cœur", lambda d: 100 * d["cycles"]["cpu_ms"] / d["cycles"]["wall_ms"], "med"),
     ("CPU repos fermé, 120 s (ms)", lambda d: d["idle_closed"]["cpu_ms"], "med"),
-    ("Images, repos fermé", lambda d: d["idle_closed"]["frames"], "med"),
+    ("Images, repos fermé", lambda d: d["idle_closed"]["frames"] if d.get("frames_observable") else None, "med"),
     ("CPU repos ouvert, 60 s (ms)", lambda d: d["idle_open"]["cpu_ms"], "med"),
-    ("Images, repos ouvert", lambda d: d["idle_open"]["frames"], "med"),
+    ("Images, repos ouvert", lambda d: d["idle_open"]["frames"] if d.get("frames_observable") else None, "med"),
     ("Intervalles d'animation, p50 (ms)", lambda d: d["animation_intervals"].get("p50_ms"), "med"),
     ("Intervalles d'animation, p95 (ms)", lambda d: d["animation_intervals"].get("p95_ms"), "med"),
     ("Intervalles d'animation, p99 (ms)", lambda d: d["animation_intervals"].get("p99_ms"), "med"),
@@ -37,7 +37,7 @@ METRICS = [
     ("Intervalles > 1,5 × budget (%)", lambda d: 100 * d["animation_intervals"].get("over_1_5x_budget", 0) / d["animation_intervals"]["count"] if d["animation_intervals"].get("count") else None, "med"),
     ("Latence action → image, p50 (ms)", lambda d: d["action_to_frame_latency"].get("p50_ms"), "med"),
     ("Latence action → image, p95 (ms)", lambda d: d["action_to_frame_latency"].get("p95_ms"), "med"),
-    ("Actions sans image en 1 s", lambda d: d.get("actions_without_frame_within_1s"), "med"),
+    ("Actions sans image en 1 s", lambda d: d.get("actions_without_frame_within_1s") if d.get("frames_observable") else None, "med"),
 ]
 
 
