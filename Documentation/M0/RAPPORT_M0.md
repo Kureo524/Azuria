@@ -12,12 +12,13 @@
 | Audit des deux itérations (C#, C++/Qt) | 🟡 sur documents, mesures et taille du code. Pas de relance de la V2 sur cette machine : elle pave les fenêtres ouvertes et réserve les bords, donc il faut l'accord du propriétaire | §4 |
 | Relevé machine, Windows, écrans, DPI, pilotes | ✅ fait (portable). Le nouveau PC de Noël sera à relever à son arrivée | §5 |
 | Codex CLI validé en local | ✅ fait : 0.179.0, connecté par compte ChatGPT, exécution en lecture seule vérifiée, aucun secret transmis | §6 |
-| Spike S1 cadre/UI | 🟡 **S1-a Rust natif fait, mesuré (3 exécutions), un défaut corrigé après revue Codex** ; S1-b Slint et S1-c Qt Quick (re-mesure dans les mêmes conditions) restent à faire | §7, `prototypes/v3-s1-cadre-rust/` (branche `feature/spike-s1-cadre-rust`) |
-| Spikes S2 fenêtres, S3 session, S4 Overview + glisser de fichier | ❌ à faire | §10 |
-| ADR stack/renderer | ❌ **pas encore décidable** : une seule option est mesurée. Les critères sont posés | §8 |
+| Spike S1-a cadre (Rust natif) | ✅ mesuré, rythme par écran corrigé, revues Codex GO (région, rythme, intégrité) | §7, PR #29 |
+| Spike S1-b scène commune (Qt Quick, Slint, Rust natif) | ✅ trois implémentations, 35 exécutions alternées, captures, arbres UIA, revue Codex « GO sous réserves » | §7 bis, PR #31 |
+| Spikes S2 fenêtres, S3 session, S4 Overview + glisser de fichier | ✅ faits et mesurés (S4 : 3/3) | §7 ter, PR #32 à #34 |
+| ADR stack/renderer | ✅ **proposé** : `Documentation/ADR/0001-stack-interface.md` (Qt Quick + cœur C++ natif), en attente de la décision du propriétaire | §8 |
 | Stratégie Git non destructive | ✅ proposée, à valider | §9 |
 | Arbre de projet, session et sécurité, backlog M1/M2, critères de passage | ✅ proposés, à valider | §10 à §12 |
-| Revue Codex | ✅ spike S1-a : NO GO pour l'ADR, défauts corrigés ; ❌ revue du présent rapport à faire après la validation du propriétaire sur les questions ouvertes | §6 |
+| Revue Codex | ✅ S1-a (GO après corrections), S1-b (GO sous réserves), **revue finale du M0 : « NO GO en l'état, GO après corrections documentaires »**, corrections appliquées | §6 |
 
 ## 2. Ce que la préproduction change par rapport au dépôt actuel
 
@@ -28,7 +29,7 @@ Décisions du propriétaire du 18 décembre 2026, appliquées :
 | Cap | « le feeling exact de Caelestia » | **Abandonné.** Caelestia reste une référence d'ergonomie ; la préproduction V3 est la référence artistique et fonctionnelle. La salle blanche (GPL-3.0) reste. |
 | DA | « Material You » (`docs/da.md`) | **Abandonnée** au profit de la charte V3 (DS-01). `docs/da.md` est gardé comme archive de la V2. |
 | Barre | barre verticale permanente (PR #28) | **Contraire à la V3.** PR #28 fermée comme remplacée ; sa tête est préservée par le tag `archive/v2-qt-bar`. |
-| Stack | C++20 + Qt 6.10 (1er déc.) | Ouverte : décidée par l'ADR-0001, sur une scène commune (§8). Les limites de Qt ne sont **pas** considérées comme démontrées. |
+| Stack | C++20 + Qt 6.10 (1er déc.) | Ouverte : ADR-0001 proposé (§8), deux décisions du propriétaire attendues. Les limites de Qt ne sont **pas** considérées comme démontrées. |
 | Commits et PR | Conventional Commits en français | **V3 : messages et titres simples, en anglais**, bonne granularité, aucune mention d'agent. |
 | API non documentées | `IVirtualDesktopManagerInternal` (V2) | Hors du socle V3, sauf justification, test et désactivation possible. |
 | Données personnelles | — | Nom complet remplacé par le pseudonyme `Kureo524` dans les documents publics. |
@@ -44,8 +45,8 @@ Décisions du propriétaire du 18 décembre 2026, appliquées :
   `docs/lecons-phase-0`, `docs/refonte-caelestia`, `feature/cadre-tiroirs`, `feature/commandes-lanceur`,
   `feature/fond-azuria`, `feature/fond-options`, `feature/pavage-qt`, `feature/prototype-qt-tiroirs`,
   `feature/socle-qt`, `fix/jeux-blizzard`. Elles ne gênent pas ; on **ne les supprime pas** sans accord.
-- Le check requis « Build Windows » est le build **.NET** de la V1. Le job « Build Qt » n'est pas requis. Une CI Rust
-  devra être ajoutée et rendue requise quand la V3 aura du code de production.
+- Le check requis « Build Windows » est le build **.NET** de la V1. Le job « Build Qt » n'est pas requis. La CI de la
+  V3 (selon l'ADR-0001) devra être ajoutée et rendue requise quand la V3 aura du code de production.
 - Pas de licence (`license: null`) : à décider avant toute distribution (déjà noté dans `docs/contexte.md`).
 
 ## 4. Les deux itérations
@@ -144,30 +145,49 @@ vient d'une variation d'une exécution à l'autre, prouvée par un A/B sur le m�
 Ce que ce spike ne prouve pas : le coût d'écrire la boîte à outils (texte, mise en page, composants, focus,
 accessibilité). C'est le vrai risque de la voie native, et la raison pour laquelle l'ADR attend une scène commune.
 
-## 8. ADR-0001 (stack et renderer) : critères, pas encore de décision
+## 7 bis. Spike S1-b : la même scène en Qt Quick, Slint et Rust natif
 
-Options à mesurer **dans les mêmes conditions** (même machine, mêmes écrans, même scène : cadre + tiroir avec liste de
-52 DIP, texte, survol, ouverture au ressort) :
+Scène de référence (launcher émergeant du cadre, recherche, liste dynamique, icônes, survol, sélection clavier,
+satellite organique, ressort identique, masque de clics, UIA) écrite trois fois. Détails, captures et chiffres :
+`prototypes/v3-s1b-scene/RAPPORT.md` (branche `feature/m0-stack-comparison`). Constats déjà acquis, indépendants de
+la série de mesures :
 
-1. **Rust + DirectComposition/Direct2D/DirectWrite**, boîte à outils écrite à la main (S1-a + texte et liste).
-2. **Rust + Slint** (licence à vérifier : GPLv3, royalty-free ou commerciale ; rendu Skia ou FemtoVG ; transparence
-   et fenêtres sans tampon à prouver).
-3. **C++ + Qt Quick** : la V2 existe ; re-mesurer son banc `prototypes/qt-tiroirs` dans les conditions du jour.
-4. C# (WinUI 3 / WPF) seulement si une des trois premières échoue ; WebView2 exclu (cause mesurée de l'échec V1).
+- **Dans les trois cas, cadre, masque de clics, placement, raccourci et flou sont du code natif Windows** : le choix
+  porte sur la couche « contenu interactif ». L'architecture réelle est hybride.
+- **Slint, parmi les configurations testées** : transparence noire avec ses moteurs OpenGL ; transparence correcte
+  avec Skia-D3D (≈ 677 Mio, reproductible sur 2 exécutions) ou Skia logiciel (≈ 19–20 Mio mais ≈ 75 % d'un cœur sur
+  les cycles d'animation) ; images non observables hors OpenGL (limite d'instrumentation) ; licence gratuite avec
+  attribution et interdiction d'exposer ses API.
+- **Accessibilité** (arbres UIA réels, sans lecteur d'écran ni test des actions) : Qt la plus fournie ; Slint correcte
+  pour la liste et la saisie, boutons sans `Invoke` ; natif : ≈ 290 lignes de COM pour une couverture partielle.
+- **Mesures (35 exécutions, 10 par candidat principal)** : intervalles internes médians ≈ 6,9 ms sur l'écran à
+  144 Hz pour Qt et le natif (maxima 63 et 77 ms ; présentation effective non prouvée) ; mémoire de la scène
+  ≈ 58–60 Mio (Qt) et ≈ 25 Mio (natif) ; aucune image au repos fermé ; CPU des cycles non concluant (dispersion
+  ×5 à ×13 entre exécutions, cause non établie). Anomalie : une rafale d'≈ 1 s d'animation au repos dans une
+  exécution native sur 10, cause externe probable, non établie.
+- **Coût** : interface 511 lignes QML, 320 lignes `.slint`, ≈ 700 lignes de rendu, mise en page et saisie en natif.
+- **Livré** : Qt 42 Mio, Slint 27 Mio, natif 0,6 Mio.
 
-Critères, pondération à valider avec le propriétaire :
+## 7 ter. Spikes S2, S3, S4
 
-| Critère | Mesure |
-|---|---|
-| Fluidité | p95/p99 des images à 144 Hz et à 60 Hz (rythme par écran), sur iGPU |
-| Repos | CPU sur 60 s, aucune image produite, mémoire privée + vidéo |
-| Qualité du texte | DirectWrite/ClearType vs rendu du moteur, sur fond mat et translucide, à 125 % et 300 % |
-| Formes organiques | tracé unique, congés concaves animés, sans joint |
-| Hit-testing et fenêtres | clics transparents, pas d'activation, z-order, plein écran des jeux |
-| Accessibilité | UI Automation, focus clavier, contraste élevé |
-| Coût de développement | lignes et temps pour la scène de référence ; ce qu'il faut écrire soi-même |
-| Licences | redistribution, projet public, éventuelle vente |
-| Maintenabilité | vitalité du projet, versions, contributeurs |
+| Spike | Résultat | Limites et suites |
+|---|---|---|
+| **S2 fenêtres** (`EnumWindows`, `SetWinEventHook` hors contexte, `DeferWindowPos`) | classification conforme à la spec ; placement **exact au pixel** (bordures DWM compensées), lot de 3 fenêtres en 3,6–4,2 ms ; refus de taille minimale **détecté** (débordement hors écran) ; remise en état exacte | parade au refus de taille à concevoir ; préférence d'arrondi DWM « acceptée » même sur des fenêtres invisibles (effet à vérifier à l'œil) ; fenêtres élevées (UIPI) et vraies applis non testées |
+| **S3 session** (barres des tâches masquées, rien de persistant) | 2 barres masquées, non réaffichées par l'Explorateur ; sortie normale ✅ ; **kill brutal : chien de garde séparé, barres rendues en 11 ms** | touche Windows seule impossible par `RegisterHotKey` : crochet `WH_KEYBOARD_LL` (retiré devant un jeu) **ou** raccourci à combinaison, **décision du propriétaire** ; `TaskbarCreated`, verrouillage, UAC et veille non testés |
+| **S4 Overview + glisser maintenu** | **3/3** : raccourci pendant un glisser OLE, miniatures DWM, activation au survol, **fichier déposé dans une fenêtre entièrement cachée** ; l'Overview ne lit ni n'accepte jamais le dépôt | règle trouvée : ignorer la miniature sous le curseur à l'ouverture ; banc par entrées simulées : **à confirmer à la main** avec l'Explorateur (`--manual`) ; fenêtres réduites, protégées et élevées non testées |
+
+## 8. ADR-0001 (stack et renderer)
+
+Voir `Documentation/ADR/0001-stack-interface.md`. Deux décisions distinctes, toutes deux au propriétaire :
+
+1. **Couche d'interface : Qt Quick proposé.** C'est la seule mesurée qui réunit transparence GPU, saisie complète et
+   accessibilité. Slint est écarté parmi les configurations testées ; le natif reste un repli.
+2. **Langage du cœur : non tranché par M0.** A (C++20) ou B (Rust + pont cxx-qt). Proposition : un spike **S1-c** de
+   2 à 3 jours, avec des critères d'acceptation fixés avant l'essai, **ou** un renoncement explicite au Rust pour le
+   cœur.
+
+Et une validation artistique avant M2 : scène DS-01 en Qt Quick validée par le propriétaire, puis une modification
+chronométrée, pour juger le « workflow imprécis » reproché à la V2.
 
 ## 9. Stratégie Git non destructive (proposée)
 
@@ -187,24 +207,25 @@ Critères, pondération à valider avec le propriétaire :
 6. `main` reçoit sa première fusion quand le propriétaire valide un jalon (proposé : fin de M1,
    `v3.0.0-alpha.1`).
 
-## 10. Arbre de projet V3 proposé (si l'ADR retient Rust)
+## 10. Arbre de projet V3 proposé (si Qt Quick est accepté ; montré pour l'option A)
 
 ```
-Cargo.toml                   workspace (versions verrouillées, Cargo.lock versionné)
-crates/
-  azuria-core/               logique pure : arbre de pavage, géométrie, règles, commandes, état ; aucun HWND
-  azuria-platform-win/       adaptateur Win32/COM/DWM (windows-rs), tout l'unsafe ici, RAII des handles
-  azuria-ui/                 rendu, design system (jetons DS-01), composants, animations, hit-test
-  azuria-services/           catalogue, images, audio, luminosité, notifications : tâches annulables, caches bornés
-  azuria-session/            exe : instance unique, raccourcis, panneaux, sortie et récupération
-  azuria-recovery/           si S3 le prouve nécessaire : chien de garde minimal qui rend la barre des tâches
-Documentation/               préproduction, ADR (Documentation/ADR/NNNN-*.md), rapports
-prototypes/                  spikes jetables
+azuria/                        V3, projet CMake **séparé** des cibles V1/V2 (aucune collision avec src/core de la V2)
+  CMakeLists.txt               C++20, Qt 6.10.x verrouillé
+  core/                        logique pure : arbre de pavage, règles, commandes, état ; sans HWND ; tests unitaires
+  platform/                    adaptateur Windows : fenêtres (S2), session et chien de garde (S3), Overview (S4),
+                               cadre DirectComposition (S1-a), écrans et DPI ; RAII des handles, erreurs propagées
+  ui/                          Qt Quick : design system (jetons DS-01 lus depuis un seul JSON), composants, panneaux
+  app/                         exe : instance unique, raccourcis, cycle de vie
+  tests/                       tests du cœur (Qt Test)
+tools/                         banc, capture sur fond neutre, analyse (repris de prototypes/v3-s1b-scene/shared)
+Documentation/                 préproduction, ADR, rapports
 ```
 
-Si l'ADR retient Qt, l'arbre V2 (`src/core`, `src/shell`) est conservé et adapté au DS-01.
+Avec l'option B, `azuria/core` et `azuria/platform` deviennent des crates Rust dans le même dossier. Les dossiers V1 (`src/Azuria.Shell`) et V2 (`src/core`, `src/shell`) restent jusqu'à M1, puis sont retirés dans une PR
+dédiée (l'historique et les tags `archive/*` les gardent).
 
-## 11. Session et sécurité (proposé, à valider en S3)
+## 11. Session et sécurité (proposé ; S3 en a validé le principe)
 
 - Surcouche utilisateur, **non élevée** ; Explorer et DWM restent en place. Aucun remplacement de shell Winlogon,
   aucun service.
@@ -215,32 +236,61 @@ Si l'ADR retient Qt, l'arbre V2 (`src/core`, `src/shell`) est conservé et adapt
 - Élévation seulement à la demande, par UAC, pour une opération précise ; pas de broker permanent.
 - Journaux locaux, bornés, sans contenu de terminal, de presse-papiers ni de fichier.
 
-## 12. Backlog M1 / M2 et critères de passage
+## 12. Backlog M1 / M2 et critères de passage (option A)
 
-**M1, session réversible** (après accord sur l'ADR) :
-1. Workspace, CI Windows (fmt, clippy, tests), jetons DS-01 chargés depuis un seul fichier.
-2. Énumération des écrans, identité stable, DPI Per-Monitor V2, `WM_DPICHANGED`, branchement à chaud.
-3. Cadre par écran (S1-a durci), rythme par écran.
-4. Masquage et restauration de la barre des tâches, sortie propre, raccourci de secours, récupération après kill.
-5. Instance unique, configuration versionnée avec écriture atomique.
+**M1, session réversible** :
+1. Squelette CMake + CI Windows (build, tests, `windeployqt`), check requis sur `dev` et `main` (à faire par le
+   propriétaire) ; jetons DS-01 en une seule source.
+2. Écrans : énumération, DPI par écran dès le démarrage, `WM_DPICHANGED`, branchement à chaud.
+3. Cadre DirectComposition par écran (S1-a durci) : rythme par écran, aucune image au repos.
+4. Session (S3) : masquage des barres, chien de garde séparé, raccourci de secours, `TaskbarCreated`.
+5. Raccourci d'ouverture : **décision du propriétaire** entre crochet `WH_KEYBOARD_LL` pour la touche Windows seule
+   (retiré devant un jeu) et une combinaison.
+6. Instance unique, configuration versionnée et écriture atomique, journaux locaux bornés.
 
-Passage M1 → M2 : 100 cycles lancer/quitter/tuer sans perte de la barre des tâches ; 1 et 2 écrans, 125 % et 300 % ;
-repos < 0,5 % CPU et sous le budget mémoire ; revue Codex GO ; validation du propriétaire sur l'écran physique.
+7. **Preuve visuelle Qt Quick dès M1** : un panneau DS-01 attaché au cadre, comparé aux maquettes (le risque principal
+   de la V2 ne doit pas attendre M3).
 
-**M2, pavage** : arbre de splits binaire dans `azuria-core` (tests de propriétés), événements `SetWinEventHook`,
-placement groupé `DeferWindowPos`, règles flottantes, taille minimale refusée sans boucle, swap et dépôt sur bord,
-plein écran et maximisation.
+Passage M1 → M2, critères vérifiables :
+- **Restauration** : état initial exact rétabli (barres visibles ou déjà masquées, zone de travail), sur 100 cycles
+  lancer/quitter/tuer, y compris kill du chien de garde, redémarrage de l'Explorateur, veille, verrouillage et
+  débranchement d'un écran.
+- **Repos** (5 mesures de 120 s, session complète) : aucune image ; CPU médian ≤ 0,1 % d'un cœur, maximum ≤ 0,5 % ;
+  valeurs extrêmes publiées et expliquées.
+- **Mémoire** : budget défini par métrique (privée, working set, mémoire graphique), pour l'ensemble des processus
+  d'Azuria, au repos et après 100 ouvertures ; dérive mesurée sur une heure.
+- **Masques de clics** testés pendant les transitions, inversions, DPI à chaud, coordonnées négatives, 59 et 144 Hz
+  simultanés.
+- 1 et 2 écrans, 125 % et 300 % ; revue Codex GO ; validation sur l'écran physique.
+
+**M2, pavage** : arbre binaire dans `src/core` (tests de propriétés), événements hors contexte, placement par lot avec
+compensation des bordures DWM (S2), **parade au refus de taille minimale**, règles flottantes, glisser/échanger,
+plein écran et maximisation, fenêtres élevées laissées flottantes ; fenêtres récalcitrantes, fermeture pendant un
+placement, changement d'écran, applications bloquées. Invariants des tests de propriétés : aucune case hors de la
+zone, aucun recouvrement, écarts respectés, arbre sans nœud vide. Convergence quantifiée : tolérance ±1 px, placement
+stable en ≤ 2 passes, aucune boucle d'événements.
 
 Passage M2 → M3 : 1/2/3/8 fenêtres avec Explorer, Rider, Firefox, Unity, Unreal ; aucune oscillation ; focus jamais
-volé ; jeu en plein écran sans cadre ni zone active.
+volé ; jeu en plein écran sans cadre ni zone active ; **clavier seul, Narrateur et IME** vérifiés sur les panneaux
+livrés ; S4 confirmé à la main avec l'Explorateur.
+
+**Hors M1/M2, déjà dégrossi** : Overview avec glisser maintenu (S4, à confirmer à la main), launcher et satellite
+(scène S1-b), accessibilité (Qt).
 
 ## 13. Risques
 
 | Risque | Gravité | Parade |
 |---|---|---|
-| Coût de la boîte à outils native sous-estimé | élevé | le mesurer dans S1 (texte + liste) avant l'ADR |
+| Coût de la boîte à outils native sous-estimé | levé | mesuré en S1-b : motif principal de l'ADR |
 | Rythme d'animation multi-écrans à fréquences différentes | moyen | animations DirectComposition ou horloge par sortie (constat S1-a) |
 | Glisser de fichier maintenu + Overview impossible sous Windows | moyen | spike S4 dédié, alternative par activation au survol |
 | Barre des tâches non restaurée après un crash | élevé | garde séparée, raccourci de secours, tests de kill |
 | Nouveau PC à 16 Go (contre 32 aujourd'hui) | moyen | budgets mémoire mesurés sur la machine cible |
 | Changement de stack sans gain prouvé (V2 déjà dans les budgets) | élevé | ADR sur mesures comparables (§8) |
+| Régressions au portage des spikes (Rust → C++ en option A) : durée de vie COM, rappels, ré-entrance | moyen | tests ciblés, RAII, revue Codex du portage |
+| Désynchronisation cadre DirectComposition / contenu Qt / animation / région de clic | moyen | une seule horloge d'animation, région mise à jour aux transitions, tests de masques |
+| Perte du périphérique graphique, changement d'adaptateur, reprise de veille, iGPU/dGPU | moyen | reconstruction des surfaces, tests de veille et d'hybride |
+| Double panne (session et chien de garde), raccourci de secours indisponible | élevé | garde minimal, restauration manuelle documentée (`--restore`), tests |
+| Détection tardive d'un jeu, crochet clavier retiré trop tard ; Vanguard présent pendant les essais ≠ compatibilité validée | élevé | retrait préventif, essai réel avec League of Legends avant toute release |
+| Dérive du rendu et du workflow malgré DS-01 | élevé | validation artistique du §8 avant M2, référence approuvée |
+| Maintenance de Qt, conformité LGPL de distribution, licence du dépôt indécise | moyen | versions verrouillées, notices, décision de licence avant toute distribution |
