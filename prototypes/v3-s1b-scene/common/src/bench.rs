@@ -86,7 +86,7 @@ impl Recorder {
     }
 
     pub fn report(&self, stack: &str, version: &str, refresh_hz: u32, translucent: bool) -> String {
-        let (t_start, ..) = self.mark("start");
+        let (t_start, cpu_start, _) = self.mark("start");
         let (t_ic, cpu_ic, mem_ic) = self.mark("idle-closed");
         let (t_ice, cpu_ice, _) = self.mark("idle-closed-end");
         let (t_io, cpu_io, _) = self.mark("idle-open");
@@ -111,6 +111,8 @@ impl Recorder {
             "translucent": translucent,
             "refresh_hz": refresh_hz,
             "frames_total": f.len(),
+            "frames_observable": !f.is_empty(),
+            "cycles": {"wall_ms": t_ic - t_start, "cpu_ms": cpu_ic - cpu_start},
             "animation_intervals": stats(intervals, 1000.0 / refresh_hz as f64),
             "action_to_frame_latency": stats(lat, 1e9),
             "idle_closed": {"wall_ms": t_ice - t_ic, "frames": count_in(t_ic, t_ice), "cpu_ms": cpu_ice - cpu_ic},
