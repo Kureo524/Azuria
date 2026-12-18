@@ -293,8 +293,10 @@ fn main() -> Result<()> {
         .collect();
 
     // Sauvegarde pour la remise en état.
+    // Seules les fenêtres gérées sont déplacées, donc seules elles sont sauvegardées et vérifiées.
     let saved: Vec<(HWND, WINDOWPLACEMENT)> = wins
         .iter()
+        .filter(|w| w.managed)
         .map(|w| {
             let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
             unsafe {
@@ -371,6 +373,16 @@ fn main() -> Result<()> {
         }
     }
     pump(Duration::from_millis(300));
+    let restore_detail: Vec<String> = saved
+        .iter()
+        .map(|(h, p)| {
+            let mut now = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            unsafe {
+                let _ = GetWindowPlacement(*h, &mut now);
+            }
+            format!("{{\"title\":{:?},\"before\":{},\"after\":{}}}", text(*h).0, rect_json(p.rcNormalPosition), rect_json(now.rcNormalPosition))
+        })
+        .collect();
     let restored = saved.iter().all(|(h, p)| {
         let mut now = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         unsafe {
@@ -392,14 +404,15 @@ fn main() -> Result<()> {
         let _ = UnhookWinEvent(hook);
     }
     println!(
-        "{{\"work_area\":{},\"tiling_area\":{},\"scale\":{},\"windows\":[{}],\"place_batch_ms\":{:.2},\"location_events_after_place\":{},\"restored_original_placements\":{}}}",
+        "{{\"work_area\":{},\"tiling_area\":{},\"scale\":{},\"windows\":[{}],\"place_batch_ms\":{:.2},\"location_events_after_place\":{},\"restored_original_placements\":{},\"restore_detail\":[{}]}}",
         rect_json(mi.rcWork),
         rect_json(area),
         k,
         out.join(","),
         place_ms,
         location_events,
-        restored
+        restored,
+        restore_detail.join(",")
     );
     Ok(())
 }
