@@ -1,0 +1,345 @@
+// Scène de référence S1-b, implémentation Slint. Voir ../../README.md (SCENE_REFERENCE).
+// Les ressorts et le masque de clics sont pilotés côté Rust (src/main.rs) : cette interface reçoit des valeurs.
+import { Ds } from "tokens.slint";
+import "../../shared/fonts/Inter-Regular.ttf";
+import "../../shared/fonts/Inter-Medium.ttf";
+
+export struct Row {
+    name: string,
+    description: string,
+    icon: image,
+}
+
+component Dots inherits Rectangle {
+    HorizontalLayout {
+        alignment: center;
+        spacing: 3px;
+        for i in 3: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 3px; height: 3px; border-radius: 1.5px; background: Ds.color-text-secondary; }
+        }
+    }
+}
+
+component Entry inherits Rectangle {
+    in property <Row> entry;
+    in property <bool> selected;
+    in property <bool> highlighted;
+    callback select();
+    callback dots-clicked(length, length);
+    callback activated();
+
+    height: Ds.control-entry-height;
+    border-radius: Ds.radius-control;
+    background: root.selected || root.highlighted ? Ds.color-state-selected
+        : area.has-hover ? Ds.color-state-hover : transparent;
+    animate background { duration: Ds.motion-hover; }
+
+    accessible-role: list-item;
+    accessible-label: root.entry.name;
+    accessible-description: root.entry.description;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+
+    area := TouchArea {
+        clicked => { root.select(); }
+        double-clicked => { root.activated(); }
+    }
+    // Repère de sélection clavier, visible même sans survol.
+    Rectangle {
+        x: 0; width: 2px; height: 20px; y: (parent.height - self.height) / 2;
+        border-radius: 1px;
+        background: Ds.color-state-focus;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: Ds.motion-selection; }
+    }
+    Image {
+        x: 12px; width: Ds.control-entry-icon; height: Ds.control-entry-icon;
+        y: (parent.height - self.height) / 2;
+        source: root.entry.icon;
+        image-rendering: smooth;
+    }
+    VerticalLayout {
+        x: 12px + Ds.control-entry-icon + Ds.control-icon-text-gap;
+        width: parent.width - self.x - 48px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.entry.name;
+            font-family: "Inter"; font-size: Ds.type-entry-title-size; font-weight: 500;
+            color: Ds.color-text-primary;
+            overflow: elide;
+        }
+        Text {
+            text: root.entry.description;
+            font-family: "Inter"; font-size: Ds.type-description-size;
+            color: Ds.color-text-secondary;
+            overflow: elide;
+        }
+    }
+    dots := Dots {
+        width: 32px; height: 32px;
+        x: parent.width - self.width - 8px; y: (parent.height - self.height) / 2;
+        opacity: area.has-hover || root.selected ? 1 : 0.6;
+        accessible-role: button;
+        accessible-label: "Actions pour " + root.entry.name;
+        TouchArea {
+            clicked => { root.dots-clicked(dots.absolute-position.x + 16px, dots.absolute-position.y + 16px); }
+        }
+    }
+}
+
+component Action inherits Rectangle {
+    in property <string> label;
+    callback triggered();
+    height: 36px;
+    border-radius: Ds.radius-control;
+    background: a.has-hover ? Ds.color-state-hover : transparent;
+    animate background { duration: Ds.motion-hover; }
+    accessible-role: button;
+    accessible-label: root.label;
+    a := TouchArea { clicked => { root.triggered(); } }
+    Text {
+        x: 12px; y: (parent.height - self.height) / 2;
+        text: root.label;
+        font-family: "Inter"; font-size: Ds.type-body-size;
+        color: Ds.color-text-primary;
+    }
+}
+
+export component Launcher inherits Window {
+    // --- Entrées pilotées par Rust -------------------------------------------------------------------------------
+    in property <bool> translucent;
+    in property <float> open-value;          // ressort d'ouverture, 0..1
+    in property <length> height-value;       // ressort de hauteur du panneau
+    in property <float> sat-value;           // ressort du satellite, 0..1
+    in property <[Row]> results;
+    in-out property <int> current: 0;
+    in property <int> sat-index: -1;
+    in property <Row> sat-row;
+    in property <length> sat-origin-x;
+    in property <length> sat-origin-y;
+    in-out property <string> query;
+    callback query-edited(string);
+    callback move-selection(int);
+    callback open-sat(int, length, length);
+    callback open-sat-current();
+    callback escape-pressed();
+    callback activate-current();
+
+    // --- Géométrie (DS-01) ----------------------------------------------------------------------------------------
+    out property <length> t: Ds.frame-thickness;
+    out property <length> f: 12px;
+    out property <length> panel-w: 560px;
+    out property <length> gap: 16px;
+    out property <length> sat-w: 220px;
+    out property <length> pad: 12px;
+    out property <int> rows: max(1, min(5, root.results.length));
+    out property <length> list-h: root.rows * Ds.control-entry-height + (root.rows - 1) * 4px;
+    out property <length> panel-h: root.pad + 24px + root.list-h + 8px + 1px + 52px + root.pad;
+    out property <length> max-panel-h: root.pad + 24px + 5 * Ds.control-entry-height + 16px + 8px + 1px + 52px + root.pad;
+    out property <length> sat-h: 14px + 32px + 17px + 4 * 36px + 8px;
+    out property <length> sat-center-y: max(root.sat-h / 2 + 4px, min(root.height - root.t - root.sat-h / 2 - 4px, root.sat-origin-y));
+    property <length> cur-h: root.open-value * root.height-value;
+    property <length> panel-top: root.height - root.t - root.cur-h;
+    property <length> fe: min(root.f, root.cur-h);
+    property <length> re: max(0px, min(Ds.radius-panel, root.cur-h - root.fe));
+    property <color> fill: root.translucent ? Ds.color-surface-obsidian.with-alpha(Ds.material-translucent-tint-opacity) : Ds.color-surface-obsidian;
+
+    title: "Azuria S1-b launcher (Slint)";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    out property <length> win-w: 2 * root.f + root.panel-w + root.gap + root.sat-w + 16px;
+    out property <length> win-h: root.max-panel-h + root.t + 24px;
+    width: root.win-w;
+    height: root.win-h;
+    default-font-family: "Inter";
+
+    public function focus-search() { input.focus(); }
+
+    // --- Forme : bande du cadre + congés concaves + panneau, un seul tracé -----------------------------------------
+    // Unités du tracé = px logiques (viewbox à la taille de l'élément).
+    shape := Path {
+        property <float> W: self.width / 1px;
+        property <float> H: root.height / 1px;
+        property <float> T: root.t / 1px;
+        property <float> F: root.f / 1px;
+        property <float> FE: root.fe / 1px;
+        property <float> RE: root.re / 1px;
+        property <float> TOP: root.panel-top / 1px;
+        property <float> R: (root.f + root.panel-w) / 1px;
+        x: 0; y: 0;
+        width: 2 * root.f + root.panel-w;
+        height: root.height;
+        viewbox-x: 0; viewbox-y: 0;
+        viewbox-width: self.W; viewbox-height: self.H;
+        clip: false;
+        visible: root.cur-h > 0.25px;
+        fill: root.fill;
+        MoveTo { x: 0; y: root.translucent ? shape.H - shape.T : shape.H; }
+        LineTo { x: 0; y: shape.H - shape.T; }
+        LineTo { x: shape.F - shape.FE; y: shape.H - shape.T; }
+        ArcTo { x: shape.F; y: shape.H - shape.T - shape.FE; radius-x: shape.FE; radius-y: shape.FE; sweep: false; }
+        LineTo { x: shape.F; y: shape.TOP + shape.RE; }
+        ArcTo { x: shape.F + shape.RE; y: shape.TOP; radius-x: shape.RE; radius-y: shape.RE; sweep: true; }
+        LineTo { x: shape.R - shape.RE; y: shape.TOP; }
+        ArcTo { x: shape.R; y: shape.TOP + shape.RE; radius-x: shape.RE; radius-y: shape.RE; sweep: true; }
+        LineTo { x: shape.R; y: shape.H - shape.T - shape.FE; }
+        ArcTo { x: shape.R + shape.FE; y: shape.H - shape.T; radius-x: shape.FE; radius-y: shape.FE; sweep: false; }
+        LineTo { x: shape.W; y: shape.H - shape.T; }
+        LineTo { x: shape.W; y: root.translucent ? shape.H - shape.T : shape.H; }
+        Close { }
+    }
+
+    // --- Contenu, découvert à mesure que le panneau monte ---------------------------------------------------------
+    Rectangle {
+        x: root.f; width: root.panel-w;
+        y: root.panel-top; height: root.cur-h;
+        clip: true;
+        Rectangle {
+            x: 0; width: parent.width;
+            height: root.height-value;
+            y: parent.height - self.height;
+            opacity: min(1, root.open-value * 1.5);
+
+            Text {
+                x: root.pad + 12px; y: root.pad + 4px;
+                text: root.query == "" ? "Favoris" : "Résultats";
+                font-family: "Inter"; font-size: Ds.type-secondary-size;
+                color: Ds.color-text-secondary;
+            }
+            results-list := Flickable {
+                content-height: max(self.height, root.results.length * (Ds.control-entry-height + 4px) - 4px);
+                x: root.pad; width: parent.width - 2 * root.pad;
+                y: root.pad + 24px; height: root.list-h;
+                accessible-role: list;
+                accessible-label: root.query == "" ? "Favoris" : "Résultats";
+                VerticalLayout {
+                    spacing: 4px;
+                    for row[i] in root.results: Entry {
+                        entry: row;
+                        selected: i == root.current;
+                        highlighted: i == root.sat-index;
+                        select => { root.current = i; }
+                        dots-clicked(x, y) => { root.open-sat(i, x, y); }
+                        activated => { root.activate-current(); }
+                    }
+                }
+            }
+            sep := Rectangle {
+                x: root.pad; width: parent.width - 2 * root.pad;
+                y: results-list.y + results-list.height + 8px; height: 1px;
+                background: Ds.color-surface-steel;
+            }
+            // Champ de recherche. Le FocusScope intercepte flèches, Entrée, Échap et Menu avant le TextInput.
+            keys := FocusScope {
+                x: root.pad; width: parent.width - 2 * root.pad;
+                y: sep.y + 1px; height: 52px;
+                capture-key-pressed(event) => {
+                    if (event.text == Key.UpArrow) { root.move-selection(-1); return EventResult.accept; }
+                    if (event.text == Key.DownArrow) { root.move-selection(1); return EventResult.accept; }
+                    if (event.text == Key.Return) { root.activate-current(); return EventResult.accept; }
+                    if (event.text == Key.Escape) { root.escape-pressed(); return EventResult.accept; }
+                    if (event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift)) { root.open-sat-current(); return EventResult.accept; }
+                    EventResult.reject
+                }
+                Rectangle {
+                    border-radius: Ds.radius-control;
+                    border-width: 1px;
+                    border-color: Ds.color-state-focus.with-alpha(input.has-focus ? 0.35 : 0);
+                    animate border-color { duration: Ds.motion-selection; }
+                }
+                Path {
+                    x: 14px; y: (parent.height - 16px) / 2;
+                    width: 16px; height: 16px;
+                    viewbox-width: 16; viewbox-height: 16;
+                    stroke: Ds.color-text-secondary;
+                    stroke-width: 1.5px;
+                    stroke-line-cap: round;
+                    commands: "M 12 6.5 A 5.5 5.5 0 1 1 1 6.5 A 5.5 5.5 0 1 1 12 6.5 M 10.6 10.6 L 15 15";
+                }
+                input := TextInput {
+                    x: 14px + 16px + Ds.control-search-icon-text-gap;
+                    width: (root.query == "" ? commands.x - 12px : parent.width - 12px) - self.x;
+                    y: 0; height: parent.height;
+                    vertical-alignment: center;
+                    text <=> root.query;
+                    font-family: "Inter"; font-size: Ds.type-body-size;
+                    color: Ds.color-text-primary;
+                    selection-background-color: Ds.color-state-selected;
+                    selection-foreground-color: Ds.color-text-primary;
+                    single-line: true;
+                    accessible-role: text-input;
+                    accessible-label: "Rechercher";
+                    edited => { root.query-edited(self.text); }
+                }
+                Text {
+                    x: input.x; y: (parent.height - self.height) / 2;
+                    visible: root.query == "";
+                    text: "Rechercher…";
+                    font-family: "Inter"; font-size: Ds.type-body-size;
+                    color: Ds.color-text-tertiary;
+                }
+                commands := Text {
+                    x: parent.width - self.width - 12px; y: (parent.height - self.height) / 2;
+                    visible: root.query == "";
+                    text: "› Commandes";
+                    font-family: "Inter"; font-size: Ds.type-description-size;
+                    color: ca.has-hover ? Ds.color-text-primary : Ds.color-text-secondary;
+                    accessible-role: button;
+                    accessible-label: "Commandes";
+                    ca := TouchArea { clicked => { root.query = ">"; root.query-edited(">"); input.focus(); } }
+                }
+            }
+        }
+    }
+
+    // --- Satellite : les points voyagent, puis s'étendent en panneau ------------------------------------------------
+    property <float> travel: min(1, root.sat-value / 0.35);
+    property <float> grow: max(0, min(1, (root.sat-value - 0.3) / 0.7));
+    property <length> anchor-x: 2 * root.f + root.panel-w + root.gap;
+    Dots {
+        visible: root.sat-value > 0.001;
+        width: 15px; height: 3px;
+        opacity: 1 - root.grow * 2;
+        x: root.sat-origin-x + (root.anchor-x + 8px - root.sat-origin-x) * root.travel - self.width / 2;
+        y: root.sat-origin-y + (root.sat-center-y - root.sat-origin-y) * root.travel - self.height / 2;
+    }
+    Rectangle {
+        property <float> g2: root.grow * root.grow * (3 - 2 * root.grow);
+        visible: root.sat-value > 0.001;
+        x: root.anchor-x;
+        width: 14px + (root.sat-w - 14px) * root.grow;
+        height: 6px + (root.sat-h - 6px) * self.g2;
+        y: root.sat-center-y - self.height / 2;
+        border-radius: 3px + (Ds.radius-panel - 3px) * root.grow;
+        background: root.fill;
+        opacity: min(1, root.grow * 4);
+        clip: true;
+        accessible-role: list;
+        accessible-label: "Actions pour " + root.sat-row.name;
+        Rectangle {
+            x: 0; y: 0; width: root.sat-w; height: root.sat-h;
+            opacity: max(0, (root.grow - 0.6) / 0.4);
+            HorizontalLayout {
+                x: 16px; y: 14px; height: 32px;
+                spacing: 12px;
+                Image { width: 28px; height: 28px; y: 2px; source: root.sat-row.icon; image-rendering: smooth; }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: root.sat-row.name; font-family: "Inter"; font-size: Ds.type-entry-title-size; font-weight: 500; color: Ds.color-text-primary; overflow: elide; width: root.sat-w - 72px; }
+                    Text { text: "Actions disponibles"; font-family: "Inter"; font-size: Ds.type-description-size; color: Ds.color-text-secondary; }
+                }
+            }
+            Rectangle { x: 16px; y: 14px + 32px + 8px; width: root.sat-w - 32px; height: 1px; background: Ds.color-surface-steel; }
+            VerticalLayout {
+                x: 8px; y: 14px + 32px + 17px; width: root.sat-w - 16px;
+                for label in ["Ouvrir", "Exécuter en administrateur", "Ouvrir l'emplacement", "Retirer des favoris"]: Action {
+                    label: label;
+                    triggered => { root.escape-pressed(); root.escape-pressed(); }
+                }
+            }
+        }
+    }
+}
