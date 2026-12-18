@@ -92,6 +92,10 @@ fn refilter(ui: &Launcher, st: &mut State) {
     st.sat_index = -1;
     st.sat.target = 0.0;
     st.height.target = panel_h(st.filtered.len());
+    ui.set_list_scroll(0.0);
+    if ui.window().is_visible() {
+        update_mask(ui, st);
+    }
 }
 
 /// Avance les ressorts d'une image et pousse les valeurs dans l'interface ; demande une image tant que ça bouge.
@@ -128,6 +132,9 @@ fn tick(ui: &Launcher, st: &mut State) {
     } else {
         STEP.with(|t| t.stop());
         st.last_tick = None;
+        if ui.window().is_visible() {
+            update_mask(ui, st); // retire aussi la zone d'un satellite fermé
+        }
         if !st.is_open && st.open.value == 0.0 && ui.window().is_visible() {
             let _ = ui.hide();
             ui.set_query(SharedString::new());
@@ -148,7 +155,9 @@ fn update_mask(ui: &Launcher, st: &State) {
         right: ((x + w) * k).ceil() as i32,
         bottom: ((y + h) * k).ceil() as i32,
     };
-    let mut rects = vec![r(0.0, h - t - max_h, 2.0 * F + 560.0, max_h + t)];
+    // Hauteur réelle : on grandit tout de suite, on ne rétrécit qu'à l'arrêt (la région découpe aussi le rendu).
+    let ph = st.height.target.max(st.height.value).min(max_h);
+    let mut rects = vec![r(0.0, h - t - ph, 2.0 * F + 560.0, ph + t)];
     if st.sat_index >= 0 {
         let sh = ui.get_sat_h();
         let cy = ui.get_sat_center_y();
@@ -168,7 +177,7 @@ fn place(ui: &Launcher, st: &mut State) {
     let m = monitors::at(&st.monitors, p.x, p.y);
     st.refresh_hz = m.refresh_hz;
     let (w, h) = ((ui.get_win_w() * m.scale).round() as i32, (ui.get_win_h() * m.scale).round() as i32);
-    let x = m.rect.left + (m.rect.right - m.rect.left - w) / 2;
+    let x = m.rect.left + (m.rect.right - m.rect.left) / 2 - ((F + 280.0) * m.scale).round() as i32;
     let y = m.rect.bottom - h;
     unsafe {
         // Pas de bouton dans la barre des tâches ; placement en pixels physiques.
@@ -251,11 +260,29 @@ fn open_sat(ui: &Launcher, st: &mut State, index: i32, x: f32, y: f32) {
 
 fn open_sat_current(ui: &Launcher, st: &mut State) {
     let i = ui.get_current();
-    // Position des points de l'entrée courante (même géométrie que scene.slint ; défilement ignoré).
+    // Position des points de l'entrée courante (même géométrie que scene.slint, défilement compris).
     let top = ui.get_win_h() - ui.get_t() - st.height.value * st.open.value;
     let x = F + 560.0 - PAD - 8.0 - 16.0;
-    let y = top + PAD + 24.0 + i as f32 * (ROW + 4.0) + ROW / 2.0;
+    let y = top + PAD + 24.0 + i as f32 * (ROW + 4.0) + ROW / 2.0 + ui.get_list_scroll();
     open_sat(ui, st, i, x, y);
+}
+
+/// Déplace la sélection et garde l'entrée visible dans la liste (défilement).
+fn move_selection(ui: &Launcher, st: &mut State, d: i32) {
+    let n = st.filtered.len() as i32;
+    if n == 0 {
+        return;
+    }
+    let i = (ui.get_current() + d).clamp(0, n - 1);
+    ui.set_current(i);
+    let top = i as f32 * (ROW + 4.0);
+    let view = ui.get_list_h();
+    let scroll = -ui.get_list_scroll(); // viewport-y est négatif quand on descend
+    if top < scroll {
+        ui.set_list_scroll(-top);
+    } else if top + ROW > scroll + view {
+        ui.set_list_scroll(-(top + ROW - view));
+    }
 }
 
 fn close_sat(ui: &Launcher, st: &mut State) {
@@ -268,7 +295,7 @@ fn act(ui: &Launcher, st: &mut State, action: &str) {
     match action {
         "open" => open(ui, st),
         "close" => close(ui, st),
-        "down" => ui.set_current((ui.get_current() + 1).min(st.filtered.len() as i32 - 1)),
+        "down" => move_selection(ui, st, 1),
         "sat" => open_sat_current(ui, st),
         "satclose" => close_sat(ui, st),
         "esc" => {
@@ -388,7 +415,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }};
     }
     on!(on_query_edited, |ui, s, _q: SharedString| { refilter(&ui, s); tick(&ui, s) });
-    on!(on_move_selection, |ui, s, d: i32| ui.set_current((ui.get_current() + d).clamp(0, (s.filtered.len() as i32 - 1).max(0))));
+    on!(on_move_selection, |ui, s, d: i32| move_selection(&ui, s, d));
     on!(on_open_sat, |ui, s, i: i32, x: f32, y: f32| open_sat(&ui, s, i, x, y));
     on!(on_open_sat_current, |ui, s| open_sat_current(&ui, s));
     on!(on_escape_pressed, |ui, s| act(&ui, s, "esc"));
@@ -401,7 +428,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         DEACTIVATE.with(|d| {
             *d.borrow_mut() = Some(Box::new(move || {
                 if let Some(ui) = w.upgrade() {
-                    let s = &mut *st.borrow_mut();
+                    // Ce rappel peut arriver pendant un appel Win32 qui tient déjà l'état : on n'y entre pas alors.
+                    let Ok(mut guard) = st.try_borrow_mut() else { return };
+                    let s = &mut *guard;
                     if s.is_open && !s.bench {
                         close(&ui, s)
                     }

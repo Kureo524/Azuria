@@ -75,7 +75,7 @@ static const MonitorInfo *monitorAt(const std::vector<MonitorInfo> &mons, POINT 
     return nullptr;
 }
 
-void Shell::placeLauncher(QWindow *window)
+void Shell::placeLauncher(QWindow *window, qreal anchorX)
 {
     POINT p{0, 0};
     if (!m_benchRunning)
@@ -88,7 +88,7 @@ void Shell::placeLauncher(QWindow *window)
     m_refreshHz = m->refreshHz;
     const int w = int(std::lround(window->width() * m->scale));
     const int h = int(std::lround(window->height() * m->scale));
-    const int x = m->rect.left + (m->rect.right - m->rect.left - w) / 2;
+    const int x = m->rect.left + (m->rect.right - m->rect.left) / 2 - int(std::lround(anchorX * m->scale));
     const int y = m->rect.bottom - h;
     // Placement en pixels physiques : les coordonnées logiques de Qt sont fausses quand les écrans n'ont pas la même
     // échelle (leçon de la V2).
@@ -219,21 +219,42 @@ void Shell::finishBench()
     };
     const double tStart = markT("start"), tIdleClosed = markT("idle-closed"), tIdleOpen = markT("idle-open"),
                  tEnd = markT("end");
-    // Intervalles entre images d'une même rafale d'animation (écart < 50 ms), pendant les cycles.
-    std::vector<double> intervals;
-    for (size_t k = 1; k < frames.size(); ++k)
-        if (frames[k - 1] >= tStart && frames[k] <= tIdleClosed && frames[k] - frames[k - 1] < 50)
-            intervals.push_back(frames[k] - frames[k - 1]);
-    // Latence action → première image qui suit.
-    QJsonArray latencies;
-    std::vector<double> lat;
+    // Même définition que common/src/bench.rs : intervalles dont les deux images tombent dans les 400 ms qui suivent
+    // la même action, sans seuil d'exclusion ; latence sans filtre, actions sans image en 1 s comptées à part.
+    std::vector<double> acts;
+    QJsonArray rawActions;
     for (const Action &a : m_actions) {
-        if (a.name.startsWith("mark:"))
-            continue;
-        auto it = std::upper_bound(frames.begin(), frames.end(), a.t);
-        if (it != frames.end() && *it - a.t < 500)
-            lat.push_back(*it - a.t);
+        rawActions.append(QJsonArray{a.name, a.t});
+        if (!a.name.startsWith("mark:"))
+            acts.push_back(a.t);
     }
+    auto lastAction = [&](double t) {
+        double last = -1;
+        for (double a : acts)
+            if (a <= t)
+                last = a;
+        return last;
+    };
+    std::vector<double> intervals;
+    for (size_t k = 1; k < frames.size(); ++k) {
+        if (frames[k - 1] < tStart || frames[k] > tIdleClosed)
+            continue;
+        const double a = lastAction(frames[k]);
+        if (a >= 0 && frames[k - 1] >= a && frames[k] - a <= 400)
+            intervals.push_back(frames[k] - frames[k - 1]);
+    }
+    std::vector<double> lat;
+    int noFrame = 0;
+    for (double a : acts) {
+        auto it = std::upper_bound(frames.begin(), frames.end(), a);
+        if (it != frames.end() && *it - a <= 1000)
+            lat.push_back(*it - a);
+        else
+            ++noFrame;
+    }
+    QJsonArray rawFrames;
+    for (double t : frames)
+        rawFrames.append(t);
     auto countIn = [&](double a, double b) {
         return int(std::count_if(frames.begin(), frames.end(), [&](double t) { return t > a && t <= b; }));
     };
@@ -254,6 +275,8 @@ void Shell::finishBench()
                                {"cpu_ms", mc["cpu_ms"].toDouble() - ms["cpu_ms"].toDouble()}}},
         {"animation_intervals", stats(intervals, 1000.0 / m_refreshHz)},
         {"action_to_frame_latency", stats(lat, 1e9)},
+        {"actions_without_frame_within_1s", noFrame},
+        {"raw", QJsonObject{{"frames_ms", rawFrames}, {"actions", rawActions}}},
         {"idle_closed", QJsonObject{{"wall_ms", tIdleClosedEnd - tIdleClosed},
                                     {"frames", countIn(tIdleClosed, tIdleClosedEnd)},
                                     {"cpu_ms", mce["cpu_ms"].toDouble() - mc["cpu_ms"].toDouble()}}},

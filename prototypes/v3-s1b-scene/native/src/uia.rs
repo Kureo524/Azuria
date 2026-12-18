@@ -1,7 +1,8 @@
 #![allow(non_upper_case_globals)]
 //! UI Automation écrite à la main : racine (fenêtre), champ de recherche, liste, entrées, satellite et actions.
-//! Propriétés seulement (nom, type, rectangle, focus, sélection par le nom d'état) : aucun pattern (Value,
-//! SelectionItem, Invoke) n'est implémenté. C'est la partie la plus coûteuse de la voie native.
+//! Propriétés (nom, type, rectangle, focus) et trois patterns : Value (recherche), SelectionItem (entrées), Invoke
+//! (actions du satellite). Pas de notification d'événement UIA, pas de Scroll/Selection sur la liste. C'est la partie la
+//! plus coûteuse de la voie native.
 
 use std::cell::RefCell;
 use windows::Win32::Foundation::*;
@@ -25,14 +26,85 @@ pub struct Node {
 pub struct Model {
     pub window: RECT,
     pub search: Node,
+    pub search_text: String,
     pub list: Node,
     pub items: Vec<Node>,
     pub satellite: Option<Node>,
     pub actions: Vec<Node>,
 }
 
+/// Ce qu'une technologie d'assistance demande à l'application.
+pub enum Request {
+    Select(usize),
+    SetValue(String),
+    Invoke(usize),
+}
+
 thread_local! {
     pub static MODEL: RefCell<Model> = RefCell::new(Model::default());
+    pub static HANDLER: RefCell<Option<Box<dyn Fn(Request)>>> = const { RefCell::new(None) };
+}
+
+fn request(r: Request) -> Result<()> {
+    HANDLER.with(|h| match &*h.borrow() {
+        Some(f) => {
+            f(r);
+            Ok(())
+        }
+        None => Err(Error::new(E_FAIL, "application indisponible")),
+    })
+}
+
+#[implement(IValueProvider, ISelectionItemProvider, IInvokeProvider)]
+struct Pattern {
+    hwnd: isize,
+    id: Id,
+}
+
+impl IValueProvider_Impl for Pattern_Impl {
+    fn SetValue(&self, val: &PCWSTR) -> Result<()> {
+        request(Request::SetValue(unsafe { val.to_string() }.unwrap_or_default()))
+    }
+    fn Value(&self) -> Result<BSTR> {
+        Ok(BSTR::from(MODEL.with(|m| m.borrow().search_text.clone())))
+    }
+    fn IsReadOnly(&self) -> Result<BOOL> {
+        Ok(false.into())
+    }
+}
+
+impl ISelectionItemProvider_Impl for Pattern_Impl {
+    fn Select(&self) -> Result<()> {
+        match self.id {
+            Id::Item(i) => request(Request::Select(i)),
+            _ => Err(Error::new(E_INVALIDARG, "pas une entrée")),
+        }
+    }
+    fn AddToSelection(&self) -> Result<()> {
+        self.Select()
+    }
+    fn RemoveFromSelection(&self) -> Result<()> {
+        Err(Error::new(E_FAIL, "sélection unique obligatoire"))
+    }
+    fn IsSelected(&self) -> Result<BOOL> {
+        Ok(MODEL.with(|m| match self.id {
+            Id::Item(i) => m.borrow().items.get(i).map(|n| n.selected).unwrap_or(false),
+            _ => false,
+        })
+        .into())
+    }
+    fn SelectionContainer(&self) -> Result<IRawElementProviderSimple> {
+        Ok(Provider { hwnd: self.hwnd, id: Id::List }.into())
+    }
+}
+
+impl IInvokeProvider_Impl for Pattern_Impl {
+    fn Invoke(&self) -> Result<()> {
+        match self.id {
+            Id::Action(i) => request(Request::Invoke(i)),
+            _ => Err(Error::new(E_INVALIDARG, "pas une action")),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -119,8 +191,17 @@ impl IRawElementProviderSimple_Impl for Provider_Impl {
     fn ProviderOptions(&self) -> Result<ProviderOptions> {
         Ok(ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading)
     }
-    fn GetPatternProvider(&self, _: UIA_PATTERN_ID) -> Result<IUnknown> {
-        none()
+    fn GetPatternProvider(&self, pattern: UIA_PATTERN_ID) -> Result<IUnknown> {
+        let supported = matches!(
+            (pattern, self.id),
+            (UIA_ValuePatternId, Id::Search) | (UIA_SelectionItemPatternId, Id::Item(_)) | (UIA_InvokePatternId, Id::Action(_))
+        );
+        if supported {
+            let p: IValueProvider = Pattern { hwnd: self.hwnd, id: self.id }.into();
+            p.cast()
+        } else {
+            none()
+        }
     }
     fn GetPropertyValue(&self, id: UIA_PROPERTY_ID) -> Result<VARIANT> {
         let n = self.node();

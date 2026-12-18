@@ -120,6 +120,7 @@ export component Launcher inherits Window {
     in property <length> sat-origin-x;
     in property <length> sat-origin-y;
     in-out property <string> query;
+    in-out property <length> list-scroll;
     callback query-edited(string);
     callback move-selection(int);
     callback open-sat(int, length, length);
@@ -210,6 +211,7 @@ export component Launcher inherits Window {
                 color: Ds.color-text-secondary;
             }
             results-list := Flickable {
+                content-y <=> root.list-scroll;
                 content-height: max(self.height, root.results.length * (Ds.control-entry-height + 4px) - 4px);
                 x: root.pad; width: parent.width - 2 * root.pad;
                 y: root.pad + 24px; height: root.list-h;
