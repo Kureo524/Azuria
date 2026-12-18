@@ -30,8 +30,9 @@ Item {
                 x = s.target
                 v = 0
             }
-            s.value = x
+            // La vitesse d'abord : un observateur de `value` doit voir l'état final complet.
             s.velocity = v
+            s.value = x
         }
     }
 }
