@@ -1,0 +1,41 @@
+Window « Azuria S1-b launcher (Slint) » {Window,Transform}
+  Text « Résultats » {}
+  List « Résultats » {Selection}
+    ListItem « Neverness to Everness » {SelectionItem}
+      Image «  » {}
+      Text « Neverness to Everness » {}
+      Text « Lancer via Steam » {}
+      Button « Actions pour Neverness to Everness » {}
+    ListItem « NetworkManager.cs » {SelectionItem} [selected]
+      Image «  » {}
+      Text « NetworkManager.cs » {}
+      Text « Script C# » {}
+      Button « Actions pour NetworkManager.cs » {}
+    ListItem « NetworkManager.cpp » {SelectionItem}
+      Image «  » {}
+      Text « NetworkManager.cpp » {}
+      Text « Source C++ » {}
+      Button « Actions pour NetworkManager.cpp » {}
+    ListItem « NetworkManager.uasset » {SelectionItem}
+      Image «  » {}
+      Text « NetworkManager.uasset » {}
+      Text « Asset Unreal » {}
+      Button « Actions pour NetworkManager.uasset » {}
+    ListItem « NetworkManager.blend » {SelectionItem}
+      Image «  » {}
+      Text « NetworkManager.blend » {}
+      Text « Scène Blender » {}
+      Button « Actions pour NetworkManager.blend » {}
+  Edit « Rechercher » {Value,Text}
+  List « Actions pour NetworkManager.cs » {Selection}
+    Image «  » {}
+    Text « NetworkManager.cs » {}
+    Text « Actions disponibles » {}
+    Button « Ouvrir » {}
+      Text « Ouvrir » {}
+    Button « Exécuter en administrateur » {}
+      Text « Exécuter en administrateur » {}
+    Button « Ouvrir l'emplacement » {}
+      Text « Ouvrir l'emplacement » {}
+    Button « Retirer des favoris » {}
+      Text « Retirer des favoris » {}

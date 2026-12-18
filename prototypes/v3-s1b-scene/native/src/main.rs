@@ -88,6 +88,10 @@ struct App {
     dwrite: IDWriteFactory5,
     fonts: IDWriteFontCollection1,
     icons: HashMap<String, ID2D1Bitmap1>,
+    /// Formats DirectWrite (et signe d'ellipse) par (taille × 10, gras) : créés une fois.
+    formats: RefCell<HashMap<(u32, bool), (IDWriteTextFormat, IDWriteInlineObject)>>,
+    uia_key: String,
+    high_surrogate: Option<u16>,
     icon_files: HashMap<String, String>,
     colors: Colors,
     motion_hover: f32,
@@ -175,6 +179,9 @@ impl App {
         self.sat_index = None;
         self.sat.target = 0.0;
         self.height.target = panel_h(self.filtered.len());
+        if self.visible {
+            self.update_mask();
+        }
         self.hover_rows = vec![Fade::default(); self.filtered.len()];
         self.select_rows = vec![Fade::default(); self.filtered.len()];
         self.dirty = true;
@@ -184,7 +191,9 @@ impl App {
         self.open.moving()
             || self.height.moving()
             || self.sat.moving()
-            || self.hover_rows.iter().chain(self.select_rows.iter()).chain(self.hover_actions.iter()).any(|f| f.v != f.target)
+            || self.hover_rows.iter().chain(self.hover_actions.iter()).any(|f| f.v != f.target)
+            // La cible de sélection découle de `current` : un changement au repos relance l'animation.
+            || self.select_rows.iter().enumerate().any(|(i, f)| f.v != if i == self.current { 1.0 } else { 0.0 })
             || self.hover_commands.v != self.hover_commands.target
     }
 
@@ -206,6 +215,9 @@ impl App {
         self.hover_commands.step(dt, mh);
         if !self.moving() {
             self.last_step = None;
+            if self.visible {
+                self.update_mask();
+            }
             if !self.is_open && self.open.value == 0.0 && self.visible {
                 unsafe {
                     let _ = ShowWindow(self.hwnd, SW_HIDE);
@@ -235,7 +247,7 @@ impl App {
             self.resize_surface();
         }
         let (w, h) = ((WIN_W * m.scale).round() as i32, (WIN_H * m.scale).round() as i32);
-        let x = m.rect.left + (m.rect.right - m.rect.left - w) / 2;
+        let x = m.rect.left + (m.rect.right - m.rect.left) / 2 - ((F + PW / 2.0) * m.scale).round() as i32;
         let y = m.rect.bottom - h;
         unsafe {
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
@@ -259,7 +271,9 @@ impl App {
             right: ((x + w) * k).ceil() as i32,
             bottom: ((y + h) * k).ceil() as i32,
         };
-        let mut rects = vec![r(0.0, WIN_H - T - MAX_PANEL, 2.0 * F + PW, MAX_PANEL + T)];
+        // Hauteur réelle : on grandit tout de suite, on ne rétrécit qu'à l'arrêt (la région découpe aussi le rendu).
+        let h = self.height.target.max(self.height.value).min(MAX_PANEL);
+        let mut rects = vec![r(0.0, WIN_H - T - h, 2.0 * F + PW, h + T)];
         if self.sat_index.is_some() {
             let s = self.sat_rect();
             rects.push(r(s.left, s.top, SW, SAT_H));
@@ -382,9 +396,12 @@ impl App {
         Some(b)
     }
 
-    fn text(&self, ctx: &ID2D1DeviceContext, s: &str, size: f32, medium: bool, color: D2D1_COLOR_F, rect: D2D_RECT_F) -> Result<()> {
+    fn format(&self, size: f32, medium: bool) -> Result<(IDWriteTextFormat, IDWriteInlineObject)> {
+        let key = ((size * 10.0) as u32, medium);
+        if let Some(f) = self.formats.borrow().get(&key) {
+            return Ok(f.clone());
+        }
         unsafe {
-            let wide: Vec<u16> = s.encode_utf16().collect();
             let format = self.dwrite.CreateTextFormat(
                 w!("Inter"),
                 &self.fonts,
@@ -399,6 +416,15 @@ impl App {
             let sign = self.dwrite.CreateEllipsisTrimmingSign(&format)?;
             let trimming = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
             format.SetTrimming(&trimming, &sign)?;
+            self.formats.borrow_mut().insert(key, (format.clone(), sign.clone()));
+            Ok((format, sign))
+        }
+    }
+
+    fn text(&self, ctx: &ID2D1DeviceContext, s: &str, size: f32, medium: bool, color: D2D1_COLOR_F, rect: D2D_RECT_F) -> Result<()> {
+        unsafe {
+            let wide: Vec<u16> = s.encode_utf16().collect();
+            let (format, _) = self.format(size, medium)?;
             let brush = ctx.CreateSolidColorBrush(&color, None)?;
             ctx.DrawText(&wide, &format, &rect, &brush, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
             Ok(())
@@ -408,9 +434,7 @@ impl App {
     fn text_width(&self, s: &str, size: f32) -> f32 {
         unsafe {
             let wide: Vec<u16> = s.encode_utf16().collect();
-            let Ok(format) = self.dwrite.CreateTextFormat(w!("Inter"), &self.fonts, DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("fr-fr")) else {
-                return 0.0;
-            };
+            let Ok((format, _)) = self.format(size, false) else { return 0.0 };
             let Ok(layout) = self.dwrite.CreateTextLayout(&wide, &format, 10_000.0, 100.0) else { return 0.0 };
             let mut m = DWRITE_TEXT_METRICS::default();
             let _ = layout.GetMetrics(&mut m);
@@ -431,7 +455,11 @@ impl App {
             result?;
             self.gpu.dcomp.Commit()?;
             self.recorder.frame();
-            self.publish_uia();
+            let key = format!("{}|{}|{:?}|{}|{}|{}", self.query, self.current, self.sat_index, self.is_open, self.scroll, self.moving());
+            if key != self.uia_key && !self.moving() {
+                self.publish_uia();
+                self.uia_key = key;
+            }
             self.dirty = false;
             Ok(())
         }
@@ -732,6 +760,7 @@ impl App {
         };
         let model = uia::Model {
             window: wr,
+            search_text: self.query.clone(),
             search: uia::Node { name: "Rechercher".into(), control: windows::Win32::UI::Accessibility::UIA_EditControlTypeId.0, rect: to_screen(self.search_rect()), focused: self.is_open, selected: false },
             list: uia::Node { name: (if self.query.is_empty() { "Favoris" } else { "Résultats" }).into(), control: windows::Win32::UI::Accessibility::UIA_ListControlTypeId.0, rect: to_screen(self.list_rect()), ..Default::default() },
             items: self
@@ -895,8 +924,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             a.dirty = true;
         }),
         WM_CHAR => with_app(|a| {
-            if let Some(c) = char::from_u32(wp.0 as u32).filter(|c| !c.is_control()) {
-                a.insert(&c.to_string());
+            let unit = wp.0 as u16;
+            if (0xD800..0xDC00).contains(&unit) {
+                a.high_surrogate = Some(unit);
+                return;
+            }
+            let units: Vec<u16> = a.high_surrogate.take().into_iter().chain([unit]).collect();
+            let text: String = char::decode_utf16(units).filter_map(|c| c.ok()).filter(|c| !c.is_control()).collect();
+            if !text.is_empty() {
+                a.insert(&text);
             }
         }),
         WM_ACTIVATE => with_app(|a| {
@@ -908,7 +944,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_MOUSEACTIVATE => return LRESULT(MA_ACTIVATE as isize),
         WM_HOTKEY => with_app(|a| if a.is_open { a.close_launcher() } else { a.open_launcher() }),
         WM_TIMER if wp.0 == TIMER_CARET => with_app(|a| {
-            if a.visible && !a.bench {
+            if a.visible {
                 a.caret_on = !a.caret_on;
                 a.dirty = true;
             }
@@ -1024,6 +1060,9 @@ fn main() -> Result<()> {
             dwrite,
             fonts,
             icons: HashMap::new(),
+            formats: RefCell::new(HashMap::new()),
+            uia_key: String::new(),
+            high_surrogate: None,
             icon_files,
             colors: Colors {
                 surface: col(&["surface", "obsidian"]),
@@ -1074,6 +1113,29 @@ fn main() -> Result<()> {
         RegisterHotKey(Some(hwnd), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32)?;
         SetTimer(Some(hwnd), TIMER_CARET, GetCaretBlinkTime(), None);
         APP.with(|a| *a.borrow_mut() = Some(app));
+        // Requêtes des technologies d'assistance : différées, pour ne jamais ré-entrer dans l'état de l'application.
+        uia::HANDLER.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |r| {
+                let _ = with_app(|a| {
+                    match r {
+                        uia::Request::Select(i) => {
+                            a.current = i.min(a.filtered.len().saturating_sub(1));
+                        }
+                        uia::Request::SetValue(v) => {
+                            a.query = v;
+                            a.caret = a.query.chars().count();
+                            a.refilter();
+                        }
+                        uia::Request::Invoke(action) => {
+                            let _ = action; // toutes les actions du banc ferment le launcher
+                            a.close_launcher()
+                        }
+                    }
+                    a.dirty = true;
+                    a.uia_key.clear();
+                });
+            }))
+        });
 
         // Boucle : au repos, le fil dort dans GetMessage ; en mouvement, une image par balayage de l'écran du
         // launcher, en traitant les messages entre deux images (animations interruptibles).
@@ -1105,10 +1167,11 @@ fn main() -> Result<()> {
                 if a.dirty && a.visible {
                     a.render()?;
                 }
-                Ok::<_, Error>(if a.moving() { a.output.clone() } else { None })
+                Ok::<_, Error>(if a.moving() { Some(a.output.clone()) } else { None })
             });
             match output {
-                Some(Ok(Some(out))) => out.WaitForVBlank()?,
+                Some(Ok(Some(Some(out)))) => out.WaitForVBlank()?,
+                Some(Ok(Some(None))) => windows::Win32::Graphics::Dwm::DwmFlush()?,
                 Some(Err(e)) => return Err(e),
                 _ => {}
             }

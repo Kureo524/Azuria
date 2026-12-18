@@ -41,7 +41,7 @@ Window {
     // --- Actions (clavier, souris, banc) -----------------------------------------------------------------------
     function open() {
         if (!visible) {
-            Shell.placeLauncher(win)
+            Shell.placeLauncher(win, f + panelW / 2)
             win.show()
         }
         isOpen = true
@@ -78,13 +78,21 @@ Window {
 
     // Clics : seul ce qui est dessiné capte la souris. Le masque change aux transitions, jamais à chaque image.
     function updateMask() {
-        const rects = [Qt.rect(0, height - t - maxPanelH, 2 * f + panelW, maxPanelH + t)]
+        // Hauteur réelle du panneau : on grandit tout de suite, on ne rétrécit qu'à la fin de l'animation (la région
+        // découpe aussi le rendu).
+        const h = Math.max(panelH, heightSpring.value)
+        const rects = [Qt.rect(0, height - t - h, 2 * f + panelW, h + t)]
         if (satIndex >= 0)
             rects.push(Qt.rect(sat.anchorX, sat.centerY - sat.panelH / 2, satW, sat.panelH))
         Shell.setMask(win, rects)
     }
 
     onActiveChanged: if (!active && isOpen && !Shell.benchRunning) close()
+    onPanelHChanged: if (visible) updateMask()
+    Connections {
+        target: heightSpring
+        function onMovingChanged() { if (!heightSpring.moving && win.visible) win.updateMask() }
+    }
     Connections {
         target: openSpring
         function onValueChanged() {

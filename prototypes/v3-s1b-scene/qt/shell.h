@@ -36,7 +36,8 @@ public:
     // Rectangles en DIP, dans le repère de la fenêtre. Liste vide = la fenêtre ne capte plus rien.
     Q_INVOKABLE void setMask(QWindow *window, const QVariantList &rects);
     // Place la fenêtre en bas, centrée, sur l'écran du curseur (ou l'écran principal pendant le banc).
-    Q_INVOKABLE void placeLauncher(QWindow *window);
+    // `anchorX` : abscisse (DIP, repère de la fenêtre) qui doit tomber au centre de l'écran : celle du panneau.
+    Q_INVOKABLE void placeLauncher(QWindow *window, qreal anchorX);
     Q_INVOKABLE void activate(QWindow *window);
 
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;

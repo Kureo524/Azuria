@@ -92,18 +92,25 @@ impl Recorder {
         let (t_io, cpu_io, _) = self.mark("idle-open");
         let (t_end, cpu_end, mem_end) = self.mark("end");
         let f = &self.frames;
+        // Intervalles d'animation : les deux images tombent dans les 400 ms qui suivent la même action (pendant les
+        // cycles). Aucun seuil d'exclusion : un blocage de 80 ms dans une animation est compté.
+        let acts: Vec<f64> = self.actions.iter().filter(|a| !a.0.starts_with("mark:")).map(|a| a.1).collect();
+        let last_action = |t: f64| acts.iter().rev().find(|a| **a <= t).copied();
         let intervals: Vec<f64> = f
             .windows(2)
-            .filter(|w| w[0] >= t_start && w[1] <= t_ic && w[1] - w[0] < 50.0)
+            .filter(|w| w[0] >= t_start && w[1] <= t_ic)
+            .filter(|w| matches!(last_action(w[1]), Some(a) if w[0] >= a && w[1] - a <= 400.0))
             .map(|w| w[1] - w[0])
             .collect();
-        let lat: Vec<f64> = self
-            .actions
-            .iter()
-            .filter(|a| !a.0.starts_with("mark:"))
-            .filter_map(|a| f.iter().find(|t| **t > a.1).map(|t| t - a.1))
-            .filter(|d| *d < 500.0)
-            .collect();
+        // Latence : première image après l'action, sans filtre ; les actions sans image en 1 s sont comptées à part.
+        let mut lat = Vec::new();
+        let mut no_frame = 0;
+        for a in &acts {
+            match f.iter().find(|t| **t > *a) {
+                Some(t) if t - a <= 1000.0 => lat.push(t - a),
+                _ => no_frame += 1,
+            }
+        }
         let count_in = |a: f64, b: f64| f.iter().filter(|t| **t > a && **t <= b).count();
         let out = json!({
             "stack": stack,
@@ -115,6 +122,8 @@ impl Recorder {
             "cycles": {"wall_ms": t_ic - t_start, "cpu_ms": cpu_ic - cpu_start},
             "animation_intervals": stats(intervals, 1000.0 / refresh_hz as f64),
             "action_to_frame_latency": stats(lat, 1e9),
+            "actions_without_frame_within_1s": no_frame,
+            "raw": {"frames_ms": f, "actions": self.actions.iter().map(|a| json!([a.0, a.1])).collect::<Vec<_>>()},
             "idle_closed": {"wall_ms": t_ice - t_ic, "frames": count_in(t_ic, t_ice), "cpu_ms": cpu_ice - cpu_ic},
             "idle_open": {"wall_ms": t_end - t_io, "frames": count_in(t_io, t_end), "cpu_ms": cpu_end - cpu_io},
             "memory_idle_closed": {"private_mib": mem_ic.0, "working_set_mib": mem_ic.1},
