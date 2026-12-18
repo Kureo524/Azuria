@@ -47,6 +47,18 @@ et 300 %, en (−3840, −1080). Secteur branché. Unités en Mio (2^20 octets).
 | Boucle d'animation, écran 59 Hz : p50 / p95 / p99 / max (ms) | 6,90 / 7,70 / 8,05 / 9,48 | 6,92 / 7,80 / 8,99 / 9,76 | 6,93 / 7,54 / 7,72 / 12,11 | 16,9 ms |
 | Hit-testing (tiroirs fermés : 5 points × 2 écrans ; ouvert : 5 points) | 15 / 15 | 15 / 15 | 15 / 15 | clics transparents hors surfaces |
 
+**Rythme par écran (commit `86410c4`, 3 exécutions, `resultats/s1-v3-run*.json`)** : la boucle d'animation attend
+désormais le balayage de **la sortie DXGI de l'écran du tiroir** (`IDXGIOutput::WaitForVBlank`) au lieu de `DwmFlush`.
+
+| Écran | Avant (`DwmFlush`) | Après (balayage propre à l'écran) |
+|---|---|---|
+| 144 Hz | ~472 tours, p50 6,95 ms | 470 tours, p50 6,94–6,95 ms, p99 7,04–7,43 ms, max ≤ 7,69 ms |
+| 59 Hz | ~472 tours, p50 6,9 ms (≈ 2,4 dessins par image affichée) | **200 tours, p50 16,68 ms**, p99 ≤ 17,15 ms, max ≤ 17,27 ms |
+
+Le surplus de dessins sur l'écran à 59 Hz a disparu. Limites : un tour de boucle par balayage ne prouve toujours pas
+que chaque image a été composée et affichée (il faut une mesure ETW/PresentMon ou une capture externe) ; et les deux
+tiroirs ne sont pas encore animés **en même temps** (une boucle par écran, donc un fil par écran, sera nécessaire).
+
 **Mémoire : la valeur varie d'une exécution à l'autre, en deux paliers.** Une première exécution (commit `2fd3b1a`)
 avait donné 33,2 Mio. Un A/B alterné (`resultats/ab-*.json`) l'explique : le **même binaire** `2fd3b1a` donne
 34,2 Mio puis 16,9 Mio, et le banc corrigé (`b6a670d`) 17,3 Mio entre les deux. Ce n'est donc pas le code : la mémoire
@@ -65,10 +77,9 @@ lissée, sans joint ni décrochement. La capture n'est pas versionnée, car elle
 - 🐞 **Corrigé après la revue Codex** : la première version posait la région du tiroir **même tiroir fermé**, donc
   environ 9 % de l'écran 1 et 13 % de l'écran 2 captaient des clics sans rien afficher. Le test « 10/10 » validait
   justement ce défaut. Les tests vérifient maintenant les deux états.
-- ⚠️ **Les intervalles de boucle ne sont pas des images présentées.** `DwmFlush` n'est lié à aucune sortie : sur
-  l'écran à 59 Hz, la boucle tourne à ~6,9 ms, donc environ 2,4 fois plus de dessins que d'images affichées. La
-  cadence réellement présentée par écran reste à mesurer (ETW, PresentMon ou capture externe), et il faut un rythme
-  par écran. `IDCompositionAnimation` ne remplace pas un tracé redessiné à chaque image : il faudrait une autre
+- ✅ **Rythme par écran corrigé** (`86410c4`) : chaque écran est cadencé par son propre balayage. ⚠️ Les intervalles
+  de boucle ne sont toujours pas des images présentées : la cadence réellement affichée reste à mesurer (ETW,
+  PresentMon ou capture externe). `IDCompositionAnimation` ne remplace pas un tracé redessiné à chaque image : il faudrait une autre
   décomposition graphique (masque ou clip animé).
 - ⚠️ Pendant l'ouverture, toute l'emprise du tiroir capte les clics dès le premier instant (choix : poser la région
   une seule fois). Pendant la fermeture, elle les capte jusqu'à la fin.
