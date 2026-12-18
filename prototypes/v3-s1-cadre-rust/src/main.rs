@@ -113,7 +113,7 @@ fn main() -> Result<()> {
     idle_for(Duration::from_secs(IDLE_SECONDS))?;
     let cpu_ms = (cpu_time_100ns()? - cpu0) as f64 / 10_000.0;
     let wall_ms = wall0.elapsed().as_secs_f64() * 1000.0;
-    let cpus = num_cpus();
+    let cpus = num_cpus()?;
     let (private_mb, ws_mb) = memory_mb()?;
     let video = unsafe { video_memory(&gpu.adapter)? };
 
@@ -226,25 +226,31 @@ fn enum_monitors() -> Vec<(HMONITOR, RECT)> {
     v
 }
 
-unsafe fn monitor_info(hmon: HMONITOR) -> (f32, u32) {
+unsafe fn monitor_info(hmon: HMONITOR) -> Result<(f32, u32)> {
     unsafe {
-        let (mut dx, mut dy) = (96u32, 96u32);
-        let _ = GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        let (mut dx, mut dy) = (0u32, 0u32);
+        GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy)?;
         let mut mi = MONITORINFOEXW::default();
         mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-        let _ = GetMonitorInfoW(hmon, &mut mi as *mut _ as *mut MONITORINFO);
+        GetMonitorInfoW(hmon, &mut mi as *mut _ as *mut MONITORINFO).ok()?;
         let mut dm = DEVMODEW {
             dmSize: size_of::<DEVMODEW>() as u16,
             ..Default::default()
         };
-        let _ = EnumDisplaySettingsW(PCWSTR(mi.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut dm);
-        (dx as f32 / 96.0, dm.dmDisplayFrequency)
+        EnumDisplaySettingsW(PCWSTR(mi.szDevice.as_ptr()), ENUM_CURRENT_SETTINGS, &mut dm).ok()?;
+        if dx == 0 || dm.dmDisplayFrequency <= 1 {
+            return Err(Error::new(
+                E_FAIL,
+                "DPI ou fréquence de l'écran indisponible",
+            ));
+        }
+        Ok((dx as f32 / 96.0, dm.dmDisplayFrequency))
     }
 }
 
 unsafe fn create_screen(gpu: &Gpu, class: PCWSTR, hmon: HMONITOR, rect: RECT) -> Result<Screen> {
     unsafe {
-        let (scale, refresh_hz) = monitor_info(hmon);
+        let (scale, refresh_hz) = monitor_info(hmon)?;
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let hwnd = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -326,6 +332,9 @@ unsafe fn set_region(s: &Screen, drawer_open: bool) -> Result<()> {
         };
         let band = (FRAME_THICKNESS * scale).round() as i32;
         let ring = check(CreateRectRgn(0, 0, w, h))?;
+        let free = |r: HRGN| {
+            let _ = DeleteObject(r.into());
+        };
         let inner_r = (FRAME_INNER_RADIUS * scale * 2.0).round() as i32;
         let hole = check(CreateRoundRectRgn(
             band,
@@ -334,7 +343,8 @@ unsafe fn set_region(s: &Screen, drawer_open: bool) -> Result<()> {
             h - band + 1,
             inner_r,
             inner_r,
-        ))?;
+        ))
+        .inspect_err(|_| free(ring))?;
         let mut ok = CombineRgn(Some(ring), Some(ring), Some(hole), RGN_DIFF) != RGN_ERROR;
         let _ = DeleteObject(hole.into());
         if drawer_open {
@@ -342,13 +352,14 @@ unsafe fn set_region(s: &Screen, drawer_open: bool) -> Result<()> {
             let dh = (DRAWER_HEIGHT * scale).ceil() as i32;
             let dtop = (h - dh) / 2;
             let fj = (JUNCTION_RADIUS * scale).ceil() as i32;
-            let drawer = check(CreateRectRgn(0, dtop - fj, dw, dtop + dh + fj))?;
+            let drawer = check(CreateRectRgn(0, dtop - fj, dw, dtop + dh + fj))
+                .inspect_err(|_| free(ring))?;
             ok &= CombineRgn(Some(ring), Some(ring), Some(drawer), RGN_OR) != RGN_ERROR;
             let _ = DeleteObject(drawer.into());
         }
         // Après un SetWindowRgn réussi, la région appartient au système ; sinon, on la libère.
         if !ok || SetWindowRgn(s.hwnd, Some(ring), true) == 0 {
-            let _ = DeleteObject(ring.into());
+            free(ring);
             return Err(Error::new(E_FAIL, "région de fenêtre refusée"));
         }
         Ok(())
@@ -596,7 +607,7 @@ fn stats(s: &Screen, v: &[f64]) -> String {
     let mut v = v.to_vec();
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let q = |p: f64| v[((v.len() as f64 - 1.0) * p).round() as usize];
-    let budget = 1000.0 / s.refresh_hz.max(1) as f64;
+    let budget = 1000.0 / s.refresh_hz as f64;
     let late = v.iter().filter(|x| **x > budget * 1.5).count();
     format!(
         "{{\"screen_hz\":{},\"loop_intervals\":{},\"p50_ms\":{:.2},\"p95_ms\":{:.2},\"p99_ms\":{:.2},\"max_ms\":{:.2},\"over_1_5x_budget\":{}}}",
@@ -660,7 +671,7 @@ fn idle_for(d: Duration) -> Result<()> {
         loop {
             match GetMessageW(&mut msg, None, 0, 0).0 {
                 -1 => return Err(Error::from_thread()),
-                0 => break,
+                0 => return Err(Error::new(E_ABORT, "WM_QUIT pendant la mesure au repos")),
                 _ => {}
             }
             if msg.message == WM_TIMER && msg.wParam.0 == id {
@@ -675,10 +686,11 @@ fn idle_for(d: Duration) -> Result<()> {
 }
 
 fn qpc_ms() -> f64 {
+    // QueryPerformanceCounter ne peut pas échouer depuis Windows XP ; on le vérifie quand même.
     unsafe {
         let (mut c, mut f) = (0i64, 0i64);
-        let _ = QueryPerformanceCounter(&mut c);
-        let _ = QueryPerformanceFrequency(&mut f);
+        QueryPerformanceCounter(&mut c).expect("QueryPerformanceCounter");
+        QueryPerformanceFrequency(&mut f).expect("QueryPerformanceFrequency");
         c as f64 * 1000.0 / f as f64
     }
 }
@@ -692,10 +704,10 @@ fn cpu_time_100ns() -> Result<u64> {
     }
 }
 
-fn num_cpus() -> usize {
+fn num_cpus() -> Result<usize> {
     std::thread::available_parallelism()
         .map(|n| n.get())
-        .unwrap_or(1)
+        .map_err(|e| Error::new(E_FAIL, e.to_string()))
 }
 
 /// (mémoire privée engagée, working set), en Mio.
