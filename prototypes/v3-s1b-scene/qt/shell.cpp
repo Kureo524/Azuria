@@ -237,6 +237,7 @@ void Shell::finishBench()
     auto countIn = [&](double a, double b) {
         return int(std::count_if(frames.begin(), frames.end(), [&](double t) { return t > a && t <= b; }));
     };
+    const QJsonObject ms = property("mark_start").toJsonObject();
     const QJsonObject mc = property("mark_idle-closed").toJsonObject();
     const QJsonObject mce = property("mark_idle-closed-end").toJsonObject();
     const QJsonObject mo = property("mark_idle-open").toJsonObject();
@@ -248,6 +249,9 @@ void Shell::finishBench()
         {"translucent", m_translucent},
         {"refresh_hz", m_refreshHz},
         {"frames_total", int(frames.size())},
+        {"frames_observable", true},
+        {"cycles", QJsonObject{{"wall_ms", tIdleClosed - tStart},
+                               {"cpu_ms", mc["cpu_ms"].toDouble() - ms["cpu_ms"].toDouble()}}},
         {"animation_intervals", stats(intervals, 1000.0 / m_refreshHz)},
         {"action_to_frame_latency", stats(lat, 1e9)},
         {"idle_closed", QJsonObject{{"wall_ms", tIdleClosedEnd - tIdleClosed},

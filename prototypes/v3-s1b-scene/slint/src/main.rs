@@ -42,7 +42,10 @@ struct State {
     refresh_hz: u32,
     bench: bool,
     recorder: bench::Recorder,
+    notifier: bool,
 }
+
+static NOTIFIER_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 thread_local! {
     static HOTKEY: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
@@ -176,10 +179,34 @@ fn place(ui: &Launcher, st: &mut State) {
     }
 }
 
+/// Compte les images rendues. À installer après le premier affichage : avant, la fenêtre winit et son moteur de
+/// rendu n'existent pas, et le notificateur n'est jamais appelé (constaté).
+fn install_notifier(ui: &Launcher) {
+    let r = ui.window().set_rendering_notifier(move |state, _| {
+        NOTIFIER_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let slint::RenderingState::AfterRendering = state {
+            STATE.with(|s| {
+                if let Some(st) = &*s.borrow() {
+                    if let Ok(mut st) = st.try_borrow_mut() {
+                        st.recorder.frame();
+                    }
+                }
+            });
+        }
+    });
+    if let Err(e) = r {
+        panic!("notificateur de rendu indisponible : {e:?}");
+    }
+}
+
 fn open(ui: &Launcher, st: &mut State) {
     if !ui.window().is_visible() {
         let _ = ui.show();
         place(ui, st);
+        if !st.notifier {
+            install_notifier(ui);
+            st.notifier = true;
+        }
     }
     st.is_open = true;
     st.open.target = 1.0;
@@ -269,7 +296,7 @@ fn run_script(ui: slint::Weak<Launcher>, st: Rc<RefCell<State>>, steps: Rc<Vec<(
     if i >= steps.len() {
         if let Some(path) = out {
             let s = st.borrow();
-            let report = s.recorder.report("slint", "1.19.1", s.refresh_hz, ui.upgrade().map(|u| u.get_translucent()).unwrap_or(false));
+            let report = s.recorder.report("slint", &format!("1.19.1 {}", std::env::var("S1B_RENDERER").unwrap_or_else(|_| "skia".into())), s.refresh_hz, ui.upgrade().map(|u| u.get_translucent()).unwrap_or(false));
             std::fs::write(&path, report).expect("écriture du rapport");
             let _ = slint::quit_event_loop();
         }
@@ -314,7 +341,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     // Moteur Skia : femtovg (OpenGL) ne compose pas l'alpha sous Windows, la transparence y est noire (constaté).
-    slint::BackendSelector::new().renderer_name("skia".into()).select()?;
+    let renderer = std::env::var("S1B_RENDERER").unwrap_or_else(|_| "skia".into());
+    slint::BackendSelector::new().renderer_name(renderer).select()?;
     let ui = Launcher::new()?;
     ui.set_translucent(translucent);
     let catalog = Catalog::load(&format!("{SHARED}/catalog.json"))?;
@@ -339,6 +367,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         monitors: mons,
         bench: bench_out.is_some() || pose.is_some(),
         recorder: bench::Recorder::new(),
+        notifier: false,
     }));
     STATE.with(|s| *s.borrow_mut() = Some(st.clone()));
     refilter(&ui, &mut st.borrow_mut());
@@ -347,18 +376,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.set_height_value(s.height.value);
     }
 
-    // Une image rendue = un pas des ressorts (cadence du rendu, pas d'un minuteur).
-    {
-        let (w, st) = (ui.as_weak(), st.clone());
-        ui.window().set_rendering_notifier(move |state, _| {
-            if let slint::RenderingState::AfterRendering = state {
-                let _ = &w;
-                if let Ok(mut s) = st.try_borrow_mut() {
-                    s.recorder.frame();
-                }
-            }
-        })?;
-    }
     macro_rules! on {
         ($setter:ident, |$ui:ident, $s:ident $(, $p:ident : $t:ty)*| $body:expr) => {{
             let (w, st) = (ui.as_weak(), st.clone());
@@ -422,6 +439,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         run_script(ui.as_weak(), st.clone(), Rc::new(bench::scenario()), 0, Some(out));
     } else if let Some(p) = pose {
         run_script(ui.as_weak(), st.clone(), Rc::new(bench::pose(&p)), 0, None);
+        if let Ok(path) = std::env::var("S1B_DEBUG") {
+            slint::Timer::single_shot(Duration::from_secs(4), move || {
+                let _ = std::fs::write(&path, format!("notifier_calls={}", NOTIFIER_CALLS.load(std::sync::atomic::Ordering::Relaxed)));
+            });
+        }
     }
     slint::run_event_loop_until_quit()?;
     Ok(())
