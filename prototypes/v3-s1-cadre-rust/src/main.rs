@@ -34,6 +34,7 @@ use windows_numerics::Matrix3x2;
 const FRAME_THICKNESS: f32 = 6.0;
 const FRAME_INNER_RADIUS: f32 = 16.0;
 const DRAWER_WIDTH: f32 = 320.0;
+const IDLE_SECONDS: u64 = 120;
 const DRAWER_HEIGHT: f32 = 360.0;
 const DRAWER_RADIUS: f32 = 12.0;
 const JUNCTION_RADIUS: f32 = 12.0;
@@ -86,7 +87,8 @@ fn main() -> Result<()> {
     let first_frame_ms = t_start.elapsed().as_secs_f64() * 1000.0;
 
     pump_for(Duration::from_millis(1500));
-    let hit = hit_tests(&screens);
+    let mem_init = memory_mb()?;
+    let hit_closed = hit_tests(&screens, false);
 
     // Animation : 5 ouvertures + fermetures du tiroir sur chaque écran.
     let mut anim = Vec::new();
@@ -100,19 +102,20 @@ fn main() -> Result<()> {
         }
         anim.push(stats(s, &intervals));
     }
-    // Un tiroir laissé ouvert pendant la mesure au repos, pour mesurer l'état le plus coûteux.
-    unsafe { draw_drawer(&gpu, &screens[0], 1.0)? };
-    unsafe { gpu.dcomp.Commit()? };
+    let mem_after_anim = memory_mb()?;
+    // Tiroir de l'écran principal ouvert pendant le repos ; celui de l'autre écran reste fermé.
+    unsafe { animate(&gpu, &screens[0], 0.0, 1.0)? };
+    let hit_open = hit_tests(&screens[..1], true);
 
-    // Repos : 30 s sans aucune image. CPU et mémoire mesurés avant/après.
+    // Repos : 120 s sans aucune image. CPU brut, durée réelle et nombre de processeurs publiés.
     pump_for(Duration::from_millis(1000));
-    let (cpu0, wall0) = (cpu_time_100ns(), Instant::now());
-    idle_for(Duration::from_secs(30));
-    let cpu_ms = (cpu_time_100ns() - cpu0) as f64 / 10_000.0;
-    let idle_cpu_percent =
-        cpu_ms / (wall0.elapsed().as_secs_f64() * 1000.0) / num_cpus() as f64 * 100.0;
-    let (private_mb, ws_mb) = memory_mb();
-    let vram_mb = unsafe { vram_mb(&gpu.adapter) };
+    let (cpu0, wall0) = (cpu_time_100ns()?, Instant::now());
+    idle_for(Duration::from_secs(IDLE_SECONDS))?;
+    let cpu_ms = (cpu_time_100ns()? - cpu0) as f64 / 10_000.0;
+    let wall_ms = wall0.elapsed().as_secs_f64() * 1000.0;
+    let cpus = num_cpus();
+    let (private_mb, ws_mb) = memory_mb()?;
+    let video = unsafe { video_memory(&gpu.adapter)? };
 
     let screens_json: Vec<String> = screens
         .iter()
@@ -124,16 +127,24 @@ fn main() -> Result<()> {
         })
         .collect();
     println!(
-        "{{\"screens\":[{}],\"first_frame_ms\":{:.1},\"hit_tests\":{},\"animation\":[{}],\"idle_30s\":{{\"cpu_ms\":{:.2},\"cpu_percent_total\":{:.4}}},\"memory\":{{\"private_mb\":{:.1},\"working_set_mb\":{:.1},\"vram_local_mb\":{:.1}}}}}",
+        "{{\"commit\":\"{}\",\"screens\":[{}],\"init_to_first_commit_ms\":{:.1},\"hit_tests_drawers_closed\":{},\"hit_tests_drawer_open\":{},\"animation\":[{}],\"idle\":{{\"wall_ms\":{:.0},\"cpu_ms\":{:.2},\"logical_cpus\":{},\"cpu_percent_total\":{:.4},\"cpu_percent_one_core\":{:.4}}},\"memory_mib\":{{\"private_after_init\":{:.1},\"private_after_animations\":{:.1},\"private_end\":{:.1},\"working_set_init\":{:.1},\"working_set_end\":{:.1}}},\"video\":{}}}",
+        option_env!("S1_COMMIT").unwrap_or("inconnu"),
         screens_json.join(","),
         first_frame_ms,
-        hit,
+        hit_closed,
+        hit_open,
         anim.join(","),
+        wall_ms,
         cpu_ms,
-        idle_cpu_percent,
+        cpus,
+        cpu_ms / wall_ms / cpus as f64 * 100.0,
+        cpu_ms / wall_ms * 100.0,
+        mem_init.0,
+        mem_after_anim.0,
         private_mb,
+        mem_init.1,
         ws_mb,
-        vram_mb
+        video
     );
     for s in &screens {
         unsafe { DestroyWindow(s.hwnd).ok() };
@@ -250,22 +261,6 @@ unsafe fn create_screen(gpu: &Gpu, class: PCWSTR, hmon: HMONITOR, rect: RECT) ->
             None,
         )?;
 
-        // Région = bande du cadre + emprise du tiroir ouvert : tout le reste laisse passer les clics.
-        let band = (FRAME_THICKNESS * scale).round() as i32;
-        let ring = CreateRectRgn(0, 0, w, h);
-        let inner_r = (FRAME_INNER_RADIUS * scale * 2.0).round() as i32;
-        let hole = CreateRoundRectRgn(band, band, w - band + 1, h - band + 1, inner_r, inner_r);
-        CombineRgn(Some(ring), Some(ring), Some(hole), RGN_DIFF);
-        let dw = ((FRAME_THICKNESS + DRAWER_WIDTH) * scale).ceil() as i32;
-        let dh = (DRAWER_HEIGHT * scale).ceil() as i32;
-        let dtop = (h - dh) / 2;
-        let fj = (JUNCTION_RADIUS * scale).ceil() as i32;
-        let drawer_rgn = CreateRectRgn(0, dtop - fj, dw, dtop + dh + fj);
-        CombineRgn(Some(ring), Some(ring), Some(drawer_rgn), RGN_OR);
-        let _ = DeleteObject(hole.into());
-        let _ = DeleteObject(drawer_rgn.into());
-        SetWindowRgn(hwnd, Some(ring), false); // la région appartient désormais au système
-
         let target = gpu.dcomp.CreateTargetForHwnd(hwnd, true)?;
         let root: IDCompositionVisual2 = gpu.dcomp.CreateVisual()?;
 
@@ -309,8 +304,54 @@ unsafe fn create_screen(gpu: &Gpu, class: PCWSTR, hmon: HMONITOR, rect: RECT) ->
             drawer_size: (ds_w, ds_h),
         };
         draw_drawer(gpu, &screen, 0.0)?;
+        set_region(&screen, false)?;
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         Ok(screen)
+    }
+}
+
+/// Région de la fenêtre = bande du cadre, plus l'emprise du tiroir **seulement s'il est ouvert ou s'ouvre**.
+/// Tout le reste laisse passer les clics. Appelée au début d'une ouverture et à la fin d'une fermeture, jamais
+/// à chaque image.
+unsafe fn set_region(s: &Screen, drawer_open: bool) -> Result<()> {
+    unsafe {
+        let (w, h) = (s.rect.right - s.rect.left, s.rect.bottom - s.rect.top);
+        let scale = s.scale;
+        let check = |r: HRGN| {
+            if r.is_invalid() {
+                Err(Error::from_thread())
+            } else {
+                Ok(r)
+            }
+        };
+        let band = (FRAME_THICKNESS * scale).round() as i32;
+        let ring = check(CreateRectRgn(0, 0, w, h))?;
+        let inner_r = (FRAME_INNER_RADIUS * scale * 2.0).round() as i32;
+        let hole = check(CreateRoundRectRgn(
+            band,
+            band,
+            w - band + 1,
+            h - band + 1,
+            inner_r,
+            inner_r,
+        ))?;
+        let mut ok = CombineRgn(Some(ring), Some(ring), Some(hole), RGN_DIFF) != RGN_ERROR;
+        let _ = DeleteObject(hole.into());
+        if drawer_open {
+            let dw = ((FRAME_THICKNESS + DRAWER_WIDTH) * scale).ceil() as i32;
+            let dh = (DRAWER_HEIGHT * scale).ceil() as i32;
+            let dtop = (h - dh) / 2;
+            let fj = (JUNCTION_RADIUS * scale).ceil() as i32;
+            let drawer = check(CreateRectRgn(0, dtop - fj, dw, dtop + dh + fj))?;
+            ok &= CombineRgn(Some(ring), Some(ring), Some(drawer), RGN_OR) != RGN_ERROR;
+            let _ = DeleteObject(drawer.into());
+        }
+        // Après un SetWindowRgn réussi, la région appartient au système ; sinon, on la libère.
+        if !ok || SetWindowRgn(s.hwnd, Some(ring), true) == 0 {
+            let _ = DeleteObject(ring.into());
+            return Err(Error::new(E_FAIL, "région de fenêtre refusée"));
+        }
+        Ok(())
     }
 }
 
@@ -521,6 +562,9 @@ fn spring(t: f32) -> f32 {
 /// Anime le tiroir de `from` à `to`, une image par composition DWM. Renvoie les intervalles (ms).
 unsafe fn animate(gpu: &Gpu, s: &Screen, from: f32, to: f32) -> Result<Vec<f64>> {
     unsafe {
+        if to > from {
+            set_region(s, true)?;
+        }
         let mut intervals = Vec::new();
         let start = Instant::now();
         let mut last = qpc_ms();
@@ -540,6 +584,9 @@ unsafe fn animate(gpu: &Gpu, s: &Screen, from: f32, to: f32) -> Result<Vec<f64>>
         }
         draw_drawer(gpu, s, to)?;
         gpu.dcomp.Commit()?;
+        if to < from {
+            set_region(s, false)?;
+        }
         intervals.remove(0);
         Ok(intervals)
     }
@@ -552,7 +599,7 @@ fn stats(s: &Screen, v: &[f64]) -> String {
     let budget = 1000.0 / s.refresh_hz.max(1) as f64;
     let late = v.iter().filter(|x| **x > budget * 1.5).count();
     format!(
-        "{{\"screen_hz\":{},\"frames\":{},\"p50_ms\":{:.2},\"p95_ms\":{:.2},\"p99_ms\":{:.2},\"max_ms\":{:.2},\"over_1_5x_budget\":{}}}",
+        "{{\"screen_hz\":{},\"loop_intervals\":{},\"p50_ms\":{:.2},\"p95_ms\":{:.2},\"p99_ms\":{:.2},\"max_ms\":{:.2},\"over_1_5x_budget\":{}}}",
         s.refresh_hz,
         v.len(),
         q(0.5),
@@ -563,8 +610,10 @@ fn stats(s: &Screen, v: &[f64]) -> String {
     )
 }
 
-/// Vérifie la région : bande du cadre et tiroir = notre fenêtre, centre de l'écran = autre chose.
-fn hit_tests(screens: &[Screen]) -> String {
+/// Vérifie la région par `WindowFromPoint` (même test que la souris : région et WS_EX_TRANSPARENT).
+/// Attendu : la bande du cadre est à nous ; le centre de l'écran laisse passer ; la zone du tiroir est à nous
+/// seulement s'il est ouvert. Chaque point rapporte `true` quand le résultat est celui attendu.
+fn hit_tests(screens: &[Screen], drawer_open: bool) -> String {
     let mut out = Vec::new();
     for s in screens {
         let r = s.rect;
@@ -573,13 +622,14 @@ fn hit_tests(screens: &[Screen]) -> String {
         let ours = |x: i32, y: i32| unsafe { WindowFromPoint(POINT { x, y }) == s.hwnd };
         let edge = (FRAME_THICKNESS * k / 2.0) as i32;
         let in_drawer = r.left + ((FRAME_THICKNESS + DRAWER_WIDTH / 2.0) * k) as i32;
+        let corner = ((FRAME_THICKNESS + 2.0) * k) as i32 + 1;
         out.push(format!(
-            "{{\"edge_top\":{},\"edge_right\":{},\"drawer_zone\":{},\"center_passes\":{},\"inner_corner_is_frame\":{}}}",
+            "{{\"edge_top_is_frame\":{},\"edge_right_is_frame\":{},\"inner_corner_is_frame\":{},\"center_passes_through\":{},\"drawer_zone_as_expected\":{}}}",
             ours((r.left + r.right) / 2, r.top + edge),
             ours(r.right - 1 - edge, cy),
-            ours(in_drawer, cy),
+            ours(r.right - corner, r.bottom - corner),
             !ours((r.left + r.right) / 2, cy),
-            ours(r.right - ((FRAME_THICKNESS + 2.0) * k) as i32 - 1, r.bottom - ((FRAME_THICKNESS + 2.0) * k) as i32 - 1)
+            ours(in_drawer, cy) == drawer_open,
         ));
     }
     format!("[{}]", out.join(","))
@@ -600,11 +650,19 @@ fn pump_for(d: Duration) {
 }
 
 /// Repos réel : le fil dort dans GetMessage, réveillé une seule fois par le minuteur de fin.
-fn idle_for(d: Duration) {
+fn idle_for(d: Duration) -> Result<()> {
     unsafe {
         let id = SetTimer(None, 0, d.as_millis() as u32, None);
+        if id == 0 {
+            return Err(Error::from_thread());
+        }
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        loop {
+            match GetMessageW(&mut msg, None, 0, 0).0 {
+                -1 => return Err(Error::from_thread()),
+                0 => break,
+                _ => {}
+            }
             if msg.message == WM_TIMER && msg.wParam.0 == id {
                 break;
             }
@@ -612,6 +670,7 @@ fn idle_for(d: Duration) {
             DispatchMessageW(&msg);
         }
         let _ = KillTimer(None, id);
+        Ok(())
     }
 }
 
@@ -624,17 +683,12 @@ fn qpc_ms() -> f64 {
     }
 }
 
-fn cpu_time_100ns() -> u64 {
+fn cpu_time_100ns() -> Result<u64> {
     unsafe {
-        let (mut a, mut b, mut k, mut u) = (
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-        );
-        let _ = GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u);
+        let (mut a, mut b, mut k, mut u) = Default::default();
+        GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u)?;
         let f = |t: FILETIME| ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64;
-        f(k) + f(u)
+        Ok(f(k) + f(u))
     }
 }
 
@@ -644,25 +698,40 @@ fn num_cpus() -> usize {
         .unwrap_or(1)
 }
 
-fn memory_mb() -> (f64, f64) {
+/// (mémoire privée engagée, working set), en Mio.
+fn memory_mb() -> Result<(f64, f64)> {
     unsafe {
         let mut pmc = PROCESS_MEMORY_COUNTERS_EX::default();
-        let _ = GetProcessMemoryInfo(
+        GetProcessMemoryInfo(
             GetCurrentProcess(),
             &mut pmc as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
             size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
-        );
-        (
+        )?;
+        Ok((
             pmc.PrivateUsage as f64 / 1048576.0,
             pmc.WorkingSetSize as f64 / 1048576.0,
-        )
+        ))
     }
 }
 
-unsafe fn vram_mb(adapter: &IDXGIAdapter3) -> f64 {
+/// Adaptateur réellement utilisé et mémoire vidéo du processus (segments local et non local), en Mio.
+unsafe fn video_memory(adapter: &IDXGIAdapter3) -> Result<String> {
     unsafe {
-        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-        let _ = adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info);
-        info.CurrentUsage as f64 / 1048576.0
+        let desc = adapter.GetDesc()?;
+        let name = String::from_utf16_lossy(&desc.Description);
+        let name = name.trim_end_matches('\0');
+        let mut local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        let mut nonlocal = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local)?;
+        adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut nonlocal)?;
+        let mib = |v: u64| v as f64 / 1048576.0;
+        Ok(format!(
+            "{{\"adapter\":\"{}\",\"dedicated_mib\":{:.0},\"shared_mib\":{:.0},\"local_usage_mib\":{:.1},\"non_local_usage_mib\":{:.1}}}",
+            name,
+            mib(desc.DedicatedVideoMemory as u64),
+            mib(desc.SharedSystemMemory as u64),
+            mib(local.CurrentUsage),
+            mib(nonlocal.CurrentUsage)
+        ))
     }
 }
