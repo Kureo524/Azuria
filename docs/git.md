@@ -30,6 +30,11 @@ Règles :
 
 ## 2. Commits
 
+> **Azuria V3 (décision du 18 décembre 2026)** : messages de commit et titres de PR **simples, en anglais**, à
+> l'impératif (`Add monitor-aware frame`, `Fix launcher focus`), un commit par sous-tâche testable, sans mention
+> d'agent ni ligne de co-auteur. Les descriptions de PR restent en français. Le format ci-dessous vaut pour
+> l'historique jusqu'à la V2.
+
 Format Conventional Commits, **en français** : `type(portée): sujet`. La portée est facultative.
 
 ```
