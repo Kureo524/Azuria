@@ -91,9 +91,9 @@ sur deux), puis 120 s de repos launcher fermé et 60 s ouvert. Mémoire et CPU p
 | CPU des 30 cycles (ms) | 20546.9 (4593.8–22468.8) | 10140.6 (2093.8–27562.5) | 32593.8 (23843.8–37140.6) | 19890.6 (19078.1–20703.1) | 64421.9 (63515.6–66234.4) |
 | CPU des cycles, % d'un cœur | 23.6 (5.3–25.9) | 12.1 (2.5–32.8) | 38.7 (28.1–44.1) | 23.6 (22.7–24.6) | 75.0 (74.1–76.4) |
 | CPU repos fermé, 120 s (ms) | 7.8 (0.0–31.2) | 265.6 (15.6–2000.0) | 15.6 | 23.4 (15.6–31.2) | 0.0 (0.0–93.8) |
-| Images, repos fermé | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| Images, repos fermé | 0.0 | 0.0 | 0.0 | n/m | n/m |
 | CPU repos ouvert, 60 s (ms) | 257.8 (156.2–437.5) | 289.1 (31.2–671.9) | 656.2 (625.0–734.4) | 203.1 (187.5–218.8) | 367.2 (343.8–437.5) |
-| Images, repos ouvert | 112.0 (112.0–267.0) | 112.0 (112.0–113.0) | 113.0 | 0.0 | 0.0 |
+| Images, repos ouvert | 112.0 (112.0–267.0) | 112.0 (112.0–113.0) | 113.0 | n/m | n/m |
 | Intervalles d'animation, p50 (ms) | 6.9 (6.9–6.9) | 6.9 (6.9–6.9) | 6.9 (6.9–6.9) | n/m | n/m |
 | Intervalles d'animation, p95 (ms) | 7.3 (7.3–7.3) | 7.2 (7.2–7.2) | 7.3 (7.3–7.4) | n/m | n/m |
 | Intervalles d'animation, p99 (ms) | 7.6 (7.5–7.6) | 7.4 (7.3–7.5) | 14.1 (8.2–14.2) | n/m | n/m |
@@ -101,7 +101,7 @@ sur deux), puis 120 s de repos launcher fermé et 60 s ouvert. Mémoire et CPU p
 | Intervalles > 1,5 × budget (%) | 0.1 (0.1–0.2) | 0.0 (0.0–0.1) | 1.1 (1.0–1.2) | n/m | n/m |
 | Latence action → image, p50 (ms) | 1.7 (1.6–1.7) | 4.7 (4.6–5.0) | 1.0 (0.9–1.0) | n/m | n/m |
 | Latence action → image, p95 (ms) | 2.4 (2.3–2.5) | 9.2 (8.9–9.5) | 5.2 (5.0–5.2) | n/m | n/m |
-| Actions sans image en 1 s | 0.0 | 0.0 | 0.0 | 421.0 | 421.0 |
+| Actions sans image en 1 s | 0.0 | 0.0 | 0.0 | n/m | n/m |
 
 Médiane des exécutions, (min–max) entre parenthèses ; « n/m » : non mesurable avec cette configuration.
 
@@ -113,17 +113,22 @@ Médiane des exécutions, (min–max) entre parenthèses ; « n/m » : non mesur
   de présentation commune (ETW/PresentMon), qui demande des droits administrateur ou l'appartenance au groupe
   « Performance Log Users ».
 - **Slint Skia logiciel et Skia-D3D : images non observables** (le notificateur de rendu n'est jamais appelé),
-  d'où « n/m » et 421 actions « sans image ». Ce n'est pas un défaut de rendu constaté, c'est une mesure
-  impossible. Les chiffres femtovg ne se transposent pas aux autres moteurs.
-- **CPU des 30 cycles : non concluant.** Pour un travail identique (≈ 11 500 images), il varie d'un facteur 5 à 13
-  d'une exécution à l'autre, pour Qt (2,1 à 27,6 s) comme pour le natif (4,6 à 22,5 s), de façon bimodale et sans
-  lien avec l'ordre des passages. Cause probable : l'attente de synchronisation du pilote (active ou bloquante),
-  imputée au processus. Seul Slint Skia logiciel se distingue nettement et de façon stable (≈ 75 % d'un cœur
+  d'où « n/m ». Ce n'est pas un défaut de rendu constaté, c'est une mesure impossible. Les chiffres femtovg ne se transposent pas aux autres moteurs.
+- **CPU des 30 cycles : non concluant.** Pour un nombre d'images voisin (Qt 11 560–11 574, natif 11 946–12 111), il
+  varie fortement d'une exécution à l'autre : Qt en deux groupes (cinq entre 2,1 et 5,8 s, cinq entre 14,5 et
+  27,6 s), le natif surtout entre 19,7 et 22,5 s avec deux valeurs isolées et consécutives (11,5 et 4,6 s, exécutions
+  7 et 8). Hypothèse non vérifiée : l'attente de synchronisation du pilote (active ou bloquante) imputée au
+  processus ; alimentation, fréquences et charge concurrente n'ont pas été relevées. Seul Slint Skia logiciel se distingue nettement et de façon stable (≈ 75 % d'un cœur
   pendant les animations : tout le rendu est fait par le processeur).
+- **Anomalie** : l'exécution native n° 4 compte 267 images au repos ouvert (≈ 112 ailleurs) : une seule rafale
+  d'≈ 1 s d'animation 55 s après le début du repos, non reproduite ; cause externe probable (souris ou activation),
+  non établie.
 - **Repos** : aucune stack ne produit d'image launcher fermé ; launcher ouvert, ≈ 112 images par minute : le
   clignotement du curseur (attendu). Qt garde un peu d'activité launcher fermé (médiane 0,27 s de CPU sur 120 s,
   jusqu'à 2 s), le natif presque rien (≤ 31 ms) : écart réel mais minuscule (≤ 1,7 % d'un cœur au pire).
-- **Mémoire** : mesure fiable et stable entre exécutions. Natif ≈ 25 Mio, Qt ≈ 58–60 Mio, Slint Skia logiciel
+- **Chiffres Slint préliminaires** (279 Mio en pose statique, 684 Mio après un banc, Skia-D3D) : mesurés avant la
+  série, hors JSON versionnés ; la valeur de référence est celle de la série (≈ 677 Mio, 2 exécutions).
+- **Mémoire** : mesure fiable et stable entre exécutions, **pour la scène seule**. Natif ≈ 25 Mio, Qt ≈ 58–60 Mio, Slint Skia logiciel
   ≈ 19–20 Mio, Slint femtovg ≈ 162 Mio, **Slint Skia-D3D ≈ 677 Mio** (au-delà du budget V3 de 180 Mio).
 - La 300 %, la variante translucide, le flou, le satellite au clavier seul et le lecteur d'écran ne sont pas couverts
   par cette série.
@@ -156,7 +161,7 @@ Aucune stack n'a été validée au lecteur d'écran (Narrateur) ni au clavier se
 | Licences, pérennité (moyen) | ✅ LGPL dynamique, très mûr | ⚠️ attribution, éditeur unique, API non exposables | ✅ |
 | Langage souhaité par le propriétaire | ❌ C++ (ou pont Rust ↔ Qt à prouver) | ✅ Rust | ✅ Rust |
 
-**Conclusion du spike** : Slint n'a pas de configuration viable sous Windows pour un shell transparent et animé
-(mesuré, pas supposé). Entre Qt Quick et le natif, les ressources séparent peu (≈ 35 Mio d'écart, les deux très sous
+**Conclusion du spike** : parmi les configurations testées, Slint n'en a aucune qui satisfasse ensemble
+transparence, coût CPU et mémoire pour ce shell sous Windows. Entre Qt Quick et le natif, les ressources séparent peu (≈ 35 Mio d'écart, les deux très sous
 le budget) ; ce qui les sépare, c'est le coût de la boîte à outils : le natif exige d'écrire et de maintenir saisie,
 IME, mise en page, défilement et accessibilité. L'ADR en tire la recommandation.

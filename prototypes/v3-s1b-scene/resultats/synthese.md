@@ -8,9 +8,9 @@
 | CPU des 30 cycles (ms) | 20546.9 (4593.8–22468.8) | 10140.6 (2093.8–27562.5) | 32593.8 (23843.8–37140.6) | 19890.6 (19078.1–20703.1) | 64421.9 (63515.6–66234.4) |
 | CPU des cycles, % d'un cœur | 23.6 (5.3–25.9) | 12.1 (2.5–32.8) | 38.7 (28.1–44.1) | 23.6 (22.7–24.6) | 75.0 (74.1–76.4) |
 | CPU repos fermé, 120 s (ms) | 7.8 (0.0–31.2) | 265.6 (15.6–2000.0) | 15.6 | 23.4 (15.6–31.2) | 0.0 (0.0–93.8) |
-| Images, repos fermé | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| Images, repos fermé | 0.0 | 0.0 | 0.0 | n/m | n/m |
 | CPU repos ouvert, 60 s (ms) | 257.8 (156.2–437.5) | 289.1 (31.2–671.9) | 656.2 (625.0–734.4) | 203.1 (187.5–218.8) | 367.2 (343.8–437.5) |
-| Images, repos ouvert | 112.0 (112.0–267.0) | 112.0 (112.0–113.0) | 113.0 | 0.0 | 0.0 |
+| Images, repos ouvert | 112.0 (112.0–267.0) | 112.0 (112.0–113.0) | 113.0 | n/m | n/m |
 | Intervalles d'animation, p50 (ms) | 6.9 (6.9–6.9) | 6.9 (6.9–6.9) | 6.9 (6.9–6.9) | n/m | n/m |
 | Intervalles d'animation, p95 (ms) | 7.3 (7.3–7.3) | 7.2 (7.2–7.2) | 7.3 (7.3–7.4) | n/m | n/m |
 | Intervalles d'animation, p99 (ms) | 7.6 (7.5–7.6) | 7.4 (7.3–7.5) | 14.1 (8.2–14.2) | n/m | n/m |
@@ -18,6 +18,6 @@
 | Intervalles > 1,5 × budget (%) | 0.1 (0.1–0.2) | 0.0 (0.0–0.1) | 1.1 (1.0–1.2) | n/m | n/m |
 | Latence action → image, p50 (ms) | 1.7 (1.6–1.7) | 4.7 (4.6–5.0) | 1.0 (0.9–1.0) | n/m | n/m |
 | Latence action → image, p95 (ms) | 2.4 (2.3–2.5) | 9.2 (8.9–9.5) | 5.2 (5.0–5.2) | n/m | n/m |
-| Actions sans image en 1 s | 0.0 | 0.0 | 0.0 | 421.0 | 421.0 |
+| Actions sans image en 1 s | 0.0 | 0.0 | 0.0 | n/m | n/m |
 
 Médiane des exécutions, (min–max) entre parenthèses ; « n/m » : non mesurable avec cette configuration.
