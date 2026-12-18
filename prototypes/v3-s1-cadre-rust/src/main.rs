@@ -60,6 +60,8 @@ struct Gpu {
 }
 
 struct Screen {
+    /// Sortie DXGI de cet écran : le rythme d'animation suit **son** balayage, pas celui de l'écran le plus rapide.
+    output: IDXGIOutput,
     hwnd: HWND,
     rect: RECT,
     scale: f32,
@@ -251,6 +253,7 @@ unsafe fn monitor_info(hmon: HMONITOR) -> Result<(f32, u32)> {
 unsafe fn create_screen(gpu: &Gpu, class: PCWSTR, hmon: HMONITOR, rect: RECT) -> Result<Screen> {
     unsafe {
         let (scale, refresh_hz) = monitor_info(hmon)?;
+        let output = output_for(hmon)?;
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let hwnd = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -304,6 +307,7 @@ unsafe fn create_screen(gpu: &Gpu, class: PCWSTR, hmon: HMONITOR, rect: RECT) ->
             rect,
             scale,
             refresh_hz,
+            output,
             _target: target,
             _root: root,
             drawer_surface,
@@ -363,6 +367,25 @@ unsafe fn set_region(s: &Screen, drawer_open: bool) -> Result<()> {
             return Err(Error::new(E_FAIL, "région de fenêtre refusée"));
         }
         Ok(())
+    }
+}
+
+/// Cherche, parmi toutes les cartes graphiques, la sortie DXGI qui affiche cet écran.
+fn output_for(hmon: HMONITOR) -> Result<IDXGIOutput> {
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+        let mut a = 0;
+        while let Ok(adapter) = factory.EnumAdapters1(a) {
+            let mut o = 0;
+            while let Ok(output) = adapter.EnumOutputs(o) {
+                if output.GetDesc()?.Monitor == hmon {
+                    return Ok(output);
+                }
+                o += 1;
+            }
+            a += 1;
+        }
+        Err(Error::new(E_FAIL, "aucune sortie DXGI pour cet écran"))
     }
 }
 
@@ -585,7 +608,8 @@ unsafe fn animate(gpu: &Gpu, s: &Screen, from: f32, to: f32) -> Result<Vec<f64>>
             let progress = from + (to - from) * k;
             draw_drawer(gpu, s, progress)?;
             gpu.dcomp.Commit()?;
-            DwmFlush()?;
+            // Un dessin par balayage de l'écran du tiroir (avant : DwmFlush, cadencé par l'écran à 144 Hz).
+            s.output.WaitForVBlank()?;
             let now = qpc_ms();
             intervals.push(now - last);
             last = now;
