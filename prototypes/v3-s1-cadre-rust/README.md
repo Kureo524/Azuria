@@ -47,9 +47,12 @@ et 300 %, en (−3840, −1080). Secteur branché. Unités en Mio (2^20 octets).
 | Boucle d'animation, écran 59 Hz : p50 / p95 / p99 / max (ms) | 6,90 / 7,70 / 8,05 / 9,48 | 6,92 / 7,80 / 8,99 / 9,76 | 6,93 / 7,54 / 7,72 / 12,11 | 16,9 ms |
 | Hit-testing (tiroirs fermés : 5 points × 2 écrans ; ouvert : 5 points) | 15 / 15 | 15 / 15 | 15 / 15 | clics transparents hors surfaces |
 
-**Une première exécution** (commit `2fd3b1a`, 30 s de repos) avait donné 33,2 Mio de mémoire privée et 32 Mio de
-mémoire vidéo. L'écart avec les 17 Mio d'aujourd'hui **n'est pas expliqué** ; ce premier chiffre n'est pas retenu
-tant qu'il ne l'est pas. Il annonçait aussi « hit-testing 10/10 » : c'était faux, voir plus bas.
+**Mémoire : la valeur varie d'une exécution à l'autre, en deux paliers.** Une première exécution (commit `2fd3b1a`)
+avait donné 33,2 Mio. Un A/B alterné (`resultats/ab-*.json`) l'explique : le **même binaire** `2fd3b1a` donne
+34,2 Mio puis 16,9 Mio, et le banc corrigé (`b6a670d`) 17,3 Mio entre les deux. Ce n'est donc pas le code : la mémoire
+privée tombe sur un palier d'environ 17 ou 34 Mio selon l'exécution, et la mémoire vidéo varie de 14 à 32 Mio. La
+cause (allocation du pilote, du runtime D3D ?) n'est pas établie. **Valeur à retenir : 34 Mio au pire**, sur 5
+exécutions ; il en faut au moins 10 pour l'ADR.
 
 Constat visuel, sur une capture agrandie au pixel : la jonction concave entre le cadre et le tiroir est continue,
 lissée, sans joint ni décrochement. La capture n'est pas versionnée, car elle montre une session de travail.
