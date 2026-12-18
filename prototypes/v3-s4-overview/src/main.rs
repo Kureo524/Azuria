@@ -155,7 +155,9 @@ impl IDropTarget_Impl for Target_Impl {
                     ReleaseStgMedium(&mut medium);
                 }
             }
-            TARGET_LOG.with(|l| log(&l.borrow(), &format!("target:drop {name}")));
+            // Seulement le nom du fichier : le chemin contient le nom de l'utilisateur.
+            let base = name.rsplit(['\\', '/']).next().unwrap_or("?");
+            TARGET_LOG.with(|l| log(&l.borrow(), &format!("target:drop {base}")));
         }
         Ok(())
     }
@@ -196,6 +198,9 @@ struct Ov {
     pids: Vec<u32>,
     thumbs: Vec<Thumb>,
     hovered: Option<(usize, Instant)>,
+    /// Miniature sous le curseur à l'ouverture : ignorée tant que le pointeur n'en est pas sorti (sinon une pause
+    /// active la fenêtre d'où part le glisser — constaté au premier essai).
+    armed_after_leave: Option<usize>,
     opened_at: Option<Instant>,
 }
 
@@ -281,7 +286,11 @@ fn open_overview(o: &mut Ov) {
             }
         }
         o.opened_at = Some(Instant::now());
-        log(&o.log, &format!("overview:open thumbs={}", o.thumbs.len()));
+        let mut p = POINT::default();
+        let _ = GetCursorPos(&mut p);
+        o.armed_after_leave = o.thumbs.iter().position(|t| p.x >= t.rect.left && p.x < t.rect.right && p.y >= t.rect.top && p.y < t.rect.bottom);
+        o.hovered = None;
+        log(&o.log, &format!("overview:open thumbs={} under_cursor={:?}", o.thumbs.len(), o.armed_after_leave));
     }
 }
 
@@ -299,6 +308,12 @@ fn close_overview(o: &mut Ov) {
 
 fn hover(o: &mut Ov, x: i32, y: i32) {
     let idx = o.thumbs.iter().position(|t| x >= t.rect.left && x < t.rect.right && y >= t.rect.top && y < t.rect.bottom);
+    if let Some(a) = o.armed_after_leave {
+        if idx == Some(a) {
+            return;
+        }
+        o.armed_after_leave = None;
+    }
     match (idx, o.hovered) {
         (Some(i), Some((j, _))) if i == j => {}
         (Some(i), _) => o.hovered = Some((i, Instant::now())),
@@ -401,7 +416,7 @@ fn overview(logpath: &str, pids: Vec<u32>) {
         RegisterDragDrop(hwnd, &t).unwrap();
         RegisterHotKey(Some(hwnd), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(b'O')).unwrap();
         SetTimer(Some(hwnd), TIMER_HOVER, 50, None);
-        OV.with(|o| *o.borrow_mut() = Some(Ov { hwnd, log: logpath.to_string(), pids, thumbs: vec![], hovered: None, opened_at: None }));
+        OV.with(|o| *o.borrow_mut() = Some(Ov { hwnd, log: logpath.to_string(), pids, thumbs: vec![], hovered: None, armed_after_leave: None, opened_at: None }));
         log(logpath, "overview:ready");
         message_loop();
     }
