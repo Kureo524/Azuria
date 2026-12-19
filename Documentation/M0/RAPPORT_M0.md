@@ -198,7 +198,9 @@ la série de mesures :
 Les critères ont été refusés deux fois par Codex, corrigés, puis commités avant le code. Tableaux complets dans l'ADR,
 preuves dans `prototypes/v3-s1c-hybride/`.
 
-- **Fait** : E1 à E10, M1 à M8 et les exigences de maintenabilité sont satisfaits.
+- **Fait** : E1 à E10, M1 à M8 et les exigences de maintenabilité sont satisfaits. La dernière preuve, l'arrêt complet
+  pendant une recherche, a été archivée après la relecture finale (`resultats/arret-pendant-tache.json`).
+- **À expliquer** : deux pointes de CPU au repos côté Rust, 1,1 et 3,6 s sur 120 s, sans cause connue.
 - **Fait** : les premières versions ne l'étaient pas. Codex a trouvé une sélection perdue, un favori qui revenait, un état
   « occupé » bloqué et des entrées non protégées, alors que mes tests étaient verts. Tout a été corrigé et couvert par un
   test, puis la série de performances entièrement rejouée.
@@ -208,14 +210,15 @@ preuves dans `prototypes/v3-s1c-hybride/`.
 
 | Spike | Ce qui est établi | Ce qui ne l'est pas | Codex |
 |---|---|---|---|
-| **S2** | 13 refus de taille différents résolus sur de vraies fenêtres, 3 passages de suite ; 20 000 bureaux simulés | fenêtres élevées, applications réelles, plusieurs écrans | NO GO deux fois, puis **GO sous réserves** |
+| **S2** | 13 scénarios de placement réussis sur de vraies fenêtres de test, 3 passages dont le dernier est archivé ; 20 000 bureaux simulés | fenêtres élevées, applications réelles, plusieurs écrans | NO GO deux fois, puis **GO sous réserves** |
 | **S3 session** | 100 cycles, gardien tué, double mort, Azuria bloquée, Explorateur redémarré (CI) | verrouillage, UAC, veille ; si les deux processus meurent ensemble, rien ne répare avant le lancement suivant | NO GO deux fois, puis **GO sous réserves** |
-| **Touche Windows** | Windows seule ouvre le launcher 20 fois sur 20, Win+R intact, crochet retiré en environ 1 s quand un jeu protégé simulé démarre | **aucun jeu réel, Vanguard non essayé** ; surveillance cinq fois au-dessus du budget de repos | avec S3 |
-| **S4** | glisser depuis le vrai Explorateur vers une fenêtre cachée, 3 fois sur 3 | la main est simulée : **pas encore validé** | démo du 19 décembre non relue séparément |
+| **Touche Windows** | Windows seule : 20 demandes d'ouverture sur 20, sans menu Démarrer ; Win+R intact ; crochet retiré en environ 1 s quand un jeu protégé simulé démarre | **aucun jeu réel, Vanguard non essayé** ; évaluation des règles en 5 ms environ chaque seconde, soit au plus 0,5 % d'un cœur, pour un budget de 0,1 % ; CPU réel à mesurer | avec S3 |
+| **S4** | glisser depuis le vrai Explorateur vers une fenêtre cachée, 3 fois sur 3 | la main est simulée : **pas encore validé** | démo relue à la fin, deux corrections appliquées |
 
 ### Scène DS-01
 
-Cadre, launcher et satellite, rendus à 100, 125, 150 et 300 %, 1 272 contrôles par rendu. Deux retouches, sans régression.
+Cadre, launcher et satellite, rendus à 100, 125, 150 et 300 %. 1 216 contrôles pour la première
+retouche, 1 272 pour la série finale de 48 images. Deux retouches, sans régression.
 Codex juge la composition statique utilisable comme référence ; l'animation ne peut pas se juger sur des images. Détails et
 avant/après : `prototypes/v3-ds01/README.md`.
 
@@ -259,7 +262,7 @@ retirées dans une PR dédiée (l'historique et les tags `archive/*` les gardent
   aucun service.
 - Barre des tâches masquée par API documentée, avec sauvegarde de l'état et **restauration idempotente** à la sortie,
   au crash (processus de garde ou crochet de fin) et par raccourci de secours distinct.
-- Aucune injection, aucun pilote, aucun hook bas niveau maintenu pendant un jeu ; rien ne touche à Secure Boot, au TPM,
+- Aucune injection, aucun pilote, objectif : aucun crochet bas niveau pendant un jeu protégé (le prototype le retire en environ 1 s) ; rien ne touche à Secure Boot, au TPM,
   à UAC ou à Defender. Règles Vanguard de `CLAUDE.md` inchangées.
 - Élévation seulement à la demande, par UAC, pour une opération précise ; pas de broker permanent.
 - Journaux locaux, bornés, sans contenu de terminal, de presse-papiers ni de fichier.
@@ -283,5 +286,5 @@ Voir `Documentation/M0/PLAN_M1_M2.md`.
 | Perte du périphérique graphique, changement d'adaptateur, reprise de veille, iGPU/dGPU | moyen | reconstruction des surfaces, tests de veille et d'hybride |
 | Double panne (session et chien de garde), raccourci de secours indisponible | élevé | garde minimal, restauration manuelle documentée (`--restore`), tests |
 | Détection tardive d'un jeu, crochet clavier retiré trop tard ; Vanguard présent pendant les essais ≠ compatibilité validée | élevé | retrait préventif, essai réel avec League of Legends avant toute release |
-| Dérive du rendu et du workflow malgré DS-01 | élevé | validation artistique du §8 avant M2, référence approuvée |
+| Dérive du rendu et du workflow malgré DS-01 | élevé | validation artistique du lot 1.3 avant M2 (ADR, §5), référence approuvée |
 | Maintenance de Qt, conformité LGPL de distribution, licence du dépôt indécise | moyen | versions verrouillées, notices, décision de licence avant toute distribution |
