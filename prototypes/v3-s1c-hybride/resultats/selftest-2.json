@@ -40,7 +40,7 @@
   },
   {
    "id": "E2",
-   "name": "441 transitions : la sélection suit l'élément tant qu'il existe",
+   "name": "441 transitions : la sélection suit l'élément, ou garde sa hauteur s'il disparaît",
    "ok": true,
    "detail": "0 perte(s)"
   },
@@ -106,14 +106,14 @@
    "id": "E3",
    "name": "concurrence bornée, mesurée à son maximum",
    "ok": true,
-   "detail": 1
+   "detail": 2
   },
   {
    "id": "E3",
    "name": "100 demandes étalées : aucun résultat périmé appliqué",
    "ok": true,
    "detail": {
-    "published": 50,
+    "published": 44,
     "stale": 0
    }
   },
@@ -128,15 +128,27 @@
    "name": "fins réellement dans le désordre : seules les plus récentes publiées",
    "ok": true,
    "detail": {
-    "disordered": 20,
-    "published": 20
+    "disordered": 50,
+    "published": 50
    }
+  },
+  {
+   "id": "E3",
+   "name": "aucune requête périmée affichée, même un instant",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "id": "E3",
+   "name": "tâches coupées en plein travail",
+   "ok": true,
+   "detail": 107
   },
   {
    "id": "E3",
    "name": "témoin : la sonde voit un blocage volontaire de 100 ms",
    "ok": true,
-   "detail": 98.604
+   "detail": 97.961
   },
   {
    "id": "E3",
@@ -154,7 +166,7 @@
    "id": "E3",
    "name": "fil UI jamais bloqué plus de 50 ms",
    "ok": true,
-   "detail": 0.292
+   "detail": 0.244
   },
   {
    "id": "E3",
@@ -162,7 +174,7 @@
    "ok": true,
    "detail": {
     "frames": 73,
-    "worstMs": 7.0647
+    "worstMs": 7.4649
    }
   },
   {
@@ -200,6 +212,24 @@
    "detail": 7
   },
   {
+   "id": "E3",
+   "name": "recherche relancée par l'effacement d'une erreur : occupé jusqu'au bout",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E3",
+   "name": "requête changée pendant le retrait d'un favori : requête et lignes d'accord",
+   "ok": true,
+   "detail": "ne"
+  },
+  {
+   "id": "E3",
+   "name": "… et le favori est bien modifié",
+   "ok": true,
+   "detail": 4
+  },
+  {
    "id": "E5",
    "name": "erreur métier rendue au QML",
    "ok": true,
@@ -231,6 +261,18 @@
   },
   {
    "id": "E5",
+   "name": "panique à la réception du résultat : signalée, plus occupé, état d'avant conservé",
+   "ok": true,
+   "detail": "recherche : panique à la réception"
+  },
+  {
+   "id": "E5",
+   "name": "un « ! » tapé par l'utilisateur est cherché tel quel",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E5",
    "name": "le modèle marche toujours après les paniques",
    "ok": true,
    "detail": ""
@@ -246,13 +288,13 @@
   },
   {
    "id": "E4",
-   "name": "chaque destruction « après la mise en file » l'était vraiment",
+   "name": "destructions juste avant et juste après la mise en file : toutes réalisées et comptées",
    "ok": true,
    "detail": 0
   },
   {
    "id": "E4",
-   "name": "destruction toujours dans le fil de Qt",
+   "name": "modifications et destructions toujours dans le fil de Qt",
    "ok": true,
    "detail": 0
   },
@@ -267,40 +309,49 @@
   },
   {
    "id": "E4",
+   "name": "destructions croisées avec la mise en file : des deux côtés",
+   "ok": true,
+   "detail": {
+    "livres": 586,
+    "orphelins": 660
+   }
+  },
+  {
+   "id": "E4",
    "name": "handles stables",
    "ok": true,
    "detail": [
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464,
-    464
+    460,
+    460,
+    460,
+    460,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463
    ]
   },
   {
@@ -439,48 +490,159 @@
    "name": "mémoire privée stable (± 5 Mio)",
    "ok": true,
    "detail": [
-    53,
-    55.1,
+    55.5,
+    57.2,
+    57.3,
+    58,
+    58.7,
+    59,
+    59.1,
+    60.6,
+    60.6,
+    60.6,
+    60.6,
+    61,
+    61.8,
+    62,
+    62.9,
+    62.9,
+    63.9,
+    63.9,
+    64,
+    64,
+    64,
+    64,
+    54.9,
     55.2,
-    55.2,
-    55.2,
-    55.3,
-    55.3,
-    55.4,
-    55.4,
-    55.4,
-    55.4,
-    55.7,
-    55.7,
-    55.7,
-    55.7,
-    55.7,
-    55.7,
-    55.7,
-    55.7,
-    55.7,
-    55.8,
-    56.4,
-    56.4,
-    56.4,
-    56.4,
-    56.4,
-    56.4,
-    56.4,
-    56.4,
-    56.4,
-    56.4
+    56,
+    57.2,
+    56.9,
+    57.3,
+    57.3,
+    57.3,
+    57.3
    ]
+  },
+  {
+   "id": "E4",
+   "name": "handles et objets graphiques sans tendance",
+   "ok": true,
+   "detail": null
   },
   {
    "id": "E4",
    "name": "pas de tendance : dernier tiers ≤ deuxième + 1,5 Mio",
    "ok": true,
    "detail": [
-    55.3,
-    55.7,
-    56.4
+    59.2,
+    63,
+    57.3
    ]
   }
+ ],
+ "publications": [
+  1,
+  991,
+  992,
+  993,
+  998,
+  999,
+  1001,
+  1005,
+  1006,
+  1007,
+  1012,
+  1013,
+  1014,
+  1019,
+  1020,
+  1021,
+  1026,
+  1027,
+  1028,
+  1033,
+  1034,
+  1035,
+  1040,
+  1041,
+  1042,
+  1047,
+  1048,
+  1049,
+  1054,
+  1055,
+  1056,
+  1061,
+  1062,
+  1063,
+  1068,
+  1069,
+  1070,
+  1075,
+  1076,
+  1077,
+  1082,
+  1083,
+  1084,
+  1089,
+  1090,
+  1091,
+  1093,
+  1095,
+  1097,
+  1099,
+  1101,
+  1103,
+  1105,
+  1107,
+  1109,
+  1111,
+  1113,
+  1115,
+  1117,
+  1119,
+  1121,
+  1123,
+  1125,
+  1127,
+  1129,
+  1131,
+  1133,
+  1135,
+  1137,
+  1139,
+  1141,
+  1143,
+  1145,
+  1147,
+  1149,
+  1151,
+  1153,
+  1155,
+  1157,
+  1159,
+  1161,
+  1163,
+  1165,
+  1167,
+  1169,
+  1171,
+  1173,
+  1175,
+  1177,
+  1179,
+  1181,
+  1183,
+  1185,
+  1187,
+  1189,
+  1191,
+  1193,
+  1194,
+  1196,
+  1202,
+  1206,
+  1211,
+  1217
  ]
 }
