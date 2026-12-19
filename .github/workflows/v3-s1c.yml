@@ -81,6 +81,12 @@ jobs:
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Get-Content selftest.log; throw 'timeout' }
           Get-Content selftest.log, selftest.json -Encoding UTF8 -ErrorAction SilentlyContinue
           if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
+      - name: Async result in the shipped binary
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Get-Content hybrid\versions.txt
+          $p = Start-Process hybrid\s1c-hybrid.exe '--async-check async.txt' -PassThru -Wait
+          if ($p.ExitCode -or (Get-Content async.txt) -ne '8') { throw "async check failed" }
       - name: End-to-end smoke test
         if: always()
         run: |

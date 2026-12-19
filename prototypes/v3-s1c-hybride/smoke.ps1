@@ -29,9 +29,9 @@ public static class W {
 $A = [System.Windows.Automation.AutomationElement]
 $checks = New-Object System.Collections.ArrayList
 function Check($name, $ok, $detail) { [void]$checks.Add([ordered]@{ name = $name; ok = [bool]$ok; detail = "$detail" }) }
-function Wait-For([scriptblock]$cond, [int]$ms = 5000) {
+function Wait-For([scriptblock]$test, [int]$ms = 5000) {
     $t = [Diagnostics.Stopwatch]::StartNew()
-    while ($t.ElapsedMilliseconds -lt $ms) { $v = & $cond; if ($v) { return $v }; Start-Sleep -Milliseconds 30 }
+    while ($t.ElapsedMilliseconds -lt $ms) { $v = & $test; if ($v) { return $v }; Start-Sleep -Milliseconds 30 }
     return $null
 }
 $before = [System.Windows.Forms.Cursor]::Position
@@ -45,8 +45,18 @@ try {
         @($root.FindAll('Descendants', $c))
     }
     $frame = Wait-For { $A::RootElement.FindAll('Children', $byPid) | Where-Object { $_.Current.Name -match 'frame' } | Select-Object -First 1 } 20000
-    Check 'demarrage : cadre affiche' $frame
+    Check 'demarrage : fenetre du cadre' $frame
     Start-Sleep -Milliseconds 800
+    # Le cadre est vraiment dessine : couleur du jeton au bord de l'ecran, autre chose au-dela de la bande.
+    $bmp = New-Object Drawing.Bitmap 3, 40; [Drawing.Graphics]::FromImage($bmp).CopyFromScreen([int]($screen.Width / 2), 0, 0, 0, $bmp.Size)
+    $edge = $bmp.GetPixel(1, 2)
+    Check 'cadre dessine par DirectComposition (#14181E)' ($edge.R -eq 0x14 -and $edge.G -eq 0x18 -and $edge.B -eq 0x1E) $edge
+    # Une application de test sous le launcher : elle doit recevoir les clics a cote du panneau, et seulement ceux-la.
+    $below = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = 'None'; StartPosition = 'Manual'; ShowInTaskbar = $false; Bounds = (New-Object Drawing.Rectangle 20, ([int]($screen.Height / 2)), ($screen.Width - 40), ([int]($screen.Height / 2) - 20)) }
+    $script:clicks = 0
+    $below.Add_MouseDown({ $script:clicks++ })
+    $below.Show(); [Windows.Forms.Application]::DoEvents()
+    function Click-At($x, $y) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 60; [W]::Click(); foreach ($n in 1..10) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 15 } }
     [void][W]::SetCursorPos($screen.Width / 2, $screen.Height / 3)
     Check 'launcher ferme : rien ne capte les clics en bas' ([W]::PidAt($screen.Width / 2, $screen.Height - 150) -ne $app.Id)
 
@@ -59,6 +69,13 @@ try {
     Check 'place en bas de l''ecran' ([Math]::Abs($r.Bottom - $screen.Bottom) -le 1) "$r"
     Check 'favoris affiches' ((Find-All $win ListItem).Count -eq 4) (Find-All $win ListItem).Count
 
+    # Ouverture et fermeture interrompues : quatre bascules a 70 ms, puis l'etat final doit etre le bon et complet.
+    foreach ($n in 1..4) { [W]::Keys(0x11, 0x12, 0x20); Start-Sleep -Milliseconds 70 }
+    Start-Sleep -Milliseconds 700
+    $win = Launcher
+    $h = if ($win) { $win.Current.BoundingRectangle } else { $null }
+    Check 'animations interrompues : ouvert, a sa place, 4 favoris' ($win -and "$h" -eq "$r" -and (Find-All $win ListItem).Count -eq 4) "$h"
+
     [W]::Keys(0x4E); [W]::Keys(0x45)                             # « ne »
     $items = Wait-For { $i = Find-All $win ListItem; if ($i.Count -ge 5 -and $i[0].Current.Name -like 'Ne*') { $i } }
     Check 'saisie et filtrage au clavier' $items ($items | ForEach-Object { $_.Current.Name })
@@ -70,6 +87,9 @@ try {
     Check 'le panneau capte les clics' ([W]::PidAt($list.X + $list.Width / 2, $list.Y + 20) -eq $app.Id)
     Check 'a cote du panneau, les clics passent' ([W]::PidAt($list.X - 60, $list.Y + 20) -ne $app.Id)
 
+    $n0 = $script:clicks
+    Click-At ($list.X + $list.Width / 2) ($list.Y + $list.Height - 8)
+    Check 'clic sur le panneau : l''application dessous ne recoit rien' ($script:clicks -eq $n0) ($script:clicks - $n0)
     $dots = Find-All $win Button | Where-Object { $_.Current.Name -like 'Actions pour*' } | Select-Object -Index 1
     $d = $dots.Current.BoundingRectangle
     [void][W]::SetCursorPos($d.X + $d.Width / 2, $d.Y + $d.Height / 2); Start-Sleep -Milliseconds 80; [W]::Click()
@@ -81,20 +101,28 @@ try {
         [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save($Capture)
     }
     $fav = $menu[3].Current
+    $target = $dots.Current.Name -replace '^Actions pour ', ''
     Check 'role favorite lu dans le menu' ($fav.Name -eq 'Ajouter aux favoris') $fav.Name
     $f = $fav.BoundingRectangle
     [void][W]::SetCursorPos($f.X + $f.Width / 2, $f.Y + $f.Height / 2); Start-Sleep -Milliseconds 80; [W]::Click()
     Check 'commande executee : le satellite se ferme' (Wait-For { (Find-All $win MenuItem).Count -eq 0 })
     foreach ($i in 1..2) { [W]::Keys(0x08) }                     # efface la recherche
-    Check 'favori ajoute a la liste' (Wait-For { (Find-All $win ListItem).Count -eq 5 }) (Find-All $win ListItem).Count
+    $last = Wait-For { $i = Find-All $win ListItem; if ($i.Count -eq 5) { $i[4].Current.Name } }
+    Check 'le favori ajoute est le bon' ($last -eq $target) "$last / $target"
     [W]::Keys(0x1B)                                              # Echap
     Check 'Echap ferme le launcher' (Wait-For { -not (Launcher) })
+    Start-Sleep -Milliseconds 400
+    $n0 = $script:clicks
+    Click-At ($list.X + $list.Width / 2) ($list.Y + 20)
+    Check 'launcher ferme : l''application dessous recoit vraiment le clic' ($script:clicks -eq $n0 + 1) ($script:clicks - $n0)
+    $below.Close()
     if ($Exe -match 'hybrid') {
         [W]::Keys(0x11, 0x12, 0x7B)                              # Ctrl+Alt+F12
         Check 'arret propre, code 0' ($app.WaitForExit(5000) -and $app.ExitCode -eq 0) $app.ExitCode
     }
 } catch { Check 'scenario complet' $false $_ }
 finally {
+    if ($below) { $below.Dispose() }
     [System.Windows.Forms.Cursor]::Position = $before
     if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
 }

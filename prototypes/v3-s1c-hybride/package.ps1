@@ -30,12 +30,13 @@ Copy-Item $exe $dist
     --qmldir "$scene\qt\qml" (Join-Path $dist (Split-Path $exe -Leaf)) | Out-Null
 if ($LASTEXITCODE) { throw 'echec de windeployqt' }
 # Runtime MSVC a cote de l'exe : rien a installer sur la machine cible.
-$vs = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools', 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise' |
-    Where-Object { Test-Path $_ } | Select-Object -First 1
-$crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" | Select-Object -Last 1
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -version '[17.0,18.0)' -property installationPath
+$crt = Get-ChildItem "$vs\VC\Redist\MSVC\14.44.*\x64\Microsoft.VC143.CRT" | Select-Object -Last 1
+if (-not $crt) { throw 'runtime MSVC 14.44 introuvable' }
 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll' |
     ForEach-Object { Copy-Item (Join-Path $crt.FullName $_) $dist }
 Copy-Item -Recurse (Join-Path $scene 'shared') $dist
 Get-ChildItem (Join-Path $dist 'shared') -Include *.ps1, *.py, *.sh -Recurse | Remove-Item
+if (-not $Cpp) { Copy-Item (Join-Path $here 'target\versions.txt') $dist; Copy-Item (Join-Path $here 'LICENCES.md') $dist }
 $size = (Get-ChildItem -Recurse -File $dist | Measure-Object Length -Sum).Sum
 '{0} : {1:N1} Mio, {2} fichiers' -f $dist, ($size / 1MB), (Get-ChildItem -Recurse -File $dist).Count

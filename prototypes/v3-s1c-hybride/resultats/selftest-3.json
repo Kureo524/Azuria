@@ -40,11 +40,23 @@
   },
   {
    "id": "E2",
+   "name": "441 transitions : la sélection suit l'élément tant qu'il existe",
+   "ok": true,
+   "detail": "0 perte(s)"
+  },
+  {
+   "id": "E2",
+   "name": "contre-exemple de la revue : Azuria déplacé reste sélectionné",
+   "ok": true,
+   "detail": "Azuria"
+  },
+  {
+   "id": "E2",
    "name": "modifications ciblées, aucune remise à zéro",
    "ok": true,
    "detail": {
-    "inserts": 2587,
-    "removes": 2579,
+    "inserts": 2590,
+    "removes": 2580,
     "resets": 0
    }
   },
@@ -92,7 +104,7 @@
   },
   {
    "id": "E3",
-   "name": "concurrence bornée",
+   "name": "concurrence bornée, mesurée à son maximum",
    "ok": true,
    "detail": 2
   },
@@ -101,7 +113,7 @@
    "name": "100 demandes étalées : aucun résultat périmé appliqué",
    "ok": true,
    "detail": {
-    "published": 43,
+    "published": 46,
     "stale": 0
    }
   },
@@ -113,9 +125,18 @@
   },
   {
    "id": "E3",
+   "name": "fins réellement dans le désordre : seules les plus récentes publiées",
+   "ok": true,
+   "detail": {
+    "disordered": 20,
+    "published": 20
+   }
+  },
+  {
+   "id": "E3",
    "name": "témoin : la sonde voit un blocage volontaire de 100 ms",
    "ok": true,
-   "detail": 99.336
+   "detail": 98.399
   },
   {
    "id": "E3",
@@ -133,7 +154,7 @@
    "id": "E3",
    "name": "fil UI jamais bloqué plus de 50 ms",
    "ok": true,
-   "detail": 0.244
+   "detail": 0.133
   },
   {
    "id": "E3",
@@ -141,8 +162,42 @@
    "ok": true,
    "detail": {
     "frames": 73,
-    "worstMs": 7.167
+    "worstMs": 7.0396
    }
+  },
+  {
+   "id": "E3",
+   "name": "favori retiré pendant la recherche : il ne réapparaît pas",
+   "ok": true,
+   "detail": [
+    "Rider",
+    "Firefox",
+    "Azuria"
+   ]
+  },
+  {
+   "id": "E3",
+   "name": "requête réaffectée : la recherche est annulée, plus occupé",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E3",
+   "name": "… et son résultat n'arrive jamais",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E3",
+   "name": "recherche relancée pendant une publication : occupé jusqu'à la bonne fin",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E3",
+   "name": "commande reçue pendant un changement de lignes : différée, sans corruption",
+   "ok": true,
+   "detail": 7
   },
   {
    "id": "E5",
@@ -152,9 +207,21 @@
   },
   {
    "id": "E5",
+   "name": "l'erreur précédente est effacée",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "id": "E5",
    "name": "panique dans un appel QML : signalée, état d'avant conservé",
    "ok": true,
    "detail": "query : panique demandée par le test"
+  },
+  {
+   "id": "E5",
+   "name": "… et le modèle n'est pas resté occupé",
+   "ok": true,
+   "detail": null
   },
   {
    "id": "E5",
@@ -179,6 +246,12 @@
   },
   {
    "id": "E4",
+   "name": "chaque destruction « après la mise en file » l'était vraiment",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "id": "E4",
    "name": "destruction toujours dans le fil de Qt",
    "ok": true,
    "detail": 0
@@ -197,37 +270,37 @@
    "name": "handles stables",
    "ok": true,
    "detail": [
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    461,
-    464,
-    464
+    460,
+    460,
+    460,
+    460,
+    460,
+    460,
+    460,
+    460,
+    460,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463,
+    463
    ]
   },
   {
@@ -366,37 +439,47 @@
    "name": "mémoire privée stable (± 5 Mio)",
    "ok": true,
    "detail": [
-    55.1,
-    51,
-    52.2,
-    53,
-    53.6,
-    53.6,
-    53.6,
-    53.6,
+    55.3,
+    53.7,
     53.8,
     53.8,
     53.8,
     53.8,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
-    53.9,
+    53.8,
+    53.8,
+    53.8,
     53.9,
     53.9,
     53.9,
     54,
-    54
+    54,
+    54,
+    54,
+    54.1,
+    54.1,
+    54.1,
+    54.1,
+    54.1,
+    54.1,
+    54.1,
+    54.1,
+    54.2,
+    54.2,
+    54.2,
+    54.2,
+    54.2,
+    54.2,
+    54.2
+   ]
+  },
+  {
+   "id": "E4",
+   "name": "pas de tendance : dernier tiers ≤ deuxième + 1,5 Mio",
+   "ok": true,
+   "detail": [
+    53.8,
+    54,
+    54.2
    ]
   }
  ]
