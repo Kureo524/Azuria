@@ -1,0 +1,24 @@
+name: Privacy
+
+# Filet de securite : les crochets locaux (tools/hooks) bloquent avant la publication, ce controle signale ce qui serait
+# passe quand meme. Il ne connait pas les termes personnels, qui restent sur la machine de chacun.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    name: Privacy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: python -m unittest discover -s tools/privacy
+      - run: python tools/privacy/check.py tree HEAD
+      - run: python tools/privacy/check.py range "origin/$BASE" HEAD
+        env:
+          BASE: ${{ github.base_ref }}
