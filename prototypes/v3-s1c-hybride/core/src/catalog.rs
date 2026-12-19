@@ -76,6 +76,16 @@ impl Catalog {
         self.entries.get(id)
     }
 
+    pub fn is_favorite(&self, id: usize) -> bool {
+        self.favorites.contains(&id)
+    }
+    pub fn toggle_favorite(&mut self, id: usize) {
+        match self.favorites.iter().position(|f| *f == id) {
+            Some(at) => drop(self.favorites.remove(at)),
+            None => self.favorites.push(id),
+        }
+    }
+
     /// Requête vide = favoris ; sinon préfixe d'abord, puis sous-chaîne.
     pub fn filter(&self, query: &str) -> Vec<usize> {
         let q = fold(query.trim());
