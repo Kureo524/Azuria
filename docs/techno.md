@@ -107,7 +107,7 @@ Le propriétaire demande un shell **qui ne fait pas ramer le PC** et le *feeling
   `aqtinstall` :
   ```sh
   pip install aqtinstall
-  aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -m qtshadertools qtimageformats -O C:\Qt
+  aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -m qtshadertools qtimageformats -O <dossier de Qt>
   ```
   La version minimale est dans `CMakeLists.txt` (`find_package(Qt6 6.10 ...)`), la version exacte dans la CI.
 - **CMake + Ninja**, qui viennent avec les Build Tools.
