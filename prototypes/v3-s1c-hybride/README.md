@@ -16,6 +16,7 @@ app/        le pont CXX-Qt et le démarrage. Seul endroit où Qt et Rust se renc
 | `package.ps1` (`-SelfTest`, `-Cpp`) | dossier autonome dans `dist/` |
 | `s1c-hybrid.exe --selftest sortie.json` | critères E1 à E5, dans un vrai moteur QML (paquet `-SelfTest`) |
 | `smoke.ps1` | bout en bout, vu de l'extérieur : vraies touches, vrais clics, UI Automation |
+| `quit.ps1` | arrêt complet pendant une recherche de 10 s (E4) |
 | `parity.ps1` | huit captures comparées au C++, pixel par pixel |
 | `bench.ps1`, puis `compare.py` | 20 exécutions alternées, puis budgets M1 à M8 |
 | `licences.py dist/hybrid` | inventaire des licences ; échoue sur une licence ou un fichier inconnu |
@@ -32,7 +33,7 @@ app/        le pont CXX-Qt et le démarrage. Seul endroit où Qt et Rust se renc
    émettre ensuite, revérifier après chaque signal. Le C++ a le même piège ; Rust ne l'évite pas.
 5. **Un peu de C++** (`shim.cpp`) : ce que CXX-Qt ne couvre pas (polices, propriétés de contexte, `frameSwapped`).
 
-Les trois relectures de Codex ont trouvé dans ce code des défauts que les premiers tests ne voyaient pas : sélection
+Les relectures de Codex ont trouvé dans ce code des défauts que les premiers tests ne voyaient pas : sélection
 perdue, favori qui revenait, état « occupé » bloqué. Tous sont corrigés et couverts par un test. Ils étaient dans la
 logique du modèle, pas dans CXX-Qt ; ils auraient pu exister à l'identique en C++.
 
