@@ -227,6 +227,7 @@ Window {
             const s = satellite
             add("satellite dans l'écran", s.panelX + s.panelWidth <= win.width - frame.t - Theme.space(2) && s.panelY >= frame.t && s.panelY + s.panelHeight <= win.height - frame.t - Theme.layout.satelliteMargin + 0.5, [s.panelX, s.panelY, s.panelWidth, s.panelHeight])
             add("satellite séparé du launcher", s.panelX - frame.panelRight >= Theme.space(3), s.panelX - frame.panelRight)
+            add("contenu du satellite dans sa surface", near(s.content.height, s.panelHeight) && s.content.x === 0 && s.content.y === 0, "")
             for (let i = 0; i < s.count; ++i) {
                 const a = s.actionAt(i)
                 add("libellé entier : " + a.text, !a.labelItem.truncated, "")

@@ -54,7 +54,7 @@ Item {
             x: root.mix(root.from.x, (surface.leftEdge + surface.rightEdge) / 2, root.head) + (index - 1) * spread - 1.5
             y: surface.y + surface.height / 2 - 1.5
             color: Theme.color.text.primary
-            opacity: 1 - Math.min(1, root.grow * 4)
+            opacity: 1 - Math.max(0, Math.min(1, (root.grow - 0.3) / 0.25))
         }
     }
 
@@ -64,10 +64,11 @@ Item {
         clip: root.progress < 1
         Item {
             id: content
-            x: root.panelX - reveal.x; y: root.panelY - reveal.y
+            // Attaché au coin de la surface : l'en-tête est entier dès qu'il apparaît.
+            x: 0; y: 0
             width: root.panelWidth
             height: actions.y + actions.height + Theme.space(3)
-            opacity: Math.max(0, (root.grow - 0.65) / 0.35)
+            opacity: Math.max(0, Math.min(1, (root.grow - 0.4) / 0.45))
             visible: opacity > 0
 
             AppIcon {
