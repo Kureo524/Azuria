@@ -14,6 +14,7 @@ pub struct Monitor {
 /// Tous les écrans, l'écran principal d'abord. Toute erreur d'API arrête l'appelant. Déclare d'abord le processus
 /// « DPI par écran v2 » : sinon les rectangles seraient virtualisés (constaté avec winit, qui le fait plus tard).
 pub fn enumerate() -> Result<Vec<Monitor>> {
+    // SAFETY: réglage du processus et lecture du fil courant, sans pointeur.
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()) != DPI_AWARENESS_PER_MONITOR_AWARE {
@@ -21,16 +22,21 @@ pub fn enumerate() -> Result<Vec<Monitor>> {
         }
     }
     unsafe extern "system" fn cb(h: HMONITOR, _: HDC, r: *mut RECT, data: LPARAM) -> BOOL {
+        // SAFETY: `data` est l'adresse de `raw` ci-dessous, emprunté par personne d'autre pendant l'énumération, qui est
+        // synchrone ; Windows garantit que `r` pointe sur un RECT pendant l'appel.
         unsafe { (*(data.0 as *mut Vec<(HMONITOR, RECT)>)).push((h, *r)) };
         true.into()
     }
     let mut raw: Vec<(HMONITOR, RECT)> = Vec::new();
+    // SAFETY: `cb` ne garde pas l'adresse de `raw`, qui vit jusqu'à la fin de l'appel synchrone.
     unsafe { EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut raw as *mut _ as isize)).ok()? };
     if raw.is_empty() {
         return Err(Error::new(E_FAIL, "aucun écran"));
     }
     let mut out = Vec::new();
     for (h, rect) in raw {
+        // SAFETY: `h` vient de l'énumération ; un écran débranché entre-temps donne une erreur. Structures locales, tailles
+        // déclarées.
         unsafe {
             let (mut dx, mut dy) = (0, 0);
             GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &mut dx, &mut dy)?;

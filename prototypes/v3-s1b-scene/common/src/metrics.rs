@@ -4,6 +4,7 @@ use windows::Win32::System::Threading::*;
 use windows::core::Result;
 
 pub fn cpu_ms() -> Result<f64> {
+    // SAFETY: pseudo-handle du processus courant, quatre structures locales valides.
     unsafe {
         let (mut a, mut b, mut k, mut u) = Default::default();
         GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u)?;
@@ -14,6 +15,7 @@ pub fn cpu_ms() -> Result<f64> {
 
 /// (mémoire privée engagée, working set) en Mio.
 pub fn memory_mib() -> Result<(f64, f64)> {
+    // SAFETY: idem ; la structure étendue est passée avec sa vraie taille, comme l'API le prévoit.
     unsafe {
         let mut pmc = PROCESS_MEMORY_COUNTERS_EX::default();
         GetProcessMemoryInfo(

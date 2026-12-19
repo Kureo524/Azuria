@@ -26,6 +26,7 @@ pub struct Gpu {
 
 impl Gpu {
     pub fn new() -> Result<Self> {
+        // SAFETY: appels COM de création ; chaque objet rendu est compté par windows-rs, les pointeurs de sortie sont locaux.
         unsafe {
             let mut device = None;
             D3D11CreateDevice(
@@ -65,6 +66,7 @@ pub struct Frames {
 }
 
 unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: appelée par Windows avec ses propres arguments, transmis tels quels.
     unsafe {
         if msg == WM_MOUSEACTIVATE {
             return LRESULT(MA_NOACTIVATE as isize);
@@ -75,6 +77,8 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
 
 impl Frames {
     pub fn new(gpu: &Gpu, monitors: &[Monitor], thickness: f32, inner_radius: f32, fill: D2D1_COLOR_F) -> Result<Self> {
+        // SAFETY: fenêtres, régions et surfaces créées ici et gardées par `Self`. Une région acceptée par SetWindowRgn
+        // appartient à Windows ; refusée, elle est détruite. BeginDraw et EndDraw vont par paire dans le même fil.
         unsafe {
             let instance = GetModuleHandleW(None)?;
             let class = w!("AzuriaS1bFrame");
@@ -173,6 +177,7 @@ impl Frames {
 impl Drop for Frames {
     fn drop(&mut self) {
         for h in &self.hwnds {
+            // SAFETY: fenêtre créée par `new`, détruite une seule fois, dans le fil qui possède `self`.
             unsafe {
                 let _ = DestroyWindow(*h);
             }
@@ -183,6 +188,7 @@ impl Drop for Frames {
 /// Région d'une fenêtre à partir de rectangles en pixels physiques du repère de la fenêtre. Liste vide : rien ne
 /// capte les clics.
 pub fn set_region(hwnd: HWND, rects: &[RECT]) -> Result<()> {
+    // SAFETY: mêmes règles de propriété des régions que dans `Frames::new` ; un HWND périmé donne une erreur.
     unsafe {
         let region = CreateRectRgn(0, 0, 0, 0);
         if region.is_invalid() {
