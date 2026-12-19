@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Frontière entre Qt et Rust. Sans elle, cxx arrête le processus sur une panique. **Tout** corps Rust appelé par Qt y est
@@ -9,7 +10,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 pub fn guard<T>(what: &str, f: impl FnOnce() -> T) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(f)).map_err(|panic| {
         let text = format!("{what} : {}", s1c_core::panic_text(&*panic));
-        eprintln!("panique rattrapée, {text}");
+        // Pas `eprintln!` : il panique si la sortie d'erreur est fermée, et plus rien ne nous protégerait ici.
+        let _ = writeln!(std::io::stderr(), "panique rattrapée, {text}");
         text
     })
 }

@@ -179,7 +179,7 @@ impl qobject::ShellBridge {
         let qt = self.qt_thread();
         let (playing, stop) = mpsc::channel::<()>();
         self.as_mut().rust_mut().playing = Some(playing);
-        std::thread::spawn(move || {
+        s1c_core::spawn(move || {
             for (delay, action) in steps {
                 if stop.recv_timeout(Duration::from_millis(delay)) != Err(mpsc::RecvTimeoutError::Timeout) {
                     return;
