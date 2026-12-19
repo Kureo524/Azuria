@@ -111,10 +111,12 @@ impl Keys {
                         }
                     }
                     if want_hook && hook.is_none() {
-                        KEY.with(|k| *k.borrow_mut() = WinKey::resume(|vk| GetAsyncKeyState(vk as i32) < 0));
                         hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), Some(GetModuleHandleW(None).unwrap_or_default().into()), 0)
                             .ok()
                             .map(|h| (h, Instant::now()));
+                        // Après l'installation : un relâchement survenu entre-temps sera livré au crochet (il ne tourne que
+                        // quand ce fil lit ses messages), alors que l'ordre inverse pouvait le perdre.
+                        KEY.with(|k| *k.borrow_mut() = WinKey::resume(|vk| GetAsyncKeyState(vk as i32) < 0));
                     }
                     HOOKED.store(hook.is_some(), SeqCst);
                     let want_shortcut = mode != Mode::Off;

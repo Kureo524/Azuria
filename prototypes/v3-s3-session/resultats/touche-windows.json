@@ -9,13 +9,13 @@
 {"name":"… et sans aucun crochet","ok":true,"detail":""},
 {"name":"crochet retiré : Windows retrouve sa touche","ok":true,"detail":"true"},
 {"name":"mode « off » : Azuria n'écoute plus rien","ok":true,"detail":""},
-{"name":"durée dans le crochet (hors chaîne suivante), ouvertures comprises : max < 5 ms","ok":true,"detail":"n=4250 p50=0.1 µs p99=124.9 µs max=647.2 µs"},
+{"name":"durée dans le crochet (hors chaîne suivante), ouvertures comprises : max < 5 ms","ok":true,"detail":"n=4250 p50=0.1 µs p99=165.3 µs max=341.0 µs"},
 {"name":"à la sortie, Windows retrouve sa touche","ok":true,"detail":"true"},
-{"name":"jeu protégé lancé en arrière-plan : crochet retiré en moins de 1,5 s","ok":true,"detail":"1002 ms, premier plan inchangé : true"},
+{"name":"jeu protégé lancé en arrière-plan : crochet retiré en moins de 1,5 s","ok":true,"detail":"994 ms, premier plan inchangé : true"},
 {"name":"… et Azuria n'écoute plus rien tant qu'il tourne","ok":true,"detail":""},
 {"name":"jeu fermé : le crochet revient","ok":true,"detail":""},
 {"name":"cinq lancements et fermetures de suite : toujours suivis","ok":true,"detail":"0"},
 {"name":"après ces reprises, Windows seule marche encore","ok":true,"detail":"72"},
 {"name":"surveillance arrêtée : plus de crochet","ok":true,"detail":""},
-{"name":"durée d'une évaluation des règles : moins de 10 ms","ok":true,"detail":"19 évaluations, médiane 4.7 ms de temps écoulé (borne haute du CPU), au moins une par seconde"}
+{"name":"durée d'une évaluation des règles : moins de 10 ms","ok":true,"detail":"19 évaluations, médiane 5.0 ms de temps écoulé (borne haute du CPU), au moins une par seconde"}
 ]}

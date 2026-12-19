@@ -334,6 +334,30 @@ fn guard(azuria: isize, ready: isize, owner: &str) -> Result<()> {
     Ok(())
 }
 
+/// Secours manuel. Session active : on lui demande de se fermer, elle rend tout elle-même. Toucher à son état dans son dos
+/// lui ferait perdre la trace de l'original. Bloquée : seul le raccourci de secours peut l'arrêter.
+fn rescue_command() -> i32 {
+    let alive = || unsafe {
+        CreateMutexW(None, false, w!("Local\\AzuriaS3Instance")).is_ok_and(|m| {
+            let busy = WaitForSingleObject(m, 0) == WAIT_TIMEOUT;
+            if !busy {
+                let _ = ReleaseMutex(m);
+            }
+            let _ = CloseHandle(m);
+            busy
+        })
+    };
+    if alive() {
+        post(CLASS, WM_CLOSE, 0);
+        if wait(3000, || !alive()).is_none() {
+            eprintln!("Azuria ne répond pas : Ctrl+Alt+Maj+Retour arrière l'arrête et rend les barres.");
+            return ALREADY_RUNNING;
+        }
+        return (read_state() != Saved::Nothing) as i32;
+    }
+    (restore(None) != Restored::Done) as i32
+}
+
 // --- Banc -----------------------------------------------------------------------------------------------------------------
 
 fn wait(ms: u64, cond: impl Fn() -> bool) -> Option<f64> {
@@ -494,6 +518,13 @@ fn auto(cycles: usize, explorer: bool) -> bool {
     let _ = c.wait();
     ended();
 
+    // Secours manuel pendant une session active : elle se ferme proprement, l'état d'origine n'est pas perdu.
+    let mut c = start();
+    let code = Command::new(std::env::current_exe().unwrap()).arg("--restore").stdout(Stdio::null()).status().ok().and_then(|s| s.code());
+    let closed = c.wait().ok().and_then(|s| s.code());
+    check("« --restore » pendant une session : elle se ferme et rend tout", code == Some(0) && closed == Some(0) && back(2000).is_some(), format!("{code:?}, {closed:?}"));
+    ended();
+
     // Raccourci de secours déjà pris par un autre logiciel : pas de gardien prêt, donc rien n'est masqué.
     unsafe {
         let taken = RegisterHotKey(None, 99, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_BACK.0 as u32).is_ok();
@@ -586,7 +617,7 @@ fn main() {
     let code = match arg(1) {
         Some("--shell") => shell(),
         Some("--guard") => guard(number(2), number(3), arg(4).unwrap_or_default()).is_err() as i32,
-        Some("--restore") => (restore(None) != Restored::Done) as i32,
+        Some("--restore") => rescue_command(),
         Some("--auto") => {
             let cycles = number(2).max(2) as usize;
             let ok = std::panic::catch_unwind(|| auto(cycles, args.iter().any(|a| a == "--explorer")));
