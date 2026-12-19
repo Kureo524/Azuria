@@ -125,11 +125,14 @@ fn pool_publishes_only_the_latest_and_leaves_nothing_behind() {
     }
     assert_eq!(*published.lock().unwrap(), [last]);
 
-    pool.submit(|_| -> Option<()> { panic!("boum") }, move |_, o| {
-        if let Outcome::Panicked(text) = o {
-            tx.send(text).unwrap();
-        }
-    });
+    pool.submit(
+        |_| -> Option<()> { panic!("boum") },
+        move |_, o| {
+            if let Outcome::Panicked(text) = o {
+                tx.send(text).unwrap();
+            }
+        },
+    );
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), "boum");
 
     // Destruction pendant une tâche de 10 s : le jeton la coupe tout de suite.

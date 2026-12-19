@@ -1,0 +1,34 @@
+#[cxx_qt::bridge]
+pub mod ffi {
+    unsafe extern "C++" {
+        include!("s1c-app/src/shim.h");
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qbytearray.h");
+        type QByteArray = cxx_qt_lib::QByteArray;
+        include!("cxx-qt-lib/qqmlapplicationengine.h");
+        type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;
+        include!(<QtCore/QObject>);
+        type QObject = cxx_qt::QObject;
+        type QQuickWindow;
+
+        #[rust_name = "prepare_qt"]
+        fn prepareQt();
+        #[rust_name = "add_font"]
+        fn addFont(path: &QString) -> bool;
+        /// # Safety
+        /// `object` doit vivre plus longtemps que `engine`.
+        #[rust_name = "set_context_object"]
+        unsafe fn setContextObject(engine: Pin<&mut QQmlApplicationEngine>, name: &QString, object: *mut QObject);
+        #[rust_name = "set_context_json"]
+        fn setContextJson(engine: Pin<&mut QQmlApplicationEngine>, name: &QString, json: &QByteArray) -> bool;
+        #[rust_name = "load_window"]
+        fn loadWindow(engine: Pin<&mut QQmlApplicationEngine>, module: &QString, name: &QString) -> *mut QQuickWindow;
+        /// # Safety
+        /// `window` doit être une fenêtre vivante. `callback` est appelé dans le fil de rendu.
+        #[rust_name = "on_frame_swapped"]
+        unsafe fn onFrameSwapped(window: *mut QQuickWindow, callback: fn());
+        #[rust_name = "quit_app"]
+        fn quitApp(code: i32);
+    }
+}
