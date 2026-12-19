@@ -190,6 +190,16 @@ class Guard(unittest.TestCase):
         bad = subprocess.run(["git", "commit", "-q", "-m", "Add"], cwd=other, env=self.env, capture_output=True)
         self.assertNotEqual(bad.returncode, 0)
 
+    def test_hook_asks_the_address_really_pushed_to(self):
+        self.write("f.txt", WINDOWS)
+        leaked = self.commit("Add")
+        self.remote("origin", leaked)  # la lecture possède déjà la fuite, la destination non
+        self.remote("autre")
+        self.git("config", "remote.origin.pushurl", self.git("remote", "get-url", "autre"))
+        self.assertTrue(self.check("install")[0])
+        run = subprocess.run(["git", "push", "-q", "origin", "HEAD:refs/heads/x"], cwd=self.dir, env=self.env, capture_output=True)
+        self.assertNotEqual(run.returncode, 0)
+
     def test_marked_line(self):
         self.assertTrue(self.staged(WINDOWS + "  # privacy: ok (exemple de la doc)"))
         self.assertFalse(self.staged(WINDOWS + "  # privacy: ok"))  # la raison est obligatoire

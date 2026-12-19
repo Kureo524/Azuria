@@ -3,7 +3,7 @@
     python tools/privacy/check.py install             active les crochets, pour tout le clone et ses worktrees
     python tools/privacy/check.py tree REVISION       tous les fichiers d'une révision (audit, CI)
     python tools/privacy/check.py range BASE TETE     chaque commit d'une PR (CI)
-    staged, message FICHIER, push DISTANT             appelés par les crochets
+    staged, message FICHIER, push ADRESSE             appelés par les crochets
 
 Sont examinés : le contenu des fichiers, leurs noms, les métadonnées des PNG, les chaînes des binaires, les messages, les
 tags, et l'identité des auteurs. Un commit est jugé sur **chaque** version qu'il publie : corriger un fichier au commit
@@ -211,7 +211,7 @@ def install():
     folder = os.path.join(os.path.abspath(git("rev-parse", "--git-common-dir").decode("utf-8").strip()), "privacy-hooks")
     os.makedirs(folder, exist_ok=True)
     shutil.copyfile(os.path.abspath(__file__), os.path.join(folder, "check.py"))
-    for hook, call in (("pre-commit", "staged"), ("pre-merge-commit", "staged"), ("commit-msg", 'message "$1"'), ("pre-push", 'push "$1"')):
+    for hook, call in (("pre-commit", "staged"), ("pre-merge-commit", "staged"), ("commit-msg", 'message "$1"'), ("pre-push", 'push "$2"')):
         path = os.path.join(folder, hook)
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(f'#!/bin/sh\nexec python "$(dirname "$0")/check.py" {call}\n')
