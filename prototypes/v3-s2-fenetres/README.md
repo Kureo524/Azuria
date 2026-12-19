@@ -1,35 +1,71 @@
 # Spike S2 : gestion des fenêtres (M0)
 
-Banc jetable d'Azuria V3 (`SOURCES_AND_SPIKES.md`, S2). Il ne touche qu'aux fenêtres qu'il ouvre lui-même : un
-processus client (le même exe, `--client`) qui crée une fenêtre de chaque catégorie, plus la Table des caractères
-(`charmap.exe`, Win32 classique). Il découvre, classe, pave, vérifie, remet en place, puis ferme tout.
-
-Tout passe par des API documentées : `EnumWindows`, `SetWinEventHook` **hors contexte** (aucune DLL chargée dans les
-autres processus), `DwmGetWindowAttribute`, `BeginDeferWindowPos`/`DeferWindowPos`/`EndDeferWindowPos`,
-`DwmSetWindowAttribute`, `Get`/`SetWindowPlacement`.
+Banc jetable d'Azuria V3 (`SOURCES_AND_SPIKES.md`, S2). Il ne touche qu'aux fenêtres qu'il ouvre lui-même. Tout passe
+par des API documentées, sans DLL chargée dans un autre processus.
 
 ```sh
+cargo test --release --lib                              # le pavage, en logique pure
 cargo build --release
-./target/release/s2-windows.exe > resultats/run.json
+./target/release/s2-windows.exe > resultats/run.json    # découverte, classement, placement (18 décembre)
+./target/release/minsize.exe > resultats/minsize.json   # tailles minimales refusées (19 décembre)
 ```
 
-## Résultats (18 décembre 2026, portable, écran principal 1920 × 1080 à 125 %) : `resultats/s2-run1.json`
+`minsize.exe` place de vraies fenêtres pendant environ une minute et fait **un vrai clic** : session inoccupée.
 
-| Point | Résultat |
+## Quand une application refuse sa taille
+
+Règle : rien ne déborde, rien de pavé ne se recouvre, chaque fenêtre garde au moins son minimum. On change le moins de
+choses possible, dans cet ordre (`src/lib.rs`, sans Windows) :
+
+1. **ratio** : la coupe se décale pour donner à chacun son minimum ;
+2. **axe** : une coupe passe de côte à côte à l'une sur l'autre, ou l'inverse ;
+3. **promotion** : la plus exigeante prend toute la hauteur ou la largeur, à côté des autres ;
+4. **flottante** : elle sort du pavage, au-dessus, entièrement dans l'écran ;
+5. **plus grande que l'écran** : le confinement est impossible. Sa barre de titre et ses boutons restent visibles, et
+   Azuria peut la faire glisser d'un bord à l'autre.
+
+Le minimum s'apprend en relisant la taille réellement prise, deux fois de suite. Au plus 4 essais, puis le repli. Une
+application qui regrossit plus tard est corrigée trois fois, puis flotte : la boucle est bornée quoi qu'elle fasse.
+
+## Résultats (19 décembre 2026, 1920 × 1080 à 125 %)
+
+20 000 bureaux aléatoires de 1 à 8 fenêtres en logique pure : invariants tenus. Sur de vraies fenêtres, **13 scénarios
+sur 13**, trois passages de suite (le fichier versionné est le dernier) :
+
+| Scénario | Ce qui se passe |
 |---|---|
-| Classification (spec WINDOW_MANAGEMENT) | ✅ Normal A et B pavées ; dialogue possédé, fenêtre d'outil et Table des caractères (taille fixe) laissés flottants ; fenêtres IME invisibles ignorées |
-| Événement d'apparition (`EVENT_OBJECT_SHOW`, hors contexte) | 30 à 43 ms après le lancement pour le client, 357 ms pour charmap (démarrage du processus compris) |
-| Pavage : arbre binaire, cadre 6 DIP + écart 8 DIP | ✅ placement **exact au pixel** des fenêtres normales, bordures invisibles de DWM compensées (`DWMWA_EXTENDED_FRAME_BOUNDS`) |
-| Coût du placement en lot | 3,6 à 4,2 ms pour 3 fenêtres, une transaction `DeferWindowPos` ; 3 événements de déplacement en retour |
-| Taille minimale refusée | ⚠️ la fenêtre « 900 × 700 DIP minimum » prend 1109 × 867 px au lieu de 937 × 517 et **déborde de l'écran** (bord droit à 2074 > 1920). Le refus est détecté en relisant le rectangle réel : il faudra réagir (ratio ajusté, débordement visible ou passage en flottant), sans boucle de replacement |
-| Préférence d'arrondi DWM sur une fenêtre d'un autre processus | « accepté » (S_OK) partout, **même sur des fenêtres invisibles** : le code retour ne prouve pas l'effet ; vérification visuelle à faire |
-| Remise en état (`SetWindowPlacement`) | ✅ fenêtres normales revenues exactement ; la fenêtre à taille minimale revient à sa taille minimale, pas à sa taille d'origine (elle avait été créée sous son minimum) : comportement de Windows, pas un défaut du banc |
+| Deuxième fenêtre 900 × 500 | ratio décalé |
+| **Cas du 18 décembre**, 900 × 700 en troisième, qui débordait | promue, rien ne dépasse |
+| Deux fenêtres larges de 900 | axe inversé |
+| Deux fenêtres exigeantes sur quatre | l'une est promue, l'autre flotte |
+| 1800 × 1000, plus grande que l'écran | quatre bords atteints, puis fermée d'un clic sur « Fermer » |
+| Impose toujours 700 × 500 | reste dans sa case, plus petite qu'elle |
+| Reprend sa taille après 150 ou 900 ms | corrigée, et le minimum est retenu |
+| Minimum qui grandit à chaque essai | 4 essais, puis flottante |
+| Regrossit sans fin | trois corrections, puis flottante |
+| Refuse tout déplacement | laissée sur place et passée devant ; **elle recouvre les deux autres**, et le rapport le dit |
+| Application bloquée 4 s | Azuria n'attend pas ; elle prend sa place à son réveil |
+| Fermée pendant le placement | sa place est rendue aux autres |
+
+Aucune fenêtre ne bouge pendant la seconde de repos qui suit. Appel le plus lent : moins de 1 ms, car les placements
+sont asynchrones.
+
+Le 18 décembre : classement conforme à la spec, placement **exact au pixel**, bordures invisibles de DWM compensées.
+
+**Constat pour le produit** : Windows ne laisse pas un programme d'arrière-plan passer devant la fenêtre active avec un
+simple `HWND_TOP`. Il faut un aller-retour « toujours devant », puis normal.
+
+## Revue Codex : GO sous réserves, trois points pour M2
+
+- Une flottante qui touche à peine une fenêtre pavée suffit à excuser un bouton « Fermer » caché ailleurs.
+- Le temps de reprise d'une application bloquée est noté avant la dernière convergence : il est sous-estimé.
+- Si une fenêtre immobile et une fenêtre qui grossit cohabitent jusqu'au repli, la première est notée « flottante ».
 
 ## Pas encore testé
 
-- Fenêtres élevées (administrateur) : sans élévation, Windows (UIPI) refuse de les déplacer. À tester avec une
-  fenêtre élevée réelle ; la règle sera de les laisser flottantes et de le signaler.
-- Glisser-déposer entre cases, échange, redimensionnement du ratio, plusieurs écrans, branchement à chaud.
-- Applications réelles de la matrice (Explorer, Rider, Firefox, Unity, Unreal, jeux fenêtrés) : à faire sur la
-  session du propriétaire, avec son accord, car cela déplace ses fenêtres.
-- Plein écran, maximisation explicite, réduction.
+- Fenêtres élevées : Windows (UIPI) refusera de les déplacer. Elles devraient suivre le chemin « refuse tout
+  déplacement » ; à vérifier avec une vraie.
+- Applications réelles (Explorateur, Rider, Firefox, Unity, Unreal, jeux fenêtrés) : à faire avec l'accord du
+  propriétaire, car cela déplace ses fenêtres.
+- Plusieurs écrans, changement d'échelle à chaud, glisser entre cases, plein écran, réduction.
+- Oubli d'un minimum appris : rien ne l'efface pendant la session.
