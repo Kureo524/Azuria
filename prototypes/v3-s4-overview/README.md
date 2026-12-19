@@ -47,10 +47,14 @@ powershell -ExecutionPolicy Bypass -File demo-explorateur.ps1 -Auto 3    # geste
 
 | Source | Main | Résultat |
 |---|---|---|
-| Explorateur réel | simulée | ✅ 3/3 : fichier déposé dans la fenêtre entièrement cachée, original toujours en place (`resultats/explorateur.json`) |
+| Explorateur réel | simulée | ✅ 10/10 : fichier déposé dans la fenêtre entièrement cachée, original toujours en place (`resultats/explorateur.json`) |
 | Explorateur réel | **réelle** | ⏳ **à faire par le propriétaire**, environ une minute ; le script écrit `resultats/explorateur-main-reelle.json` |
 
-**L'interaction n'est donc pas encore déclarée validée.**
+Les versions précédentes du script ont échoué deux fois : la main simulée appuyait avant que l'Explorateur ait fini de
+s'ouvrir, puis un journal était lu pendant son écriture. Les deux causes venaient du banc et sont corrigées ; l'Overview,
+lui, n'a pas manqué un dépôt quand le glisser avait commencé.
+
+**L'interaction n'est pas encore déclarée validée : il manque la main réelle.**
 
 ## Limites et prochaines vérifications
 
