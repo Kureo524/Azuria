@@ -85,7 +85,11 @@ fn run() -> Result<i32, Box<dyn Error>> {
     }
     // SAFETY : fenêtre vérifiée, possédée par `engine`.
     unsafe { ffi::on_frame_swapped(window, shell_bridge::frame_swapped) };
-    if let Some(out) = value("--bench") {
+    if args.iter().any(|a| a == "--quit-during-task") {
+        // E4 : l'application s'arrête alors qu'une recherche de 10 s tourne.
+        let _ = catalog.pin_mut().search_async(&QString::from("ne"), 10_000);
+        shell.pin_mut().play(vec![(200, "open".into()), (200, "quit".into())], None);
+    } else if let Some(out) = value("--bench") {
         shell.pin_mut().play(scenario(), Some(out));
     } else if let Some(name) = value("--pose") {
         shell.pin_mut().play(pose(&name), None);

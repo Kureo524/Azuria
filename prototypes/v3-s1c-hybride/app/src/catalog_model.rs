@@ -8,7 +8,9 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap, QMapPair_QString_QVariant, QModelIndex, QString, QVariant,
 };
 use s1c_core::{Catalog, Change, CoreError, Outcome, Pool, Results, Token, diff};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 #[cxx_qt::bridge]
@@ -54,9 +56,10 @@ pub mod qobject {
         #[cxx_name = "toggleFavorite"]
         fn toggle_favorite(self: Pin<&mut CatalogModel>, row: i32) -> bool;
         /// Filtre dans un fil de travail, après `delay_ms` de travail simulé. La dernière demande gagne.
+        /// Rend la génération de la demande (0 si elle n'est pas partie).
         #[qinvokable]
         #[cxx_name = "searchAsync"]
-        fn search_async(self: Pin<&mut CatalogModel>, query: &QString, delay_ms: i32);
+        fn search_async(self: Pin<&mut CatalogModel>, query: &QString, delay_ms: i32) -> i32;
         /// Émis dans le fil de Qt à chaque résultat appliqué, avec sa génération.
         #[qsignal]
         fn published(self: Pin<&mut CatalogModel>, generation: i32);
@@ -143,8 +146,30 @@ pub struct CatalogModelRust {
     pool: Option<Pool>, // créé à la première recherche asynchrone : la scène n'en paie rien
 }
 
+static CREATED: AtomicUsize = AtomicUsize::new(0);
+static DESTROYED: AtomicUsize = AtomicUsize::new(0);
+static WRONG_THREAD: AtomicUsize = AtomicUsize::new(0);
+static QT_THREAD: OnceLock<ThreadId> = OnceLock::new();
+
+/// (créés, détruits, détruits hors du fil de Qt)
+#[cfg(feature = "selftest")]
+pub fn lifetimes() -> (usize, usize, usize) {
+    (CREATED.load(SeqCst), DESTROYED.load(SeqCst), WRONG_THREAD.load(SeqCst))
+}
+
+impl Drop for CatalogModelRust {
+    fn drop(&mut self) {
+        DESTROYED.fetch_add(1, SeqCst);
+        if QT_THREAD.get() != Some(&std::thread::current().id()) {
+            WRONG_THREAD.fetch_add(1, SeqCst);
+        }
+    }
+}
+
 impl Default for CatalogModelRust {
     fn default() -> Self {
+        CREATED.fetch_add(1, SeqCst);
+        QT_THREAD.get_or_init(|| std::thread::current().id()); // le premier modèle naît dans `main`
         let catalog = CATALOG.get().cloned();
         let results = Results::new(catalog.as_ref().map(|c| c.filter("")).unwrap_or_default());
         Self {
@@ -169,9 +194,16 @@ impl qobject::CatalogModel {
             if let Some(pool) = &self.pool {
                 pool.cancel(); // une recherche en cours est périmée
             }
-            self.catalog.as_ref().map(|c| c.filter(&query.to_string())).unwrap_or_default()
+            let text = query.to_string();
+            if cfg!(feature = "selftest") && text == "!panic" {
+                panic!("panique demandée par le test");
+            }
+            self.catalog.as_ref().map(|c| c.filter(&text)).unwrap_or_default()
         });
-        let Ok(rows) = computed else { return };
+        let rows = match computed {
+            Ok(rows) => rows,
+            Err(text) => return self.set_error(&text),
+        };
         self.as_mut().rust_mut().query = query;
         self.as_mut().apply(&rows);
         self.as_mut().finish_search();
@@ -232,7 +264,7 @@ impl qobject::CatalogModel {
         done
     }
 
-    pub fn search_async(mut self: Pin<&mut Self>, query: &QString, delay_ms: i32) {
+    pub fn search_async(mut self: Pin<&mut Self>, query: &QString, delay_ms: i32) -> i32 {
         let qt = self.qt_thread();
         let (text, catalog) = (query.to_string(), self.catalog.clone());
         let work = move |token: &Token| {
@@ -255,21 +287,33 @@ impl qobject::CatalogModel {
                 if token.is_stale() {
                     return; // une demande plus récente est partie pendant l'attente dans la file
                 }
-                if let Outcome::Done((text, rows)) = outcome {
-                    model.as_mut().rust_mut().query = QString::from(&text);
-                    model.as_mut().apply(&rows);
-                    model.as_mut().query_changed();
-                    model.as_mut().published(token.generation() as i32);
+                match outcome {
+                    Outcome::Done((text, rows)) => {
+                        model.as_mut().rust_mut().query = QString::from(&text);
+                        model.as_mut().apply(&rows);
+                        model.as_mut().set_error("");
+                        model.as_mut().query_changed();
+                        model.as_mut().published(token.generation() as i32);
+                    }
+                    Outcome::Panicked(text) => model.as_mut().set_error(&format!("recherche : {text}")),
                 }
                 model.finish_search();
             });
         };
-        let submitted = guard("searchAsync", || {
-            self.as_mut().rust_mut().pool.get_or_insert_default().submit(work, publish);
-        });
-        if submitted.is_ok() && !self.busy {
-            self.as_mut().rust_mut().busy = true;
-            self.busy_changed();
+        let submitted =
+            guard("searchAsync", || self.as_mut().rust_mut().pool.get_or_insert_default().submit(work, publish));
+        match submitted {
+            Ok(generation) => {
+                if !self.busy {
+                    self.as_mut().rust_mut().busy = true;
+                    self.busy_changed();
+                }
+                generation as i32
+            }
+            Err(text) => {
+                self.set_error(&text);
+                0
+            }
         }
     }
 

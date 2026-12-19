@@ -161,7 +161,9 @@ impl qobject::ShellBridge {
                     let mark = guard("banc", || {
                         recorder().as_mut().is_some_and(|r| r.action(&action).expect("mesure du processus"))
                     });
-                    if mark == Ok(false) {
+                    if action == "quit" {
+                        crate::shim::ffi::quit_app(0);
+                    } else if mark == Ok(false) {
                         shell.bench_action(&QString::from(&action));
                     }
                     let _ = done.send(());
