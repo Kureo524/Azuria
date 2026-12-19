@@ -1,4 +1,4 @@
-use crate::Change;
+use crate::{Change, diff};
 
 /// Lignes affichées et sélection. La sélection suit l'élément, pas la ligne ; si l'élément disparaît, elle reste à la
 /// même hauteur, sur la ligne valide la plus proche.
@@ -28,6 +28,24 @@ impl Results {
             self.selected = Some(row);
         }
         valid
+    }
+
+    /// Étapes pour afficher `rows`, chacune avec l'état complet qui la suit. La sélection est jugée sur la transition
+    /// entière : un élément déplacé (retiré puis remis ailleurs) la garde, elle ne change que s'il a disparu.
+    pub fn transition(&self, rows: &[usize]) -> Vec<(Change, Results)> {
+        let mut state = self.clone();
+        let mut steps: Vec<_> = diff(&self.rows, rows)
+            .into_iter()
+            .map(|change| {
+                state.apply(&change);
+                (change, state.clone())
+            })
+            .collect();
+        let kept = self.selected.and_then(|row| self.id_at(row)).and_then(|id| rows.iter().position(|r| *r == id));
+        if let (Some((_, last)), Some(row)) = (steps.last_mut(), kept) {
+            last.selected = Some(row);
+        }
+        steps
     }
 
     pub fn apply(&mut self, change: &Change) {

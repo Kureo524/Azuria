@@ -1,5 +1,7 @@
 #[cxx_qt::bridge]
 pub mod ffi {
+    // SAFETY: fonctions de shim.cpp. Aucune ne lève d'exception (Qt n'en utilise pas) ; celles qui prennent un pointeur
+    // sont `unsafe` et disent leur contrat.
     unsafe extern "C++" {
         include!("s1c-app/src/shim.h");
         include!("cxx-qt-lib/qstring.h");

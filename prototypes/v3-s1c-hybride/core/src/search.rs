@@ -12,6 +12,8 @@ static FINISHED: AtomicUsize = AtomicUsize::new(0);
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
 static CANCELLED: AtomicUsize = AtomicUsize::new(0);
 static THREADS: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+static DISORDERED: AtomicUsize = AtomicUsize::new(0);
 
 /// Compteurs du processus entier, pour prouver qu'aucune tâche ni aucun fil ne reste.
 #[derive(Clone, Copy, Debug)]
@@ -21,6 +23,10 @@ pub struct Counters {
     pub cancelled: usize,
     pub running: usize,
     pub threads: usize,
+    /// Plus grand nombre de tâches vues en même temps.
+    pub peak: usize,
+    /// Tâches réellement finies après une tâche plus récente du même `Pool`.
+    pub disordered: usize,
 }
 
 pub fn counters() -> Counters {
@@ -30,6 +36,8 @@ pub fn counters() -> Counters {
         cancelled: CANCELLED.load(SeqCst),
         running: RUNNING.load(SeqCst),
         threads: THREADS.load(SeqCst),
+        peak: PEAK.load(SeqCst),
+        disordered: DISORDERED.load(SeqCst),
     }
 }
 
@@ -59,6 +67,7 @@ type Job = Box<dyn FnOnce() + Send>;
 pub struct Pool {
     jobs: Option<mpsc::Sender<Job>>,
     current: Arc<AtomicU64>,
+    latest_done: Arc<AtomicU64>,
     workers: Vec<JoinHandle<()>>,
 }
 
@@ -75,7 +84,7 @@ impl Default for Pool {
                         // Le verrou est rendu avant d'exécuter la tâche : deux tâches tournent vraiment en parallèle.
                         let job = queue.lock().unwrap_or_else(|e| e.into_inner()).recv();
                         let Ok(job) = job else { break };
-                        RUNNING.fetch_add(1, SeqCst);
+                        PEAK.fetch_max(RUNNING.fetch_add(1, SeqCst) + 1, SeqCst);
                         job();
                         RUNNING.fetch_sub(1, SeqCst);
                         FINISHED.fetch_add(1, SeqCst);
@@ -84,7 +93,7 @@ impl Default for Pool {
                 })
             })
             .collect();
-        Self { jobs: Some(jobs), current: Arc::default(), workers }
+        Self { jobs: Some(jobs), current: Arc::default(), latest_done: Arc::default(), workers }
     }
 }
 
@@ -104,8 +113,13 @@ impl Pool {
         let generation = self.current.fetch_add(1, SeqCst) + 1;
         let token = Token { generation, current: self.current.clone() };
         SUBMITTED.fetch_add(1, SeqCst);
+        let latest_done = self.latest_done.clone();
         let job: Job = Box::new(move || {
-            let result = catch_unwind(AssertUnwindSafe(|| if token.is_stale() { None } else { work(&token) }));
+            let started = !token.is_stale();
+            let result = catch_unwind(AssertUnwindSafe(|| if started { work(&token) } else { None }));
+            if started && latest_done.fetch_max(generation, SeqCst) > generation {
+                DISORDERED.fetch_add(1, SeqCst);
+            }
             let outcome = match result {
                 Ok(Some(value)) if !token.is_stale() => Outcome::Done(value),
                 Ok(_) => {

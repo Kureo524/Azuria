@@ -88,12 +88,20 @@ impl Catalog {
 
     /// Requête vide = favoris ; sinon préfixe d'abord, puis sous-chaîne.
     pub fn filter(&self, query: &str) -> Vec<usize> {
+        self.filter_while(query, || true).unwrap_or_default()
+    }
+
+    /// Même filtre, abandonné (`None`) dès que `keep_going` répond non.
+    pub fn filter_while(&self, query: &str, keep_going: impl Fn() -> bool) -> Option<Vec<usize>> {
         let q = fold(query.trim());
         if q.is_empty() {
-            return self.favorites.clone();
+            return Some(self.favorites.clone());
         }
         let (mut prefix, mut inside) = (Vec::new(), Vec::new());
         for (i, e) in self.entries.iter().enumerate() {
+            if i % 64 == 0 && !keep_going() {
+                return None;
+            }
             match e.folded.find(&q) {
                 Some(0) => prefix.push(i),
                 Some(_) => inside.push(i),
@@ -101,6 +109,6 @@ impl Catalog {
             }
         }
         prefix.extend(inside);
-        prefix
+        Some(prefix)
     }
 }

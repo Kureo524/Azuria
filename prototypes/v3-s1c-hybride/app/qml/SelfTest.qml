@@ -54,7 +54,10 @@ Window {
     TextInput { id: typing; y: 60; width: 200 }   // un autre champ : la frappe n'annule pas la recherche en cours
     Text { id: echo; x: 210; y: 60; text: typing.text }
     Binding { target: model; property: "query"; value: field.text; when: field.activeFocus || field.text.length > 0 }
-    Repeater { id: rows; model: model; Item { required property string name; required property bool favorite } }
+    Repeater {
+        id: rows; model: model
+        Item { required property string name; required property string description; required property string icon; required property string kind; required property bool favorite }
+    }
     Rectangle {
         id: mover; y: 80; width: 10; height: 10; color: "steelblue"
         NumberAnimation on x { id: motion; running: false; from: 0; to: 300; duration: 900 }
@@ -75,6 +78,15 @@ Window {
         if (!q) return ["Rider", "Firefox", "Azuria", "PowerShell"]
         const at = entries.map(e => ({ name: e.name, i: fold(e.name).indexOf(q) }))
         return at.filter(e => e.i === 0).concat(at.filter(e => e.i > 0)).map(e => e.name)
+    }
+    // Toutes les valeurs de toutes les lignes, comparées au fichier d'origine.
+    function rolesWrong(query) {
+        let wrong = 0
+        expected(query).forEach((name, i) => {
+            const e = entries.find(x => x.name === name), r = rows.itemAt(i)
+            if (!r || r.description !== e.description || r.icon !== e.icon || r.kind !== e.kind || r.favorite !== ["Rider", "Firefox", "Azuria", "PowerShell"].includes(name)) ++wrong
+        })
+        return wrong
     }
     function shown() { const r = []; for (let i = 0; i < rows.count; ++i) r.push(rows.itemAt(i).name); return r }
     function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }
@@ -99,15 +111,24 @@ Window {
         function e2(next) {
             probe.watch(model)
             const queries = ["", "n", "ne", "net", "netw", "r", "RE", "ré", "rea", "zzz", "a", "é", "E", ".cs", "o", "manager", "  ", "network", "zzz", "x", ""]
-            let wrong = 0
+            let wrong = 0, lostSelection = 0
             const resetsBefore = resets, insertsBefore = inserts, removesBefore = removes
             for (const a of queries) for (const b of queries) {
-                model.query = a; model.query = b
-                if (!same(shown(), expected(b)) || model.count !== expected(b).length) ++wrong
+                model.query = a
+                const from = expected(a), want_ = expected(b)
+                // Une ligne différente à chaque transition ; si l'élément est encore là, la sélection doit le suivre.
+                const row = from.length ? (queries.indexOf(b) * 3) % from.length : -1
+                model.select(row)
+                model.query = b
+                if (!same(shown(), want_) || model.count !== want_.length || rolesWrong(b)) ++wrong
+                if (a !== b && row >= 0 && want_.includes(from[row]) && model.get(model.selectedRow).name !== from[row]) ++lostSelection
                 const g = model.get(0), want = expected(b)
                 if (want.length ? g.name !== want[0] : g.name !== undefined) ++wrong
             }
             check("E2", "441 transitions : contenu, ordre et rôles exacts", wrong === 0, wrong + " écart(s)")
+            check("E2", "441 transitions : la sélection suit l'élément tant qu'il existe", lostSelection === 0, lostSelection + " perte(s)")
+            model.query = ""; model.select(2); model.query = "r"
+            check("E2", "contre-exemple de la revue : Azuria déplacé reste sélectionné", model.get(model.selectedRow).name === "Azuria", model.get(model.selectedRow).name)
             check("E2", "modifications ciblées, aucune remise à zéro", resets === resetsBefore && inserts > insertsBefore && removes > removesBefore, { inserts: inserts - insertsBefore, removes: removes - removesBefore, resets: resets - resetsBefore })
             model.query = "ne"
             model.select(2)
@@ -137,18 +158,30 @@ Window {
                 const s = state()
                 check("E3", "100 demandes d'un coup : une seule publication, la dernière", published.length === first + 1 && same(shown(), expected(final_)), published.length - first)
                 check("E3", "annulation effective", s.cancelled - before.cancelled >= 99, s.cancelled - before.cancelled)
-                check("E3", "concurrence bornée", s.workers === s.workersPerModel, s.workers)
+                check("E3", "concurrence bornée, mesurée à son maximum", s.workers === s.workersPerModel && s.peak <= s.workersPerModel, s.peak)
                 let i = 0
                 const step = () => {   // demandes étalées : certaines aboutissent, aucune périmée ne passe
                     if (i++ < 100) { ask(words[i % 8], i % 7); after(2, step); return }
                     waitFor(() => !model.busy, 5000, () => {
                         check("E3", "100 demandes étalées : aucun résultat périmé appliqué", stale === 0 && published.length > first + 2, { published: published.length - first - 1, stale: stale })
                         const n = published.length
-                        ask("a", 0); probe.block(30)     // le résultat attend déjà dans la file de Qt…
-                        ask("o", 0)                       // …quand une demande plus récente part
+                        ask("a", 0)
+                        const queued = probe.waitFinished(1)   // le résultat attend dans la file de Qt, c'est vérifié…
+                        ask("o", 0)                             // …quand une demande plus récente part
                         waitFor(() => !model.busy, 2000, () => {
-                            check("E3", "périmé dans la file : jeté avant d'être appliqué", published.length === n + 1 && stale === 0 && same(shown(), expected("o")), published.length - n)
-                            next()
+                            check("E3", "périmé dans la file : jeté avant d'être appliqué", queued && published.length === n + 1 && stale === 0 && same(shown(), expected("o")), published.length - n)
+                            // Tâches qui ignorent l'annulation : elles finissent vraiment dans le désordre.
+                            const order = state().disordered, m = published.length
+                            let k = 0
+                            const pair = () => {
+                                if (k++ < 20) { ask("!a", 12); after(4, () => { ask("!re", 1); after(16, pair) }); return }
+                                waitFor(() => !model.busy, 2000, () => {
+                                    const d = state().disordered - order
+                                    check("E3", "fins réellement dans le désordre : seules les plus récentes publiées", d >= 15 && published.length === m + 20 && stale === 0 && same(shown(), expected("re")), { disordered: d, published: published.length - m })
+                                    next()
+                                })
+                            }
+                            pair()
                         })
                     })
                 }
@@ -179,12 +212,56 @@ Window {
                 })
             }) })
         },
+        function e3races(next) {
+            // Favori retiré pendant une recherche des favoris : il ne revient pas.
+            model.query = ""
+            ask("", 60)
+            model.toggleFavorite(3)
+            waitFor(() => !model.busy, 2000, () => {
+                check("E3", "favori retiré pendant la recherche : il ne réapparaît pas", same(shown(), ["Rider", "Firefox", "Azuria"]), shown())
+                model.query = "powershell"; model.toggleFavorite(0); model.query = "ne"
+                // Réaffecter la requête déjà affichée annule aussi la recherche en cours.
+                const n = published.length
+                ask("a", 80)
+                model.query = "ne"
+                check("E3", "requête réaffectée : la recherche est annulée, plus occupé", !model.busy)
+                after(150, () => {
+                    check("E3", "… et son résultat n'arrive jamais", published.length === n && same(shown(), expected("ne")))
+                    // QML réentrant : une nouvelle recherche part pendant la publication de la précédente.
+                    let again = true
+                    const handler = () => { if (again) { again = false; ask("o", 30) } }
+                    model.queryChanged.connect(handler)
+                    ask("re", 5)
+                    waitFor(() => !again, 2000, () => {
+                        const stillBusy = model.busy
+                        waitFor(() => !model.busy, 2000, () => {
+                            model.queryChanged.disconnect(handler)
+                            check("E3", "recherche relancée pendant une publication : occupé jusqu'à la bonne fin", stillBusy && stale === 0 && same(shown(), expected("o")))
+                            // Et pendant que les lignes changent : la commande attend la fin de la transition.
+                            let once = true
+                            const rowsHandler = () => { if (once) { once = false; model.query = "net" } }
+                            model.rowsInserted.connect(rowsHandler)
+                            model.query = "a"
+                            after(30, () => {
+                                model.rowsInserted.disconnect(rowsHandler)
+                                check("E3", "commande reçue pendant un changement de lignes : différée, sans corruption", !once && same(shown(), expected("net")) && model.count === expected("net").length, shown().length)
+                                next()
+                            })
+                        })
+                    })
+                })
+            })
+        },
         function e5(next) {
             check("E5", "erreur métier rendue au QML", model.toggleFavorite(99999) === false && errorLabel.text === "aucun élément à la ligne 99999", errorLabel.text)
-            model.query = "r"
+            ask("r", 0)
+            waitFor(() => !model.busy, 2000, () => {
             const before = shown()
+            check("E5", "l'erreur précédente est effacée", errorLabel.text === "", errorLabel.text)
+            ask("a", 400)      // une recherche longue est en cours quand la panique arrive
             model.query = "!panic"
-            check("E5", "panique dans un appel QML : signalée, état d'avant conservé", errorLabel.text.length > 0 && model.query === "r" && same(shown(), before), errorLabel.text)
+            check("E5", "panique dans un appel QML : signalée, état d'avant conservé", errorLabel.text === "query : panique demandée par le test" && model.query === "r" && same(shown(), before), errorLabel.text)
+            check("E5", "… et le modèle n'est pas resté occupé", !model.busy)
             ask("!panic", 0)
             waitFor(() => !model.busy, 2000, (ok) => {
                 check("E5", "panique dans une tâche : signalée, état d'avant conservé", ok && errorLabel.text.includes("recherche") && same(shown(), before), errorLabel.text)
@@ -194,12 +271,13 @@ Window {
                     next()
                 })
             })
+            })
         },
         function e4(next) {
             const lots = []
-            let lot = 0
+            let lot = 0, lateLots = 0
             const run = () => {
-                probe.cycles(90)
+                if (!probe.cycles(90)) ++lateLots
                 for (let i = 0; i < 10; ++i) {   // et dix modèles créés et détruits par le moteur QML
                     const m = modelMaker.createObject(win)
                     if (i % 2) m.searchAsync("ne", 20)
@@ -212,11 +290,15 @@ Window {
                     if (++lot <= 30) return run()
                     const warm = lots[0], end = lots[30]
                     check("E4", "3 000 objets après 100 de chauffe, aucun survivant", end.created - end.destroyed === warm.created - warm.destroyed && end.created - warm.created >= 3000, { created: end.created, destroyed: end.destroyed })
+                    check("E4", "chaque destruction « après la mise en file » l'était vraiment", lateLots === 0, lateLots)
                     check("E4", "destruction toujours dans le fil de Qt", end.wrongThread === 0, end.wrongThread)
                     check("E4", "aucune tâche ni aucun fil orphelin", end.running === 0 && end.submitted === end.finished && end.workers === end.workersPerModel, { running: end.running, workers: end.workers })
                     check("E4", "handles stables", Math.abs(end.handles - warm.handles) <= 5, lots.map(l => l.handles))
                     check("E4", "objets GDI et USER stables", Math.abs(end.gdi - warm.gdi) <= 2 && Math.abs(end.user - warm.user) <= 2, lots.map(l => [l.gdi, l.user]))
                     check("E4", "mémoire privée stable (± 5 Mio)", Math.abs(end.privateMib - warm.privateMib) <= 5, lots.map(l => Math.round(l.privateMib * 10) / 10))
+                    // Une fuite ferait monter tous les tiers ; un palier, non.
+                    const third = (a) => lots.slice(a, a + 10).reduce((t, l) => t + l.privateMib, 0) / 10
+                    check("E4", "pas de tendance : dernier tiers ≤ deuxième + 1,5 Mio", third(21) - third(11) <= 1.5, [third(1), third(11), third(21)].map(v => Math.round(v * 10) / 10))
                     next()
                 })
             }

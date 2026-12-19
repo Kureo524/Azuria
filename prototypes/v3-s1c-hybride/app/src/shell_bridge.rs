@@ -10,6 +10,8 @@ use std::time::Duration;
 
 #[cxx_qt::bridge]
 pub mod qobject {
+    // SAFETY: signatures vérifiées par le compilateur C++ ; `winId`, `width` et `height` n'ont pas de précondition, et
+    // `WId` est un entier de la taille d'un pointeur.
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
@@ -63,6 +65,7 @@ pub mod qobject {
     impl UniquePtr<ShellBridge> {}
 
     #[namespace = "rust::cxxqtlib1"]
+    // SAFETY: `make_unique` rend un objet neuf, possédé par l'appelant.
     unsafe extern "C++" {
         include!("cxx-qt-lib/common.h");
         #[rust_name = "new_shell_bridge"]
@@ -77,6 +80,7 @@ pub struct ShellBridgeRust {
     bench_running: bool,
     monitors: Vec<Monitor>,
     refresh_hz: u32,
+    playing: Option<mpsc::Sender<()>>, // lâché à la destruction : le fil du banc s'arrête aussitôt
 }
 
 static RECORDER: Mutex<Option<Recorder>> = Mutex::new(None);
@@ -107,9 +111,9 @@ impl qobject::ShellBridge {
                 .iter()
                 .filter_map(|r| r.value::<QRectF>())
                 .fold(QRegion::default(), |all, r| all.united(&QRegion::from(&r.to_aligned_rect())));
-            // SAFETY : contrat de la méthode ; appel dans le fil de Qt, la fenêtre ne peut pas être détruite pendant.
+            // SAFETY: contrat de la méthode ; appel dans le fil de Qt, la fenêtre ne peut pas être détruite pendant.
             if let Some(window) = unsafe { window.as_mut() } {
-                // SAFETY : objet C++ jamais déplacé par Rust.
+                // SAFETY: objet C++ jamais déplacé par Rust.
                 unsafe { Pin::new_unchecked(window) }.set_mask(&region);
             }
         });
@@ -119,7 +123,7 @@ impl qobject::ShellBridge {
     /// Voir la déclaration du pont.
     pub unsafe fn place_launcher(mut self: Pin<&mut Self>, window: *mut qobject::QWindow, anchor_x: f64) {
         let placed = guard("placeLauncher", || {
-            // SAFETY : idem `set_mask`.
+            // SAFETY: idem `set_mask`.
             let window = unsafe { window.as_ref() }?;
             let (size, hwnd) = ((window.width(), window.height()), window.win_id() as isize);
             s1c_platform::place_bottom(hwnd, size, anchor_x, &self.monitors, self.bench_running)
@@ -135,10 +139,10 @@ impl qobject::ShellBridge {
     /// Voir la déclaration du pont.
     pub unsafe fn activate(&self, window: *mut qobject::QWindow) {
         let _ = guard("activate", || {
-            // SAFETY : idem `set_mask`.
+            // SAFETY: idem `set_mask`.
             if let Some(window) = unsafe { window.as_mut() } {
                 let hwnd = window.win_id() as isize;
-                // SAFETY : objet C++ jamais déplacé par Rust.
+                // SAFETY: objet C++ jamais déplacé par Rust.
                 unsafe { Pin::new_unchecked(window) }.request_activate();
                 s1c_platform::bring_to_front(hwnd);
             }
@@ -153,19 +157,24 @@ impl qobject::ShellBridge {
             *recorder() = Some(Recorder::new());
         }
         let qt = self.qt_thread();
+        let (playing, stop) = mpsc::channel::<()>();
+        self.as_mut().rust_mut().playing = Some(playing);
         std::thread::spawn(move || {
             for (delay, action) in steps {
-                std::thread::sleep(Duration::from_millis(delay));
+                if stop.recv_timeout(Duration::from_millis(delay)) != Err(mpsc::RecvTimeoutError::Timeout) {
+                    return;
+                }
                 let (done, wait) = mpsc::channel();
                 let queued = qt.queue(move |shell| {
-                    let mark = guard("banc", || {
-                        recorder().as_mut().is_some_and(|r| r.action(&action).expect("mesure du processus"))
+                    let _ = guard("banc", || match action.as_str() {
+                        "quit" => crate::shim::ffi::quit_app(0),
+                        _ => {
+                            let mark = recorder().as_mut().is_some_and(|r| r.action(&action).expect("mesure"));
+                            if !mark {
+                                shell.bench_action(&QString::from(&action));
+                            }
+                        }
                     });
-                    if action == "quit" {
-                        crate::shim::ffi::quit_app(0);
-                    } else if mark == Ok(false) {
-                        shell.bench_action(&QString::from(&action));
-                    }
                     let _ = done.send(());
                 });
                 if queued.is_err() || wait.recv().is_err() {
