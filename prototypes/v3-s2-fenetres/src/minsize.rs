@@ -57,6 +57,19 @@ unsafe extern "system" fn client_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> 
                 }
                 return LRESULT(0);
             }
+            // Agrandit d'elle-même de 60 DIP toutes les 700 ms, six fois, quoi qu'on lui demande.
+            ("restless", WM_SIZE) if GROWTH.load(SeqCst) == 0 => {
+                GROWTH.store(1, SeqCst);
+                SetTimer(Some(h), 2, args.get(2).and_then(|v| v.parse().ok()).unwrap_or(700), None);
+            }
+            ("restless", WM_TIMER) if w.0 == 2 => {
+                if GROWTH.fetch_add(1, SeqCst) >= 6 {
+                    let _ = KillTimer(Some(h), 2);
+                }
+                let mut r = RECT::default();
+                let _ = GetWindowRect(h, &mut r);
+                let _ = SetWindowPos(h, None, 0, 0, r.right - r.left + px(1), r.bottom - r.top + px(1), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
             ("late", WM_EXITSIZEMOVE | WM_SIZE) => {
                 let delay = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(150);
                 SetTimer(Some(h), 1, delay, None);
@@ -181,11 +194,29 @@ struct Outcome {
     passes: usize,
     worst_call_ms: f64,
     seen: HashMap<Id, Seen>,
-    /// Aucune contrainte connue n'est violée. Faux : les essais sont épuisés, le repli a été appliqué et vérifié.
-    converged: bool,
+    status: Status,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Status {
+    /// Chaque fenêtre gérée a été relue à sa place.
+    Converged,
+    /// Au moins une application ne répond pas encore : rien n'est conclu pour elle.
+    Waiting,
+    /// Essais épuisés : repli appliqué.
+    GaveUp,
 }
 
 const MAX_PASSES: usize = 4;
+
+/// Passe devant, sans bouger ni prendre le clavier. Un simple HWND_TOP ne suffit pas : Windows ne laisse pas un programme
+/// d'arrière-plan dépasser ainsi la fenêtre active. L'aller-retour par « toujours devant » est permis, et ne laisse pas la
+/// fenêtre épinglée.
+fn raise(h: HWND) {
+    for z in [HWND_TOPMOST, HWND_NOTOPMOST] {
+        let _ = unsafe { SetWindowPos(h, Some(z), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
+    }
+}
 
 fn responds(h: HWND) -> bool {
     unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 150, None) }.0 != 0
@@ -213,6 +244,8 @@ fn converge(wins: &[HWND], tree: &Node, area: Rect, k: f64, min: &mut HashMap<Id
         }
         settle(Duration::from_millis(250), Duration::from_millis(1500));
         let mut changed = false;
+        // Chaque observation repart de zéro : « à sa place » au tour d'avant ne prouve rien maintenant.
+        seen.retain(|_, s| matches!(s, Seen::Gone | Seen::Unmanaged));
         for (id, want) in solution.tiled.iter().chain(&solution.floating) {
             let h = wins[*id];
             let state = if !unsafe { IsWindow(Some(h)) }.as_bool() {
@@ -248,6 +281,7 @@ fn converge(wins: &[HWND], tree: &Node, area: Rect, k: f64, min: &mut HashMap<Id
                     if *n < 2 {
                         continue;
                     }
+                    raise(h); // elle ne peut pas être rangée : au moins, elle n'est pas cachée derrière les autres
                     Seen::Unmanaged
                 }
             };
@@ -257,7 +291,8 @@ fn converge(wins: &[HWND], tree: &Node, area: Rect, k: f64, min: &mut HashMap<Id
             seen.insert(*id, state);
         }
         if !changed {
-            return Outcome { solution, passes, worst_call_ms, seen, converged: true };
+            let status = if seen.values().any(|s| *s == Seen::Pending) { Status::Waiting } else { Status::Converged };
+            return Outcome { solution, passes, worst_call_ms, seen, status };
         }
         if passes == MAX_PASSES {
             return give_up(wins, tree, area, (gap, floor), min, seen, passes, worst_call_ms);
@@ -275,8 +310,13 @@ fn give_up(wins: &[HWND], tree: &Node, area: Rect, (gap, floor): (i32, Size), mi
         place(wins[*id], *r, false);
     }
     for id in stubborn {
-        let Some(got) = visible(wins[id]).filter(|_| seen.get(&id) != Some(&Seen::Gone)) else {
+        if !unsafe { IsWindow(Some(wins[id])) }.as_bool() {
             seen.insert(id, Seen::Gone);
+            continue;
+        }
+        // Vivante mais illisible : elle n'est pas fermée pour autant, seulement hors de notre contrôle.
+        let Some(got) = visible(wins[id]) else {
+            seen.insert(id, Seen::Unmanaged);
             continue;
         };
         // Déplacée sans être redimensionnée : on ne relance pas la dispute sur sa taille.
@@ -296,7 +336,7 @@ fn give_up(wins: &[HWND], tree: &Node, area: Rect, (gap, floor): (i32, Size), mi
         }
         seen.insert(id, Seen::Unmanaged);
     }
-    Outcome { solution, passes, worst_call_ms, seen, converged: false }
+    Outcome { solution, passes, worst_call_ms, seen, status: Status::GaveUp }
 }
 
 /// Après le placement, l'écran vit : une application peut reprendre sa taille bien plus tard. On réagit à l'événement,
@@ -325,13 +365,62 @@ fn supervise(wins: &[HWND], tree: &Node, area: Rect, k: f64, min: &mut HashMap<I
             }
             broken |= (got.left - want.left).abs() > 1 || (got.top - want.top).abs() > 1;
         }
-        if broken && corrections < 3 {
+        // Une flottante qui grossit encore ne doit pas sortir de l'écran : on la déplace, sans discuter sa taille.
+        let strayed = o.solution.floating.iter().any(|(id, want)| visible(wins[*id]).is_some_and(|g| g != *want && !area.contains(&g)));
+        if strayed {
+            corrections = corrections.max(3);
+            broken = true;
+        }
+        if broken {
             corrections += 1;
-            o = converge(wins, tree, area, k, min);
+            o = if corrections <= 3 {
+                converge(wins, tree, area, k, min)
+            } else {
+                // Elle recommence sans fin : elle flotte à la taille qu'elle veut, et on ne la redimensionne plus.
+                let dip = |v: f64| (v * k).round() as i32;
+                let restless = |id: &Id, want: &Rect| visible(wins[*id]).is_some_and(|g| g.size() != want.size());
+                let calm = o.solution.tiled.iter().filter(|(id, want)| !restless(id, want)).map(|(id, _)| (*id, Seen::Placed)).collect();
+                give_up(wins, tree, area, (dip(8.0), Size { w: dip(320.0), h: dip(200.0) }), min, calm, o.passes, o.worst_call_ms)
+            };
             moves = MOVES.load(SeqCst);
         }
     }
     (o, corrections)
+}
+
+fn click(x: i32, y: i32) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let button = |f| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: f, ..Default::default() } } };
+    unsafe {
+        let mut home = POINT::default();
+        let _ = GetCursorPos(&mut home);
+        let _ = SetCursorPos(x, y);
+        std::thread::sleep(Duration::from_millis(60));
+        SendInput(&[button(MOUSEEVENTF_LEFTDOWN), button(MOUSEEVENTF_LEFTUP)], size_of::<INPUT>() as i32);
+        std::thread::sleep(Duration::from_millis(60));
+        let _ = SetCursorPos(home.x, home.y);
+    }
+}
+
+/// Fenêtre plus grande que l'écran : elle ne peut pas être entièrement visible, mais tout son contenu doit rester
+/// atteignable. Azuria la fait glisser d'un bord à l'autre, et un vrai clic sur « Fermer » doit la fermer.
+fn recover_oversized(h: HWND, area: Rect, screen: Rect, k: f64) -> bool {
+    let reach = |left: bool, top: bool| {
+        let Some(s) = visible(h).map(|r| r.size()) else { return false };
+        let x = if left { area.left } else { area.right - s.w };
+        let y = if top { area.top } else { area.bottom - s.h };
+        place(h, Rect { left: x, top: y, right: x + s.w, bottom: y + s.h }, true);
+        settle(Duration::from_millis(120), Duration::from_millis(600));
+        visible(h).is_some_and(|r| (r.left - x).abs() <= 1 && (r.top - y).abs() <= 1)
+    };
+    let edges = reach(true, true) && reach(true, false) && reach(false, false) && reach(false, true);
+    let Some(r) = visible(h).filter(|_| edges && close_button_reachable(h, screen, k)) else { return false };
+    click(r.right - (20.0 * k) as i32, r.top + (14.0 * k) as i32);
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end && unsafe { IsWindow(Some(h)) }.as_bool() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    !unsafe { IsWindow(Some(h)) }.as_bool()
 }
 
 /// Les boutons de la barre de titre sont-ils vraiment atteignables ? On demande à la fenêtre elle-même ce qu'il y a sous le
@@ -340,6 +429,11 @@ fn close_button_reachable(h: HWND, screen: Rect, k: f64) -> bool {
     let Some(r) = visible(h) else { return false };
     let (x, y) = (r.right - (20.0 * k) as i32, r.top + (14.0 * k) as i32);
     if x < screen.left || x >= screen.right || y < screen.top || y >= screen.bottom {
+        return false;
+    }
+    // Le clic irait-il vraiment à cette fenêtre, ou à une autre posée dessus ?
+    let top = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+    if top != h {
         return false;
     }
     let mut hit = 0usize;
@@ -354,12 +448,12 @@ struct Scenario {
     name: &'static str,
     windows: &'static [&'static str],
     kill: Option<usize>,
-    /// Les essais doivent-ils s'épuiser ? (le repli est alors ce qu'on vérifie)
-    gives_up: bool,
+    /// Issue attendue : le banc vérifie aussi que le repli a lieu quand il le faut.
+    ends: Status,
 }
 
 const fn scenario(name: &'static str, windows: &'static [&'static str]) -> Scenario {
-    Scenario { name, windows, kill: None, gives_up: false }
+    Scenario { name, windows, kill: None, ends: Status::Converged }
 }
 
 const SCENARIOS: &[Scenario] = &[
@@ -371,10 +465,11 @@ const SCENARIOS: &[Scenario] = &[
     scenario("taille imposée", &["normal", "fixed 700 500", "normal"]),
     scenario("reprend sa taille après 150 ms", &["normal", "normal", "late 900 700 150"]),
     scenario("reprend sa taille après 900 ms", &["normal", "normal", "late 900 700 900"]),
-    Scenario { name: "minimum qui grandit à chaque essai", windows: &["normal", "grow 800 500"], kill: None, gives_up: true },
+    Scenario { name: "minimum qui grandit à chaque essai", windows: &["normal", "grow 800 500"], kill: None, ends: Status::GaveUp },
+    Scenario { name: "regrossit sans fin après coup", windows: &["normal", "restless 60 700", "normal"], kill: None, ends: Status::GaveUp },
     scenario("vivante, refuse tout déplacement", &["normal", "still", "normal"]),
     scenario("application bloquée 4 s", &["normal", "hung", "normal"]),
-    Scenario { name: "fermée pendant le placement", windows: &["normal", "normal", "min 900 700"], kill: Some(1), gives_up: false },
+    Scenario { name: "fermée pendant le placement", windows: &["normal", "normal", "min 900 700"], kill: Some(1), ends: Status::Converged },
 ];
 
 fn find(pid: u32) -> Option<HWND> {
@@ -410,6 +505,20 @@ fn run(s: &Scenario, screen: Rect, k: f64) -> (bool, String) {
     }
     let wins: Vec<HWND> = wins.into_iter().flatten().collect();
     assert_eq!(wins.len(), children.len(), "fenêtre de test absente");
+    // Le banc juge ce qui est atteignable à la souris : ses fenêtres doivent être devant celles de la session. Sinon, il
+    // ne conclut pas.
+    for h in &wins {
+        raise(*h);
+    }
+    settle(Duration::from_millis(80), Duration::from_millis(300));
+    let front = wins.iter().any(|h| visible(*h).is_some_and(|r| unsafe { GetAncestor(WindowFromPoint(POINT { x: r.left + 40, y: r.bottom - 20 }), GA_ROOT) } == *h));
+    if !front {
+        for c in &mut children {
+            let _ = c.kill();
+        }
+        eprintln!("une autre fenêtre reste devant : banc non concluant, à relancer");
+        std::process::exit(4);
+    }
     if s.windows.contains(&"hung") {
         std::thread::sleep(Duration::from_millis(600)); // elle est maintenant bloquée
     }
@@ -445,14 +554,18 @@ fn run(s: &Scenario, screen: Rect, k: f64) -> (bool, String) {
         settle(Duration::from_millis(300), Duration::from_secs(2));
         resumed_ms = start.elapsed().as_secs_f64() * 1000.0;
     }
-    let (o, corrections) = supervise(&wins, &tree, area, k, &mut min, o, Duration::from_millis(1800));
+    let hung = o.status == Status::Waiting;
+    // Réveillée : on relit tout, comme pour n'importe quel placement, au lieu de supposer.
+    let o = if hung { converge(&wins, &tree, area, k, &mut min) } else { o };
+    let watch = if s.windows.iter().any(|w| w.starts_with("restless")) { 6000 } else { 1800 };
+    let (o, corrections) = supervise(&wins, &tree, area, k, &mut min, o, Duration::from_millis(watch));
     // Repos : plus aucun mouvement pendant 1 s.
     let before = MOVES.load(SeqCst);
     settle(Duration::from_secs(1), Duration::from_millis(1100));
     let moves_at_rest = MOVES.load(SeqCst) - before;
 
     let mut lines = Vec::new();
-    let mut ok = moves_at_rest == 0 && o.worst_call_ms < 100.0 && o.converged != s.gives_up;
+    let mut ok = moves_at_rest == 0 && o.worst_call_ms < 100.0 && o.status == s.ends && hung == s.windows.contains(&"hung");
     let mut tiled: Vec<Rect> = Vec::new();
     let placed = o.solution.tiled.iter().map(|x| (x, "pavée")).chain(o.solution.floating.iter().map(|x| (x, "flottante")));
     let mut all: Vec<(Id, Rect, &str)> = placed.filter(|(x, _)| o.seen.get(&x.0) != Some(&Seen::Gone)).map(|(x, how)| (x.0, x.1, how)).collect();
@@ -463,6 +576,9 @@ fn run(s: &Scenario, screen: Rect, k: f64) -> (bool, String) {
             all.push((*id, r, "laissée sur place"));
         }
     }
+    // Validation indépendante du solveur : tous les rectangles sont relus à l'écran, et comparés deux à deux.
+    let real: Vec<(Id, Rect)> = all.iter().filter_map(|a| visible(wins[a.0]).map(|r| (a.0, r))).collect();
+    let oversized_ids: Vec<Id> = o.solution.remedies.iter().filter_map(|r| if let Remedy::Oversized(id) = r { Some(*id) } else { None }).collect();
     for (id, want, how) in &all {
         let Some(got) = visible(wins[*id]) else {
             ok = false;
@@ -472,25 +588,35 @@ fn run(s: &Scenario, screen: Rect, k: f64) -> (bool, String) {
         let reachable = close_button_reachable(wins[*id], screen, k);
         let inside = screen.contains(&got);
         let overlap = *how == "pavée" && tiled.iter().any(|t| t.overlaps(&got));
+        // Ce qu'elle recouvre vraiment, dit tel quel : normal pour une flottante, une dégradation connue pour une fenêtre
+        // qui refuse de bouger. Interdit entre fenêtres pavées.
+        let covers: Vec<&str> = real.iter().filter(|(o, r)| o != id && r.overlaps(&got)).map(|(o, _)| s.windows[*o]).collect();
+        let in_place = (got.left - want.left).abs() <= 1 && (got.top - want.top).abs() <= 1 && got.size().w <= want.size().w + 1 && got.size().h <= want.size().h + 1;
+        ok &= in_place || *how == "laissée sur place";
         let smaller = (got.size().w < want.size().w - 1 || got.size().h < want.size().h - 1) && *how == "pavée";
-        ok &= reachable && (inside || oversized) && !overlap;
+        // Un bouton caché sous une flottante reste à un clic : activer la fenêtre la ramène devant. Caché sous une fenêtre
+        // pavée, il serait perdu : c'est interdit.
+        let under_floating = *how == "pavée" && all.iter().any(|(o, _, h)| o != id && *h != "pavée" && visible(wins[*o]).is_some_and(|r| r.overlaps(&got)));
+        ok &= (reachable || under_floating) && (inside || oversized) && !overlap;
         if *how == "pavée" {
             tiled.push(got);
         }
         lines.push(format!(
-            "{{\"window\":{:?},\"state\":{how:?},\"target\":{},\"actual\":{},\"inside_screen\":{inside},\"close_button_reachable\":{reachable},\"overlaps_tiled\":{overlap},\"smaller_than_its_cell\":{smaller},\"bigger_than_screen\":{oversized}}}",
+            "{{\"window\":{:?},\"state\":{how:?},\"target\":{},\"actual\":{},\"inside_screen\":{inside},\"close_button_reachable\":{reachable},\"in_place\":{in_place},\"covers\":{covers:?},\"smaller_than_its_cell\":{smaller},\"bigger_than_screen\":{oversized}}}",
             s.windows[*id], json(*want), json(got)
         ));
     }
     let gone = o.seen.values().filter(|s| **s == Seen::Gone).count();
     ok &= lines.len() + gone == wins.len() && gone == s.kill.iter().count();
+    let recovered: Vec<bool> = oversized_ids.iter().map(|id| recover_oversized(wins[*id], area, screen, k)).collect();
+    ok &= recovered.iter().all(|r| *r) && recovered.len() == s.windows.iter().filter(|w| **w == "min 1800 1000").count();
     for c in &mut children {
         let _ = c.kill();
         let _ = c.wait();
     }
     let line = format!(
-        "{{\"scenario\":{:?},\"ok\":{ok},\"converged\":{},\"passes\":{},\"later_corrections\":{corrections},\"remedies\":{:?},\"first_layout_ms\":{total_ms:.0},\"pending_at_first_layout\":{pending},\"last_window_placed_ms\":{},\"slowest_call_ms\":{:.1},\"moves_at_rest\":{moves_at_rest},\"closed\":{gone},\"windows\":[{}]}}",
-        s.name, o.converged, o.passes, format!("{:?}", o.solution.remedies), if resumed_ms > 0.0 { format!("{resumed_ms:.0}") } else { "null".into() }, o.worst_call_ms, lines.join(",")
+        "{{\"scenario\":{:?},\"ok\":{ok},\"status\":\"{:?}\",\"oversized_every_edge_reached_then_closed_by_click\":{recovered:?},\"passes\":{},\"later_corrections\":{corrections},\"remedies\":{:?},\"first_layout_ms\":{total_ms:.0},\"pending_at_first_layout\":{pending},\"last_window_placed_ms\":{},\"slowest_call_ms\":{:.1},\"moves_at_rest\":{moves_at_rest},\"closed\":{gone},\"windows\":[{}]}}",
+        s.name, o.status, o.passes, format!("{:?}", o.solution.remedies), if resumed_ms > 0.0 { format!("{resumed_ms:.0}") } else { "null".into() }, o.worst_call_ms, lines.join(",")
     );
     (ok, line)
 }

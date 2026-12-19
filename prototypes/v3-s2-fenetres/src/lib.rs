@@ -136,7 +136,7 @@ impl Node {
             Node::Split { axis, ratio, a, b } => {
                 let bit = *next;
                 *next += 1;
-                let axis = if mask >> bit & 1 == 1 { axis.flipped() } else { *axis };
+                let axis = if mask.checked_shr(bit).unwrap_or(0) & 1 == 1 { axis.flipped() } else { *axis };
                 split(axis, *ratio, a.flip(mask, next), b.flip(mask, next))
             }
         }
@@ -257,10 +257,22 @@ impl Problem<'_> {
         let fits = m.w <= have.w && m.h <= have.h;
         out.remedies.push(if fits { Remedy::Floated(id) } else { Remedy::Oversized(id) });
         // Deux flottantes ne se cachent jamais exactement : chacune est décalée de la précédente, sans sortir de l'écran.
-        let step = self.gap.max(8) * 3 * out.floating.len() as i32;
-        let left = if m.w <= have.w { (self.area.left + (have.w - m.w) / 2 + step).min(self.area.right - m.w) } else { self.area.right - m.w };
-        let top = if m.h <= have.h { (self.area.top + (have.h - m.h) / 2 + step).min(self.area.bottom - m.h) } else { self.area.top + step.min(have.h / 2) };
-        Rect { left, top, right: left + m.w, bottom: top + m.h }
+        let left = if m.w <= have.w { self.area.left + (have.w - m.w) / 2 } else { self.area.right - m.w };
+        let top = if m.h <= have.h { self.area.top + (have.h - m.h) / 2 } else { self.area.top };
+        let at = |left: i32, top: i32| Rect { left, top, right: left + m.w, bottom: top + m.h };
+        // Première place libre en escalier, en revenant au coin haut gauche quand on touche un bord.
+        let step = self.gap.max(8) * 3;
+        let (room_x, room_y) = ((have.w - m.w).max(0), (have.h - m.h).max(0));
+        let spots = (0..64).map(|n| match (room_x, room_y) {
+            (0, 0) => at(left, top + step * n), // aucune marge : on descend, la barre de titre reste visible
+            _ => {
+                let wrap = |start: i32, min: i32, room: i32| if room == 0 { start } else { min + (start - min + step * n) % (room + 1) };
+                let x = if m.w <= have.w { wrap(left, self.area.left, room_x) } else { left };
+                at(x, if m.h <= have.h { wrap(top, self.area.top, room_y) } else { top })
+            }
+        });
+        let taken = |r: &Rect| out.floating.iter().any(|(_, o)| (o.left - r.left).abs() < 8 && (o.top - r.top).abs() < 8);
+        spots.into_iter().find(|r| !taken(r)).unwrap_or(at(left, top))
     }
 }
 
@@ -297,7 +309,7 @@ mod tests {
             }
         }
         for (id, r) in &s.floating {
-            if s.remedies.contains(&Remedy::Oversized(*id)) {
+            if s.remedies.contains(&Remedy::Oversized(*id)) || (p.min_of(*id) == p.area.size() && r.left >= p.area.left) {
                 assert!(r.top >= p.area.top && r.right <= p.area.right, "barre de titre et boutons visibles");
             } else {
                 assert!(p.area.contains(r), "flottante {id} hors de l'écran");
@@ -349,6 +361,7 @@ mod tests {
         let s = solve(4, &[(1, 1500, 1000), (2, 1500, 1000), (3, 1500, 1000)]);
         let mut spots: Vec<_> = s.floating.iter().map(|(_, r)| (r.left, r.top)).collect();
         assert!(spots.len() >= 2);
+        spots.sort();
         spots.dedup();
         assert_eq!(spots.len(), s.floating.len());
     }
