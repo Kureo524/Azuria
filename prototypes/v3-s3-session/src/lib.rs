@@ -24,10 +24,15 @@ pub struct WinKey {
 }
 
 impl WinKey {
-    /// Reprend après une pause du crochet : `pressed` dit quelles touches sont enfoncées en ce moment.
+    /// Reprend après une pause du crochet : `pressed` dit quelles touches sont enfoncées en ce moment. Seules comptent les
+    /// touches dont le crochet verra le relâchement : ni les boutons de souris (1 à 6), ni les codes génériques de Maj,
+    /// Ctrl et Alt (0x10 à 0x12, le crochet ne reçoit que gauche et droite). Les oublier ici bloquerait « Windows seule ».
     pub fn resume(pressed: impl Fn(u16) -> bool) -> Self {
         let mut k = Self::default();
-        (1..256).filter(|vk| pressed(*vk)).for_each(|vk| k.set(vk, true));
+        let seen_by_hook = |vk: &u16| !matches!(vk, 1..=6 | 0x10..=0x12 | &VK_LWIN | &VK_RWIN);
+        (1..255).filter(seen_by_hook).filter(|vk| pressed(*vk)).for_each(|vk| k.set(vk, true));
+        // Windows déjà tenue : on n'a pas vu l'appui, son relâchement n'ouvrira donc rien.
+        k.held = [VK_LWIN, VK_RWIN].into_iter().find(|vk| pressed(*vk));
         k
     }
     fn set(&mut self, vk: u16, down: bool) {
@@ -189,6 +194,21 @@ mod tests {
         ];
         for c in cases {
             assert!(play(c).is_empty(), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn resuming_never_leaves_the_win_key_dead() {
+        // Pour chaque touche tenue à la reprise : une fois relâchée (si le crochet le voit), Windows seule remarche.
+        for held in 1..255u16 {
+            let mut k = WinKey::resume(|vk| vk == held);
+            let reported = !matches!(held, 1..=6 | 0x10..=0x12);
+            if reported {
+                assert_eq!(k.on_key(held, false, false), Verdict::Pass, "{held:#x}");
+            }
+            assert!(k.idle(), "{held:#x} reste noté enfoncé");
+            k.on_key(VK_LWIN, true, false);
+            assert_eq!(k.on_key(VK_LWIN, false, false), Verdict::OpenLauncher { key: VK_LWIN }, "{held:#x}");
         }
     }
 

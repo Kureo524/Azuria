@@ -89,21 +89,27 @@ enum Restored {
     Done,
     /// L'état appartient à une autre session d'Azuria : ce n'est pas à nous d'y toucher.
     NotMine,
-    /// Pas de barre à rendre (l'Explorateur est absent) : l'état est gardé, il faut réessayer.
-    NoTaskbar,
+    /// Pas de barre à rendre (l'Explorateur est absent), ou résultat non vérifié : l'état est gardé, il faut réessayer.
+    NotYet,
 }
 
+/// Un fichier par session Windows : deux sessions du même utilisateur partagent le dossier temporaire.
 fn state_file() -> PathBuf {
-    std::env::temp_dir().join("azuria-s3-etat.txt")
+    let mut session = 0;
+    let _ = unsafe { windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(std::process::id(), &mut session) };
+    std::env::temp_dir().join(format!("azuria-s3-etat-{session}.txt"))
 }
 
-/// Un seul processus à la fois lit, rend et efface l'état.
-fn locked<T>(f: impl FnOnce() -> T) -> T {
+/// Un seul processus à la fois lit, rend et efface l'état. `None` : verrou pas obtenu, rien n'a été fait.
+fn locked<T>(f: impl FnOnce() -> T) -> Option<T> {
     unsafe {
-        let m = CreateMutexW(None, false, w!("Local\\AzuriaS3State")).expect("verrou");
-        WaitForSingleObject(m, 5000); // un verrou abandonné par un processus tué est acquis quand même
-        let out = f();
-        let _ = ReleaseMutex(m);
+        let m = CreateMutexW(None, false, w!("Local\\AzuriaS3State")).ok()?;
+        // Un verrou abandonné par un processus tué est acquis quand même.
+        let out = matches!(WaitForSingleObject(m, 3000), WAIT_OBJECT_0 | WAIT_ABANDONED).then(|| {
+            let out = f();
+            let _ = ReleaseMutex(m);
+            out
+        });
         let _ = CloseHandle(m);
         out
     }
@@ -136,21 +142,23 @@ fn restore(owner: Option<&str>) -> Restored {
         };
         let bars = taskbars();
         if bars.is_empty() {
-            return Restored::NoTaskbar;
+            return Restored::NotYet;
         }
         bars.iter().for_each(|h| show(*h, !hidden.contains(&key(*h))));
         if bars.iter().any(|h| is_visible(*h) == hidden.contains(&key(*h))) {
-            return Restored::NoTaskbar;
+            return Restored::NotYet;
         }
         let _ = std::fs::remove_file(state_file());
         Restored::Done
     })
+    .unwrap_or(Restored::NotYet)
 }
 
 /// Commence une session : répare d'abord celle d'avant si elle a mal fini, puis écrit l'état actuel à notre nom.
 fn begin(owner: &str) -> std::io::Result<()> {
-    if read_state() != Saved::Nothing {
-        restore(None);
+    // Réparation impossible : ne surtout pas écrire par-dessus l'état d'origine, on l'aurait perdu.
+    if read_state() != Saved::Nothing && restore(None) != Restored::Done {
+        return Err(std::io::Error::other("session précédente non réparée"));
     }
     locked(|| {
         let mut text = format!("owner={owner}\n");
@@ -160,6 +168,7 @@ fn begin(owner: &str) -> std::io::Result<()> {
         std::fs::write(&tmp, text)?;
         std::fs::rename(tmp, state_file()) // atomique : jamais un fichier à moitié écrit
     })
+    .unwrap_or_else(|| Err(std::io::Error::other("verrou occupé")))
 }
 
 /// PID et date de création : unique, même si Windows redonne le PID.
@@ -319,7 +328,7 @@ fn guard(azuria: isize, ready: isize, owner: &str) -> Result<()> {
     }
     // Sortie normale : l'état est déjà rendu, ou appartient déjà à une nouvelle Azuria. Explorateur absent : on attend.
     let start = Instant::now();
-    while restore(Some(owner)) == Restored::NoTaskbar && start.elapsed() < Duration::from_secs(60) {
+    while restore(Some(owner)) == Restored::NotYet && start.elapsed() < Duration::from_secs(60) {
         std::thread::sleep(Duration::from_millis(100));
     }
     Ok(())
@@ -476,10 +485,11 @@ fn auto(cycles: usize, explorer: bool) -> bool {
 
     let mut c = start();
     post(CLASS, WM_HANG, 0);
-    std::thread::sleep(Duration::from_millis(200));
+    let answers = || find(CLASS).is_some_and(|h| unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 100, None) }.0 != 0);
+    let hung = wait(3000, || !answers()).is_some(); // vraiment bloquée avant d'appuyer
     press_rescue();
     let rescued = back(3000);
-    check("Azuria bloqué : le raccourci de secours, tapé au clavier, rend la main", rescued.is_some(), format!("{rescued:?} ms"));
+    check("Azuria bloqué : le raccourci de secours, tapé au clavier, rend la main", hung && rescued.is_some(), format!("{rescued:?} ms"));
     let _ = c.kill();
     let _ = c.wait();
     ended();
@@ -490,6 +500,16 @@ fn auto(cycles: usize, explorer: bool) -> bool {
         let code = spawn_shell().wait().ok().and_then(|s| s.code());
         let _ = UnregisterHotKey(None, 99);
         check("raccourci de secours indisponible : Azuria refuse de masquer", taken && code == Some(NO_GUARD) && states() == before && read_state() == Saved::Nothing, format!("{code:?}"));
+    }
+    ended();
+
+    // Verrou tenu par un autre processus : Azuria renonce au lieu de toucher à l'état sans protection.
+    unsafe {
+        let m = CreateMutexW(None, true, w!("Local\\AzuriaS3State")).expect("verrou");
+        let code = spawn_shell().wait().ok().and_then(|s| s.code());
+        let _ = ReleaseMutex(m);
+        let _ = CloseHandle(m);
+        check("verrou d'état occupé : Azuria refuse de masquer", code == Some(NO_GUARD) && states() == before && read_state() == Saved::Nothing, format!("{code:?}"));
     }
     ended();
 
@@ -518,6 +538,18 @@ fn auto(cycles: usize, explorer: bool) -> bool {
     std::fs::write(state_file(), "owner=abc\nhidden=Shell_Tr").unwrap();
     hide_all();
     check("état illisible : tout redevient visible", restore(None) == Restored::Done && states().iter().all(|v| *v), String::new());
+
+    // Réparation d'avant impossible (verrou pris pendant qu'un état existe) : l'état d'origine n'est pas écrasé.
+    std::fs::write(state_file(), "owner=ancienne\nfin\n").unwrap();
+    unsafe {
+        let m = CreateMutexW(None, true, w!("Local\\AzuriaS3State")).expect("verrou");
+        let code = spawn_shell().wait().ok().and_then(|s| s.code());
+        let kept = matches!(read_state(), Saved::Session { owner, .. } if owner == "ancienne");
+        let _ = ReleaseMutex(m);
+        let _ = CloseHandle(m);
+        check("réparation impossible : l'état d'origine est gardé", code == Some(NO_GUARD) && kept, format!("{code:?}"));
+    }
+    restore(None);
 
     let mut c = start();
     taskbars().iter().for_each(|h| show(*h, true));

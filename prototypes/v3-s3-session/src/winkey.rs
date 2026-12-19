@@ -102,9 +102,13 @@ impl Keys {
                     let renew = hook.is_some_and(|h| h.1.elapsed() > Duration::from_secs(60)) && KEY.with(|k| k.borrow().idle());
                     if let Some((h, _)) = hook
                         && (!want_hook || renew)
-                        && UnhookWindowsHookEx(h).is_ok()
                     {
-                        hook = None; // gardé si Windows refuse : on ne prétend jamais l'avoir retiré
+                        match UnhookWindowsHookEx(h) {
+                            Ok(()) => hook = None,
+                            // Windows l'avait déjà retiré de lui-même : il n'existe plus.
+                            Err(e) if e.code() == ERROR_INVALID_HOOK_HANDLE.to_hresult() => hook = None,
+                            Err(_) => {} // gardé : on ne prétend jamais l'avoir retiré
+                        }
                     }
                     if want_hook && hook.is_none() {
                         KEY.with(|k| *k.borrow_mut() = WinKey::resume(|vk| GetAsyncKeyState(vk as i32) < 0));
@@ -164,8 +168,13 @@ fn processes() -> Option<Vec<(u32, String)>> {
             next = Process32NextW(s, &mut e);
         }
         let _ = CloseHandle(s);
+        complete(next).then_some(out)
     }
-    (!out.is_empty()).then_some(out)
+}
+
+/// Une liste interrompue par une erreur n'est pas une liste : le jeu protégé est peut-être dans la partie manquante.
+fn complete(end: Result<()>) -> bool {
+    end.is_err_and(|e| e.code() == ERROR_NO_MORE_FILES.to_hresult())
 }
 
 fn name_of(list: &[(u32, String)], pid: u32) -> Option<&str> {
@@ -185,12 +194,14 @@ fn exe_of(pid: u32) -> String {
 fn fullscreen(h: HWND) -> bool {
     unsafe {
         let (mut r, mut mi) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
-        let _ = GetWindowRect(h, &mut r);
-        let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi);
+        if GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            return true; // dans le doute, on suppose le plein écran
+        }
         let mut class = [0u16; 32];
         let n = GetClassNameW(h, &mut class) as usize;
         let desktop = matches!(String::from_utf16_lossy(&class[..n]).as_str(), "Progman" | "WorkerW");
-        r == mi.rcMonitor && !desktop
+        let m = mi.rcMonitor;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom && !desktop
     }
 }
 
@@ -231,13 +242,16 @@ impl Watcher {
                 let start = Instant::now();
                 let (mode, exe) = if blind { (Mode::Off, "?".into()) } else { mode_now(&policy) };
                 let applied = keys.apply(mode);
-                if !applied {
-                    eprintln!("mode {mode:?} non confirmé par Windows");
-                }
-                if let Ok(mut v) = EVALUATIONS.lock() {
+                if let Ok(mut v) = EVALUATIONS.lock()
+                    && v.len() < v.capacity()
+                {
                     v.push(start.elapsed().as_micros() as u32);
                 }
-                if last != Some((mode, exe.clone())) {
+                // Seul un mode confirmé est annoncé ; sinon on réessaie à la prochaine évaluation, dans la seconde.
+                if !applied {
+                    eprintln!("mode {mode:?} demandé, non confirmé par Windows");
+                    last = None;
+                } else if last != Some((mode, exe.clone())) {
                     on_change(mode, &exe);
                     last = Some((mode, exe));
                 }
@@ -422,7 +436,7 @@ fn auto() -> bool {
     let game = std::env::temp_dir().join("azuria-jeu-protege.exe");
     std::fs::copy(std::env::current_exe().unwrap(), &game).unwrap();
     let rules = r#"{"default":"full","fullscreen":"shortcut_only","games":[{"exe":"azuria-jeu-protege.exe","mode":"off","while_running":true}]}"#;
-    EVALUATIONS.lock().unwrap().clear();
+    EVALUATIONS.lock().unwrap().reserve(100);
     let watcher = Watcher::start(Policy::parse(rules).unwrap(), |_, _| {});
     let hooked = wait(2000, || HOOKED.load(SeqCst));
     let front = unsafe { GetForegroundWindow() };
@@ -433,12 +447,25 @@ fn auto() -> bool {
     let same = unsafe { GetForegroundWindow() } == front;
     checks.push(("jeu protégé lancé en arrière-plan : crochet retiré en moins de 1,5 s", hooked && removed && same && delay < 1500, format!("{delay} ms, premier plan inchangé : {same}")));
     let quiet = (count(), SHORTCUT.load(SeqCst));
-    press(&[VK_CONTROL, VK_MENU, VK_SPACE]);
-    std::thread::sleep(Duration::from_millis(150));
+    for _ in 0..8 {
+        press(&[VK_CONTROL, VK_MENU, VK_SPACE]); // pendant plus de 2 s, donc à travers plusieurs évaluations
+        std::thread::sleep(Duration::from_millis(250));
+    }
     checks.push(("… et Azuria n'écoute plus rien tant qu'il tourne", (count(), SHORTCUT.load(SeqCst)) == quiet, String::new()));
     let _ = child.kill();
     let _ = child.wait();
     checks.push(("jeu fermé : le crochet revient", wait(3000, || HOOKED.load(SeqCst)), String::new()));
+    let mut late = 0;
+    for _ in 0..5 {
+        let mut c = std::process::Command::new(&game).arg("--sleep").spawn().unwrap();
+        late += !wait(1500, || !HOOKED.load(SeqCst)) as usize;
+        let _ = c.kill();
+        let _ = c.wait();
+        late += !wait(1500, || HOOKED.load(SeqCst)) as usize;
+    }
+    checks.push(("cinq lancements et fermetures de suite : toujours suivis", late == 0, late.to_string()));
+    press(&[VK_LWIN]);
+    checks.push(("après ces reprises, Windows seule marche encore", wait(500, || count() == quiet.0 + 1), count().to_string()));
     std::thread::sleep(Duration::from_secs(4));
     drop(watcher);
     checks.push(("surveillance arrêtée : plus de crochet", !HOOKED.load(SeqCst), String::new()));
@@ -446,7 +473,7 @@ fn auto() -> bool {
     let mut eval = EVALUATIONS.lock().unwrap().clone();
     eval.sort();
     let median = eval.get(eval.len() / 2).copied().unwrap_or(u32::MAX) as f64 / 1000.0;
-    checks.push(("coût de la surveillance : moins de 1 % d'un cœur", median < 10.0, format!("{} évaluations, médiane {median:.1} ms, une par seconde, soit {:.2} % d'un cœur", eval.len(), median / 10.0)));
+    checks.push(("durée d'une évaluation des règles : moins de 10 ms", median < 10.0, format!("{} évaluations, médiane {median:.1} ms de temps écoulé (borne haute du CPU), au moins une par seconde", eval.len())));
 
     let ok = checks.iter().all(|c| c.1);
     let lines: Vec<String> = checks.iter().map(|(n, ok, d)| format!("{{\"name\":{n:?},\"ok\":{ok},\"detail\":{d:?}}}")).collect();
@@ -462,5 +489,24 @@ fn main() {
         Some("--sleep") => std::thread::sleep(Duration::from_secs(60)),
         Some("--auto") => std::process::exit(if auto() { 0 } else { 1 }),
         _ => eprintln!("winkey --watch [regles.json] | --auto"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_finished_list_counts() {
+        assert!(complete(Err(ERROR_NO_MORE_FILES.to_hresult().into())));
+        assert!(!complete(Err(ERROR_ACCESS_DENIED.to_hresult().into())));
+        assert!(!complete(Err(ERROR_BAD_LENGTH.to_hresult().into())));
+        assert!(!complete(Ok(())));
+    }
+
+    #[test]
+    fn the_real_list_contains_this_process() {
+        let list = processes().expect("liste complète");
+        assert!(name_of(&list, std::process::id()).is_some());
     }
 }
