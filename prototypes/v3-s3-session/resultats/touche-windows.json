@@ -3,12 +3,17 @@
 {"name":"Windows seule, 20 fois : launcher demandé 20 fois","ok":true,"detail":"20"},
 {"name":"le menu Démarrer ne s'ouvre jamais","ok":true,"detail":"0"},
 {"name":"touche Windows droite","ok":true,"detail":"21"},
-{"name":"la touche n'est jamais laissée enfoncée","ok":true,"detail":"false"},
-{"name":"Win+R reste celui de Windows","ok":true,"detail":"boîte Exécuter : true"},
+{"name":"aucune touche laissée enfoncée, vérifié après chaque appui","ok":true,"detail":"0"},
+{"name":"Win+R reste celui de Windows","ok":true,"detail":"nouvelle boîte Exécuter : true"},
 {"name":"Ctrl+Alt+Espace marche avec le crochet","ok":true,"detail":""},
 {"name":"… et sans aucun crochet","ok":true,"detail":""},
 {"name":"crochet retiré : Windows retrouve sa touche","ok":true,"detail":"true"},
 {"name":"mode « off » : Azuria n'écoute plus rien","ok":true,"detail":""},
-{"name":"coût du crochet par touche : p99 < 1 ms","ok":true,"detail":"n=4000 p50=0.2 µs p99=0.3 µs max=5.6 µs"},
-{"name":"à la sortie, Windows retrouve sa touche","ok":true,"detail":"true"}
+{"name":"durée dans le crochet (hors chaîne suivante), ouvertures comprises : max < 5 ms","ok":true,"detail":"n=4250 p50=0.1 µs p99=75.1 µs max=355.3 µs"},
+{"name":"à la sortie, Windows retrouve sa touche","ok":true,"detail":"true"},
+{"name":"jeu protégé lancé en arrière-plan : crochet retiré en moins de 1,5 s","ok":true,"detail":"993 ms, premier plan inchangé : true"},
+{"name":"… et Azuria n'écoute plus rien tant qu'il tourne","ok":true,"detail":""},
+{"name":"jeu fermé : le crochet revient","ok":true,"detail":""},
+{"name":"surveillance arrêtée : plus de crochet","ok":true,"detail":""},
+{"name":"coût de la surveillance : moins de 1 % d'un cœur","ok":true,"detail":"6 évaluations, médiane 5.6 ms, une par seconde, soit 0.56 % d'un cœur"}
 ]}

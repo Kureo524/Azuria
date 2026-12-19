@@ -24,8 +24,12 @@ jobs:
         shell: pwsh
         run: |
           Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, StartTime
-          ./target/release/recovery.exe --auto 40 --explorer | Tee-Object recovery-ci.json
-          if ($LASTEXITCODE) { throw "recovery failed" }
+          # Pas de tube : l'Explorateur relance ne doit pas pouvoir retenir la sortie.
+          $p = Start-Process ./target/release/recovery.exe '--auto 40 --explorer' -PassThru -RedirectStandardOutput recovery-ci.json -RedirectStandardError recovery-ci.log
+          $null = $p.Handle
+          $done = $p.WaitForExit(420000)
+          Get-Content recovery-ci.log, recovery-ci.json
+          if (-not $done -or $p.ExitCode) { throw "recovery failed" }
       - name: Windows key
         if: always()
         shell: pwsh
@@ -36,4 +40,4 @@ jobs:
         if: always()
         with:
           name: s3-results
-          path: prototypes/v3-s3-session/*-ci.json
+          path: prototypes/v3-s3-session/*-ci.*

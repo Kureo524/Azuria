@@ -20,10 +20,25 @@ pub enum Verdict {
 pub struct WinKey {
     held: Option<u16>,
     alone: bool,
-    others: Vec<u16>, // touches déjà enfoncées quand Windows arrive (Ctrl, Alt…)
+    down: [u64; 4], // touches enfoncées (un bit par code) : taille fixe, aucune allocation dans le crochet
 }
 
 impl WinKey {
+    /// Reprend après une pause du crochet : `pressed` dit quelles touches sont enfoncées en ce moment.
+    pub fn resume(pressed: impl Fn(u16) -> bool) -> Self {
+        let mut k = Self::default();
+        (1..256).filter(|vk| pressed(*vk)).for_each(|vk| k.set(vk, true));
+        k
+    }
+    fn set(&mut self, vk: u16, down: bool) {
+        let (word, bit) = ((vk as usize & 255) / 64, 1u64 << (vk % 64));
+        if down { self.down[word] |= bit } else { self.down[word] &= !bit }
+    }
+    /// Plus aucune touche enfoncée : moment sûr pour réinstaller le crochet.
+    pub fn idle(&self) -> bool {
+        self.held.is_none() && self.down == [0; 4]
+    }
+
     /// `ours` : événement envoyé par Azuria lui-même. Les entrées d'autres logiciels (bureau à distance, clavier
     /// virtuel, accessibilité) comptent comme celles de l'utilisateur.
     pub fn on_key(&mut self, vk: u16, down: bool, ours: bool) -> Verdict {
@@ -36,7 +51,7 @@ impl WinKey {
                 match self.held {
                     None => {
                         self.held = Some(vk);
-                        self.alone = self.others.is_empty();
+                        self.alone = self.down == [0; 4];
                     }
                     Some(h) if h != vk => self.alone = false, // les deux touches Windows ensemble
                     Some(_) => {}                             // répétition automatique
@@ -52,22 +67,16 @@ impl WinKey {
             }
             (false, true) => {
                 self.alone = false;
-                if !self.others.contains(&vk) {
-                    self.others.push(vk);
-                }
+                self.set(vk, true);
                 Verdict::Pass
             }
             (false, false) => {
-                self.others.retain(|k| *k != vk);
+                self.set(vk, false);
                 Verdict::Pass
             }
         }
     }
 
-    /// Après une pause du crochet (jeu, verrouillage), l'état connu est faux : on repart de zéro.
-    pub fn reset(&mut self) {
-        *self = Self::default();
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -82,6 +91,7 @@ pub enum Mode {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)] // « while_runing » serait une protection perdue en silence
 pub struct Rule {
     pub exe: String,
     pub mode: Mode,
@@ -104,27 +114,38 @@ pub struct Policy {
     pub games: Vec<Rule>,
 }
 
+/// Ce qu'on sait de l'écran et des processus. `None` : Windows n'a pas répondu, on ne sait pas.
 pub struct Context<'a> {
-    pub foreground: &'a str,
+    pub foreground: Option<&'a str>,
     pub fullscreen: bool,
-    pub running: &'a [String],
+    pub running: Option<&'a [String]>,
 }
 
 impl Policy {
     pub fn parse(json: &str) -> Result<Self, String> {
-        serde_json::from_str(json).map_err(|e| format!("règles de touches invalides : {e}"))
+        let p: Self = serde_json::from_str(json).map_err(|e| format!("règles de touches invalides : {e}"))?;
+        for list in [&p.apps, &p.games] {
+            for (i, r) in list.iter().enumerate() {
+                if list[..i].iter().any(|o| o.exe.eq_ignore_ascii_case(&r.exe)) {
+                    return Err(format!("règles de touches invalides : {} apparaît deux fois", r.exe));
+                }
+            }
+        }
+        Ok(p)
     }
 
     pub fn decide(&self, c: &Context) -> Mode {
         let is = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+        // Dans le doute, on s'abstient : un jeu protégé est peut-être là.
+        let (Some(running), Some(foreground)) = (c.running, c.foreground) else { return Mode::Off };
         // Un jeu protégé en cours d'exécution l'emporte sur tout : même une règle d'application ne remet pas le crochet.
-        let running = self.games.iter().filter(|r| r.while_running && c.running.iter().any(|p| is(p, &r.exe)));
-        let floor = running.map(|r| r.mode).max_by_key(|m| *m as u8);
+        let protected = self.games.iter().filter(|r| r.while_running && running.iter().any(|p| is(p, &r.exe)));
+        let floor = protected.map(|r| r.mode).max_by_key(|m| *m as u8);
         let here = self
             .apps
             .iter()
             .chain(&self.games)
-            .find(|r| is(&r.exe, c.foreground))
+            .find(|r| is(&r.exe, foreground))
             .map(|r| r.mode)
             .unwrap_or(if c.fullscreen { self.fullscreen } else { self.default });
         // Le mode le plus discret gagne (Full < ShortcutOnly < Off).
@@ -184,8 +205,17 @@ mod tests {
         assert_eq!(k.on_key(VK_LWIN, true, true), Verdict::Pass);
         assert_eq!(k.on_key(VK_LWIN, false, true), Verdict::Pass);
         assert_eq!(k.on_key(VK_LWIN, false, false), Verdict::Pass); // appui vu par personne
-        k.on_key(CTRL, true, false);
-        k.reset();
+    }
+
+    #[test]
+    fn resuming_knows_the_keys_already_held() {
+        // Ctrl tenu pendant un changement de fenêtre, puis Windows : ce n'est pas « Windows seule ».
+        let mut k = WinKey::resume(|vk| vk == CTRL);
+        assert!(!k.idle());
+        k.on_key(VK_LWIN, true, false);
+        assert_eq!(k.on_key(VK_LWIN, false, false), Verdict::Pass);
+        k.on_key(CTRL, false, false);
+        assert!(k.idle());
         k.on_key(VK_LWIN, true, false);
         assert_eq!(k.on_key(VK_LWIN, false, false), Verdict::OpenLauncher { key: VK_LWIN });
     }
@@ -195,7 +225,7 @@ mod tests {
     }
     fn decide(foreground: &str, fullscreen: bool, running: &[&str]) -> Mode {
         let running: Vec<String> = running.iter().map(|s| s.to_string()).collect();
-        policy().decide(&Context { foreground, fullscreen, running: &running })
+        policy().decide(&Context { foreground: Some(foreground), fullscreen, running: Some(&running) })
     }
 
     #[test]
@@ -207,7 +237,10 @@ mod tests {
     #[test]
     fn a_protected_game_removes_the_hook_even_in_the_background() {
         assert_eq!(decide("league of legends.EXE", true, &[]), Mode::Off);
-        assert_eq!(decide("firefox.exe", false, &["League of Legends.exe"]), Mode::ShortcutOnly.max(Mode::Off));
+        assert_eq!(decide("firefox.exe", false, &["League of Legends.exe"]), Mode::Off);
+        // Dès le client Riot, donc plusieurs secondes avant le jeu : pas de course au démarrage.
+        assert_eq!(decide("firefox.exe", false, &["RiotClientServices.exe"]), Mode::ShortcutOnly);
+        assert_eq!(decide("vlc.exe", true, &["LeagueClient.exe"]), Mode::ShortcutOnly);
         assert_eq!(decide("mstsc.exe", false, &["VALORANT-Win64-Shipping.exe"]), Mode::Off);
     }
 
@@ -218,15 +251,21 @@ mod tests {
     }
 
     #[test]
+    fn not_knowing_means_no_hook() {
+        let none: &[String] = &[];
+        for (foreground, running) in [(None, Some(none)), (Some("firefox.exe"), None), (None, None)] {
+            assert_eq!(policy().decide(&Context { foreground, fullscreen: false, running }), Mode::Off);
+        }
+    }
+
+    #[test]
     fn invalid_rules_are_an_error() {
+        let rules = |games: &str| Policy::parse(&format!(r#"{{"default":"full","fullscreen":"off","games":[{games}]}}"#));
+        assert!(rules(r#"{"exe":"a.exe","mode":"off","while_running":true}"#).is_ok());
+        assert!(rules(r#"{"exe":"a.exe","mode":"off","while_runing":true}"#).is_err());
+        assert!(rules(r#"{"exe":"a.exe","mode":"off"},{"exe":"A.EXE","mode":"full"}"#).is_err());
         assert!(Policy::parse(r#"{"default":"full"}"#).is_err());
         assert!(Policy::parse(r#"{"default":"full","fullscreen":"nope"}"#).is_err());
         assert!(Policy::parse(r#"{"default":"full","fullscreen":"off","typo":1}"#).is_err());
-    }
-
-    impl Mode {
-        fn max(self, o: Mode) -> Mode {
-            if self as u8 >= o as u8 { self } else { o }
-        }
     }
 }

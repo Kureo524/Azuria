@@ -4,23 +4,25 @@
 //! Trois protections, de la plus rapide à la plus lente :
 //!   1. Azuria rend les barres en sortant (sortie normale, fin de session Windows) ;
 //!   2. un gardien, processus séparé, les rend si Azuria meurt, et tient le raccourci de secours si Azuria se bloque.
-//!      Azuria et le gardien se surveillent : si le gardien meurt, Azuria en relance un ;
-//!   3. l'état d'avant est écrit sur le disque : si les deux meurent ensemble, le prochain lancement (ou `--restore`)
-//!      répare.
+//!      Azuria ne masque rien tant que le gardien n'a pas confirmé qu'il est prêt, raccourci compris ;
+//!   3. l'état d'avant est sur le disque, avec son propriétaire : si les deux meurent ensemble, le prochain lancement ou
+//!      `--restore` répare. Il n'y a pas de réparation automatique dans ce cas.
 //!
 //!   recovery.exe --auto [cycles]        banc, JSON en sortie ; `--explorer` ajoute le redémarrage de l'Explorateur
 //!   recovery.exe --restore              secours manuel
-//! Modes internes : --shell, --guard <pid>.
+//! Modes internes : --shell, --guard <handle Azuria> <handle événement> <propriétaire>.
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
@@ -28,6 +30,8 @@ const CLASS: PCWSTR = w!("AzuriaS3Shell");
 const GUARD_CLASS: PCWSTR = w!("AzuriaS3Guard");
 const WM_HANG: u32 = WM_APP + 1;
 const RESCUE: i32 = 1;
+const ALREADY_RUNNING: i32 = 5;
+const NO_GUARD: i32 = 6;
 
 fn taskbars() -> Vec<HWND> {
     let mut v = Vec::new();
@@ -43,6 +47,21 @@ fn taskbars() -> Vec<HWND> {
     }
     v
 }
+
+/// Identité d'une barre qui survit à un redémarrage de l'Explorateur : sa classe et son écran, jamais son HWND, que
+/// Windows peut redonner à une autre fenêtre.
+fn key(h: HWND) -> String {
+    let mut class = [0u16; 64];
+    let mut mi = MONITORINFOEXW::default();
+    mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    unsafe {
+        let n = GetClassNameW(h, &mut class) as usize;
+        let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi as *mut _ as *mut MONITORINFO);
+        let end = mi.szDevice.iter().position(|c| *c == 0).unwrap_or(0);
+        format!("{}|{}", String::from_utf16_lossy(&class[..n]), String::from_utf16_lossy(&mi.szDevice[..end]))
+    }
+}
+
 fn is_visible(h: HWND) -> bool {
     unsafe { IsWindowVisible(h) }.as_bool()
 }
@@ -58,42 +77,112 @@ fn hide_all() {
 
 // --- État d'avant, sur le disque --------------------------------------------------------------------------------------
 
+#[derive(Debug, PartialEq)]
+enum Saved {
+    Nothing,
+    Corrupt,
+    Session { owner: String, hidden: Vec<String> },
+}
+
+#[derive(Debug, PartialEq)]
+enum Restored {
+    Done,
+    /// L'état appartient à une autre session d'Azuria : ce n'est pas à nous d'y toucher.
+    NotMine,
+    /// Pas de barre à rendre (l'Explorateur est absent) : l'état est gardé, il faut réessayer.
+    NoTaskbar,
+}
+
 fn state_file() -> PathBuf {
     std::env::temp_dir().join("azuria-s3-etat.txt")
 }
 
-/// Poignées des barres qui étaient **déjà** masquées avant Azuria. Écrit avant de toucher à quoi que ce soit, et jamais
-/// remplacé tant qu'une session n'a pas été rendue : sinon on prendrait nos barres masquées pour l'état d'origine.
-fn save_state() -> std::io::Result<()> {
-    if state_file().exists() {
-        return Ok(());
+/// Un seul processus à la fois lit, rend et efface l'état.
+fn locked<T>(f: impl FnOnce() -> T) -> T {
+    unsafe {
+        let m = CreateMutexW(None, false, w!("Local\\AzuriaS3State")).expect("verrou");
+        WaitForSingleObject(m, 5000); // un verrou abandonné par un processus tué est acquis quand même
+        let out = f();
+        let _ = ReleaseMutex(m);
+        let _ = CloseHandle(m);
+        out
     }
-    let hidden: Vec<String> = taskbars().into_iter().filter(|h| !is_visible(*h)).map(|h| (h.0 as isize).to_string()).collect();
-    let tmp = state_file().with_extension("tmp");
-    std::fs::write(&tmp, hidden.join("\n"))?;
-    std::fs::rename(tmp, state_file()) // atomique : jamais un fichier à moitié écrit
 }
 
-/// Idempotent. Sans fichier (perdu, illisible), on montre tout : le choix sûr.
-fn restore() {
-    let text = std::fs::read_to_string(state_file()).unwrap_or_default();
-    let hidden: Vec<isize> = text.lines().filter_map(|l| l.parse().ok()).collect();
-    for h in taskbars() {
-        show(h, !hidden.contains(&(h.0 as isize)));
+fn read_state() -> Saved {
+    let Ok(text) = std::fs::read_to_string(state_file()) else {
+        return if state_file().exists() { Saved::Corrupt } else { Saved::Nothing };
+    };
+    let mut lines = text.lines();
+    match (lines.next().and_then(|l| l.strip_prefix("owner=")), text.ends_with("fin\n")) {
+        (Some(owner), true) => {
+            let hidden = lines.filter_map(|l| l.strip_prefix("hidden=").map(String::from)).collect();
+            Saved::Session { owner: owner.into(), hidden }
+        }
+        _ => Saved::Corrupt,
     }
-    let _ = std::fs::remove_file(state_file());
+}
+
+/// Rend les barres. Un état illisible compte comme « tout était visible » : le choix sûr. L'état n'est effacé qu'une fois
+/// le résultat vérifié.
+fn restore(owner: Option<&str>) -> Restored {
+    locked(|| {
+        let saved = read_state();
+        let hidden = match &saved {
+            Saved::Session { owner: o, .. } if owner.is_some_and(|mine| mine != o) => return Restored::NotMine,
+            Saved::Nothing if owner.is_some() => return Restored::NotMine, // déjà rendu
+            Saved::Session { hidden, .. } => hidden.clone(),
+            _ => Vec::new(),
+        };
+        let bars = taskbars();
+        if bars.is_empty() {
+            return Restored::NoTaskbar;
+        }
+        bars.iter().for_each(|h| show(*h, !hidden.contains(&key(*h))));
+        if bars.iter().any(|h| is_visible(*h) == hidden.contains(&key(*h))) {
+            return Restored::NoTaskbar;
+        }
+        let _ = std::fs::remove_file(state_file());
+        Restored::Done
+    })
+}
+
+/// Commence une session : répare d'abord celle d'avant si elle a mal fini, puis écrit l'état actuel à notre nom.
+fn begin(owner: &str) -> std::io::Result<()> {
+    if read_state() != Saved::Nothing {
+        restore(None);
+    }
+    locked(|| {
+        let mut text = format!("owner={owner}\n");
+        taskbars().into_iter().filter(|h| !is_visible(*h)).for_each(|h| text += &format!("hidden={}\n", key(h)));
+        text += "fin\n";
+        let tmp = state_file().with_extension("tmp");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(tmp, state_file()) // atomique : jamais un fichier à moitié écrit
+    })
+}
+
+/// PID et date de création : unique, même si Windows redonne le PID.
+fn my_id() -> String {
+    let (mut c, mut e, mut k, mut u) = Default::default();
+    let _ = unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
+    format!("{}-{:x}{:08x}", std::process::id(), c.dwHighDateTime, c.dwLowDateTime)
 }
 
 // --- « Azuria » ---------------------------------------------------------------------------------------------------------
 
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+static STOPPING: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn shell_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         // L'Explorateur vient de redémarrer : ses barres sont neuves, et visibles.
-        _ if m != 0 && m == TASKBAR_CREATED.load(SeqCst) => hide_all(),
+        _ if m != 0 && m == TASKBAR_CREATED.load(SeqCst) && !STOPPING.load(SeqCst) => hide_all(),
         WM_QUERYENDSESSION => return LRESULT(1),
-        WM_ENDSESSION if w.0 != 0 => restore(),
+        WM_ENDSESSION if w.0 != 0 => {
+            STOPPING.store(true, SeqCst); // d'abord : plus rien ne doit masquer à nouveau
+            restore(Some(&my_id()));
+        }
         WM_CLOSE => unsafe { PostQuitMessage(0) },
         WM_HANG => std::thread::sleep(Duration::from_secs(60)),
         _ => return unsafe { DefWindowProcW(h, m, w, l) },
@@ -102,7 +191,7 @@ unsafe extern "system" fn shell_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
 }
 
 unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
-    if object == OBJID_WINDOW.0 && taskbars().contains(&h) {
+    if object == OBJID_WINDOW.0 && !STOPPING.load(SeqCst) && taskbars().contains(&h) {
         show(h, false); // remplace le sondage à 100 ms du premier spike
     }
 }
@@ -116,21 +205,55 @@ fn window(class: PCWSTR, proc_: WNDPROC) -> Result<HWND> {
     }
 }
 
-fn spawn_guard() -> std::io::Result<Child> {
-    Command::new(std::env::current_exe()?).args(["--guard", &std::process::id().to_string()]).stdout(Stdio::null()).spawn()
+/// Lance un gardien et attend sa confirmation. Il reçoit un handle hérité d'Azuria, pas un PID que Windows pourrait
+/// redonner à un autre processus, avec les seuls droits d'attendre et d'arrêter.
+fn spawn_guard(owner: &str) -> Option<Child> {
+    unsafe {
+        let me = GetCurrentProcess();
+        let mut azuria = HANDLE::default();
+        DuplicateHandle(me, me, me, &mut azuria, (PROCESS_SYNCHRONIZE | PROCESS_TERMINATE).0, true, DUPLICATE_HANDLE_OPTIONS(0)).ok()?;
+        let inherit = windows::Win32::Security::SECURITY_ATTRIBUTES { nLength: size_of::<windows::Win32::Security::SECURITY_ATTRIBUTES>() as u32, bInheritHandle: true.into(), ..Default::default() };
+        let ready = CreateEventW(Some(&inherit), true, false, None).ok()?;
+        let child = Command::new(std::env::current_exe().ok()?)
+            .args(["--guard", &(azuria.0 as isize).to_string(), &(ready.0 as isize).to_string(), owner])
+            .stdout(Stdio::null())
+            .spawn();
+        let confirmed = child.is_ok() && WaitForSingleObject(ready, 3000) == WAIT_OBJECT_0;
+        let _ = CloseHandle(ready);
+        let _ = CloseHandle(azuria);
+        match child {
+            Ok(c) if confirmed => Some(c),
+            Ok(mut c) => {
+                let _ = c.kill();
+                None
+            }
+            Err(_) => None,
+        }
+    }
 }
 
-fn shell() -> Result<()> {
-    save_state().expect("état d'avant");
-    let mut guard = spawn_guard().expect("gardien");
+fn shell() -> i32 {
+    unsafe {
+        // Une seule Azuria par session Windows. Le verrou d'une Azuria tuée est abandonné, donc repris.
+        let Ok(instance) = CreateMutexW(None, false, w!("Local\\AzuriaS3Instance")) else { return ALREADY_RUNNING };
+        if WaitForSingleObject(instance, 0) == WAIT_TIMEOUT {
+            return ALREADY_RUNNING;
+        }
+    }
+    let id = my_id();
+    if begin(&id).is_err() {
+        return NO_GUARD; // pas d'état d'avant sûr : on ne masque rien
+    }
+    let Some(mut guard) = spawn_guard(&id) else {
+        restore(Some(&id));
+        return NO_GUARD; // pas de gardien prêt : on ne masque rien
+    };
     unsafe {
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), SeqCst);
-        // Le gardien doit être prêt avant qu'on masque quoi que ce soit.
-        let ready = Instant::now();
-        while FindWindowW(GUARD_CLASS, None).is_err() && ready.elapsed() < Duration::from_secs(3) {
-            std::thread::sleep(Duration::from_millis(2));
+        if window(CLASS, Some(shell_proc)).is_err() {
+            restore(Some(&id));
+            return NO_GUARD;
         }
-        let _hwnd = window(CLASS, Some(shell_proc))?;
         let hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT);
         hide_all();
         let mut msg = MSG::default();
@@ -139,7 +262,10 @@ fn shell() -> Result<()> {
             // Dort jusqu'à un message, ou la mort du gardien : aucun réveil périodique.
             if MsgWaitForMultipleObjects(Some(&[handle]), false, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 {
                 let _ = guard.wait();
-                guard = spawn_guard().expect("gardien relancé");
+                match spawn_guard(&id) {
+                    Some(g) => guard = g,
+                    None => break 'run, // plus de protection possible : on rend la main à Windows
+                }
             }
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if msg.message == WM_QUIT {
@@ -148,46 +274,53 @@ fn shell() -> Result<()> {
                 DispatchMessageW(&msg);
             }
         }
+        STOPPING.store(true, SeqCst);
         let _ = UnhookWinEvent(hook);
     }
-    restore();
-    Ok(())
+    restore(Some(&id));
+    0
 }
 
 // --- Gardien -------------------------------------------------------------------------------------------------------------
 
 static WATCHED: AtomicIsize = AtomicIsize::new(0);
-static RESCUED: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn guard_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if m == WM_HOTKEY && w.0 as i32 == RESCUE {
-        // Raccourci de secours (Ctrl+Alt+Maj+F12) : Azuria ne répond plus, on l'arrête. La suite est la même qu'un crash.
-        RESCUED.store(true, SeqCst);
+        // Azuria ne répond plus : on l'arrête. La suite est la même qu'après un crash.
         let _ = unsafe { TerminateProcess(HANDLE(WATCHED.load(SeqCst) as _), 3) };
         return LRESULT(0);
     }
     unsafe { DefWindowProcW(h, m, w, l) }
 }
 
-fn guard(pid: u32) -> Result<()> {
+fn guard(azuria: isize, ready: isize, owner: &str) -> Result<()> {
     unsafe {
-        let azuria = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid);
-        if let Ok(azuria) = azuria {
-            WATCHED.store(azuria.0 as isize, SeqCst);
-            let hwnd = window(GUARD_CLASS, Some(guard_proc))?;
-            let _ = RegisterHotKey(Some(hwnd), RESCUE, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_F12.0 as u32);
-            let mut msg = MSG::default();
-            while MsgWaitForMultipleObjects(Some(&[azuria]), false, INFINITE, QS_ALLINPUT) != WAIT_OBJECT_0 {
-                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                    DispatchMessageW(&msg);
-                }
+        let azuria = HANDLE(azuria as _);
+        WATCHED.store(azuria.0 as isize, SeqCst);
+        let hwnd = window(GUARD_CLASS, Some(guard_proc))?;
+        // Ctrl+Alt+Maj+Retour arrière (F12 est réservée aux débogueurs). Sans lui, pas de confirmation : Azuria ne masque
+        // rien. Un gardien remplacé peut mettre un instant à libérer le raccourci.
+        let start = Instant::now();
+        while let Err(e) = RegisterHotKey(Some(hwnd), RESCUE, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_BACK.0 as u32) {
+            if start.elapsed() > Duration::from_secs(2) {
+                return Err(e);
             }
-            let _ = CloseHandle(azuria);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        SetEvent(HANDLE(ready as _))?;
+        let _ = CloseHandle(HANDLE(ready as _));
+        let mut msg = MSG::default();
+        while MsgWaitForMultipleObjects(Some(&[azuria]), false, INFINITE, QS_ALLINPUT) != WAIT_OBJECT_0 {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&msg);
+            }
         }
     }
-    // Sortie normale : Azuria a déjà tout rendu et retiré le fichier.
-    if state_file().exists() {
-        restore();
+    // Sortie normale : l'état est déjà rendu, ou appartient déjà à une nouvelle Azuria. Explorateur absent : on attend.
+    let start = Instant::now();
+    while restore(Some(owner)) == Restored::NoTaskbar && start.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(100));
     }
     Ok(())
 }
@@ -211,21 +344,29 @@ fn hidden() -> bool {
 fn find(class: PCWSTR) -> Option<HWND> {
     unsafe { FindWindowW(class, None) }.ok()
 }
-fn kill_window_process(class: PCWSTR) {
-    if let Some(h) = find(class) {
-        unsafe {
-            let mut pid = 0;
-            GetWindowThreadProcessId(h, Some(&mut pid));
-            if let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, pid) {
+fn pid_of(h: HWND) -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    pid
+}
+/// Handle ouvert d'avance, pour tuer deux processus à quelques microsecondes d'écart.
+fn killer(pid: u32) -> impl FnOnce() {
+    let p = unsafe { OpenProcess(PROCESS_TERMINATE, false, pid) };
+    move || {
+        if let Ok(p) = p {
+            unsafe {
                 let _ = TerminateProcess(p, 9);
                 let _ = CloseHandle(p);
             }
         }
     }
 }
+fn spawn_shell() -> Child {
+    Command::new(std::env::current_exe().unwrap()).arg("--shell").stdout(Stdio::null()).spawn().unwrap()
+}
 fn start() -> Child {
-    let c = Command::new(std::env::current_exe().unwrap()).arg("--shell").stdout(Stdio::null()).spawn().unwrap();
-    assert!(wait(5000, || hidden() && find(CLASS).is_some()).is_some(), "les barres ne se masquent pas");
+    let c = spawn_shell();
+    assert!(wait(6000, || hidden() && find(CLASS).is_some_and(|h| pid_of(h) == c.id())).is_some(), "Azuria ne démarre pas");
     c
 }
 fn post(class: PCWSTR, m: u32, w: usize) {
@@ -233,18 +374,33 @@ fn post(class: PCWSTR, m: u32, w: usize) {
         let _ = unsafe { PostMessageW(Some(h), m, WPARAM(w), LPARAM(0)) };
     }
 }
+/// Le raccourci de secours, tapé pour de vrai.
+fn press_rescue() {
+    let keys = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_BACK];
+    let input = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
+    };
+    let all: Vec<INPUT> = keys.iter().map(|k| input(*k, false)).chain(keys.iter().rev().map(|k| input(*k, true))).collect();
+    for i in all {
+        unsafe { SendInput(&[i], size_of::<INPUT>() as i32) };
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
 
 fn auto(cycles: usize, explorer: bool) -> bool {
-    restore();
-    let before = states();
     let mut checks: Vec<(String, bool, String)> = Vec::new();
-    let mut check = |n: &str, ok: bool, d: String| checks.push((n.into(), ok, d));
-    let back = |ms| wait(ms, || states() == before && !state_file().exists());
-    let ended = || wait(3000, || find(GUARD_CLASS).is_none()).is_some();
+    let mut check = |n: &str, ok: bool, d: String| {
+        eprintln!("{} {n} | {d}", if ok { "ok" } else { "KO" });
+        checks.push((n.into(), ok, d));
+    };
+    check("aucune session Azuria au départ", read_state() == Saved::Nothing && find(CLASS).is_none(), format!("{:?}", read_state()));
+    let before = states();
+    let back = |ms| wait(ms, || states() == before && read_state() == Saved::Nothing);
+    let ended = || wait(4000, || find(GUARD_CLASS).is_none() && find(CLASS).is_none()).is_some();
     check("des barres visibles au départ", before.contains(&true), format!("{before:?}"));
 
-    let mut normal = Vec::new();
-    let mut crash = Vec::new();
+    let (mut normal, mut crash) = (Vec::new(), Vec::new());
     for i in 0..cycles {
         let mut c = start();
         if i % 2 == 0 {
@@ -266,125 +422,151 @@ fn auto(cycles: usize, explorer: bool) -> bool {
     check("Azuria tué : le gardien rend l'état d'avant", crash.len() == cycles / 2, stats(&mut crash));
 
     let mut c = start();
-    let first = find(GUARD_CLASS);
-    kill_window_process(GUARD_CLASS);
-    let again = wait(3000, || find(GUARD_CLASS).is_some_and(|h| Some(h) != first));
+    let mut second = spawn_shell();
+    let code = second.wait().ok().and_then(|s| s.code());
+    check("seconde Azuria : refusée, sans rien toucher", code == Some(ALREADY_RUNNING) && hidden() && read_state() != Saved::Nothing, format!("{code:?}"));
+
+    let first = find(GUARD_CLASS).map(pid_of);
+    killer(first.unwrap_or(0))();
+    let again = wait(5000, || find(GUARD_CLASS).map(pid_of).is_some_and(|p| Some(p) != first));
     check("gardien tué : Azuria en relance un, barres toujours masquées", again.is_some() && hidden(), format!("{again:?} ms"));
+    std::thread::sleep(Duration::from_millis(300));
     let _ = c.kill();
     check("… et le nouveau gardien protège bien", back(3000).is_some(), String::new());
     let _ = c.wait();
     ended();
 
-    let mut c = start();
-    // Le gardien d'abord, puis Azuria avant qu'il ait pu en relancer un.
-    unsafe {
-        let mut pid = 0;
-        GetWindowThreadProcessId(find(GUARD_CLASS).unwrap_or_default(), Some(&mut pid));
-        if let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, pid) {
-            let _ = TerminateProcess(p, 9);
-            let _ = c.kill();
-            let _ = CloseHandle(p);
-        }
+    // Crash suivi d'un relancement immédiat : l'ancien gardien et la nouvelle Azuria se croisent.
+    let mut crossed = 0;
+    for _ in 0..20 {
+        let mut c = start();
+        let _ = c.kill();
+        let _ = c.wait();
+        let mut d = start();
+        std::thread::sleep(Duration::from_millis(60)); // l'ancien gardien a fini
+        crossed += (hidden() && matches!(read_state(), Saved::Session { .. })) as usize;
+        post(CLASS, WM_CLOSE, 0);
+        back(3000);
+        let _ = d.wait();
+        ended();
     }
-    let _ = c.wait();
-    std::thread::sleep(Duration::from_millis(500));
-    let stranded = hidden();
-    let survivor = find(GUARD_CLASS).is_some();
-    let mut c = start(); // relance : l'état d'avant vient du fichier, pas des barres masquées
+    check("crash puis relancement immédiat, 20 fois : l'ancien gardien ne défait pas la nouvelle session", crossed == 20, crossed.to_string());
+
+    let mut stranded = false;
+    for _ in 0..10 {
+        let mut c = start();
+        let (a, b) = (killer(find(GUARD_CLASS).map_or(0, pid_of)), killer(c.id()));
+        a();
+        b();
+        let _ = c.wait();
+        std::thread::sleep(Duration::from_millis(400));
+        stranded = hidden() && find(GUARD_CLASS).is_none();
+        if stranded {
+            break;
+        }
+        ended();
+        restore(None);
+    }
+    check("les deux tués ensemble : les barres restent masquées (limite assumée)", stranded, String::new());
+    let mut c = start(); // répare d'abord : l'état d'avant vient du fichier, pas des barres masquées
     post(CLASS, WM_CLOSE, 0);
-    let repaired = back(3000);
+    check("… et le lancement suivant répare", back(3000).is_some(), String::new());
     let _ = c.wait();
-    check("les deux tués ensemble : le lancement suivant répare", repaired.is_some(), format!("barres restées masquées entre-temps : {stranded}, gardien relancé de justesse : {survivor}"));
     ended();
 
     let mut c = start();
     post(CLASS, WM_HANG, 0);
     std::thread::sleep(Duration::from_millis(200));
-    post(GUARD_CLASS, WM_HOTKEY, RESCUE as usize);
+    press_rescue();
     let rescued = back(3000);
-    check("Azuria bloqué : le raccourci de secours rend la main", rescued.is_some(), format!("{rescued:?} ms"));
+    check("Azuria bloqué : le raccourci de secours, tapé au clavier, rend la main", rescued.is_some(), format!("{rescued:?} ms"));
     let _ = c.kill();
     let _ = c.wait();
     ended();
 
-    let mut c = start();
+    // Raccourci de secours déjà pris par un autre logiciel : pas de gardien prêt, donc rien n'est masqué.
     unsafe {
-        if let Some(h) = find(CLASS) {
-            SendMessageTimeoutW(h, WM_ENDSESSION, WPARAM(1), LPARAM(0), SMTO_ABORTIFHUNG, 2000, None);
-        }
+        let taken = RegisterHotKey(None, 99, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_BACK.0 as u32).is_ok();
+        let code = spawn_shell().wait().ok().and_then(|s| s.code());
+        let _ = UnregisterHotKey(None, 99);
+        check("raccourci de secours indisponible : Azuria refuse de masquer", taken && code == Some(NO_GUARD) && states() == before && read_state() == Saved::Nothing, format!("{code:?}"));
     }
-    check("fin de session Windows (message simulé) : barres rendues", states() == before, String::new());
+    ended();
+
+    let mut c = start();
+    if let Some(h) = find(CLASS) {
+        unsafe { SendMessageTimeoutW(h, WM_ENDSESSION, WPARAM(1), LPARAM(0), SMTO_ABORTIFHUNG, 2000, None) };
+    }
+    std::thread::sleep(Duration::from_millis(300)); // les événements d'affichage ont eu le temps d'arriver
+    check("fin de session Windows (message simulé) : barres rendues, et pas masquées à nouveau", states() == before, String::new());
     let _ = c.kill();
     let _ = c.wait();
     ended();
-    restore();
 
-    if let Some(h) = taskbars().last().copied().filter(|_| before.len() > 1) {
-        show(h, false); // une barre que l'utilisateur avait déjà masquée par un autre moyen
-        let custom = states();
-        let mut c = start();
-        let _ = c.kill();
-        let kept = wait(3000, || states() == custom && !state_file().exists());
-        check("une barre déjà masquée avant Azuria le reste après", kept.is_some(), format!("{custom:?}"));
-        let _ = c.wait();
-        ended();
-        show(h, true);
-    }
+    // Une barre que l'utilisateur avait déjà masquée par un autre moyen.
+    let bar = *taskbars().last().expect("barre");
+    show(bar, false);
+    let custom = states();
+    let mut c = start();
+    let _ = c.kill();
+    let _ = c.wait();
+    let kept = wait(3000, || read_state() == Saved::Nothing) .is_some() && states() == custom;
+    check("une barre déjà masquée avant Azuria le reste après", kept, format!("{custom:?}"));
+    ended();
+    show(bar, true);
+
+    std::fs::write(state_file(), "owner=abc\nhidden=Shell_Tr").unwrap();
+    hide_all();
+    check("état illisible : tout redevient visible", restore(None) == Restored::Done && states().iter().all(|v| *v), String::new());
 
     let mut c = start();
-    let bars = taskbars();
-    bars.iter().for_each(|h| show(*h, true));
+    taskbars().iter().for_each(|h| show(*h, true));
     let rehidden = wait(2000, hidden);
     check("barre réaffichée par un tiers : masquée à nouveau, sans sondage", rehidden.is_some(), format!("{rehidden:?} ms"));
     if explorer {
         let old = taskbars();
-        unsafe {
-            let mut pid = 0;
-            GetWindowThreadProcessId(old[0], Some(&mut pid));
-            if let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, pid) {
-                let _ = TerminateProcess(p, 1);
-                let _ = CloseHandle(p);
-            }
-        }
+        killer(pid_of(old[0]))();
         let gone = wait(5000, || taskbars().first() != old.first());
         if wait(8000, || !taskbars().is_empty()).is_none() {
-            // Windows ne l'a pas relancé de lui-même. Il survit au banc : il ne doit pas garder sa sortie ouverte.
-            let _ = Command::new("explorer.exe").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            // Windows ne l'a pas relancé de lui-même. ShellExecute : il n'hérite d'aucun de nos handles.
+            unsafe { ShellExecuteW(None, w!("open"), w!("explorer.exe"), None, None, SW_SHOWNORMAL) };
         }
-        let hid = wait(30000, || hidden() && taskbars().first() != old.first());
+        let hid = wait(40_000, || hidden() && taskbars().first() != old.first());
         std::thread::sleep(Duration::from_secs(3)); // l'Explorateur finit de s'installer
         check("Explorateur redémarré : nouvelles barres masquées", gone.is_some() && hid.is_some() && hidden(), format!("{hid:?} ms"));
-        let _ = c.kill();
-        let shown = wait(5000, || states().iter().all(|v| *v) && !states().is_empty());
-        check("… puis rendues après un crash d'Azuria", shown.is_some(), format!("{shown:?} ms"));
     }
     let _ = c.kill();
     let _ = c.wait();
+    let visible = wait(5000, || !states().is_empty() && states().iter().all(|v| *v) && read_state() == Saved::Nothing);
+    check("… et tout est rendu après un dernier crash", visible.is_some(), format!("{:?}", states()));
     ended();
 
-    // Filet, quoi qu'il arrive.
-    restore();
-    check("état final identique au départ", states() == before || explorer, format!("{:?}", states()));
     let ok = checks.iter().all(|c| c.1);
     let lines: Vec<String> = checks.iter().map(|(n, ok, d)| format!("{{\"name\":{n:?},\"ok\":{ok},\"detail\":{d:?}}}")).collect();
-    println!("{{\"ok\":{ok},\"cycles\":{cycles},\"checks\":[\n{}\n]}}", lines.join(",\n"));
+    println!("{{\"ok\":{ok},\"cycles\":{cycles},\"explorer_restarted\":{explorer},\"checks\":[\n{}\n]}}", lines.join(",\n"));
     ok
 }
 
-fn main() -> Result<()> {
+fn main() {
     let args: Vec<String> = std::env::args().collect();
     let arg = |i: usize| args.get(i).map(String::as_str);
-    match arg(1) {
-        Some("--shell") => shell()?,
-        Some("--guard") => guard(arg(2).and_then(|p| p.parse().ok()).unwrap_or(0))?,
-        Some("--restore") => restore(),
+    let number = |i: usize| arg(i).and_then(|p| p.parse::<isize>().ok()).unwrap_or(0);
+    let code = match arg(1) {
+        Some("--shell") => shell(),
+        Some("--guard") => guard(number(2), number(3), arg(4).unwrap_or_default()).is_err() as i32,
+        Some("--restore") => (restore(None) != Restored::Done) as i32,
         Some("--auto") => {
-            let cycles = arg(2).and_then(|n| n.parse().ok()).unwrap_or(100);
+            let cycles = number(2).max(2) as usize;
             let ok = std::panic::catch_unwind(|| auto(cycles, args.iter().any(|a| a == "--explorer")));
-            restore();
-            std::process::exit(if matches!(ok, Ok(true)) { 0 } else { 1 });
+            if !matches!(ok, Ok(true)) {
+                restore(None);
+            }
+            !matches!(ok, Ok(true)) as i32
         }
-        _ => eprintln!("recovery --auto [cycles] [--explorer] | --restore"),
-    }
-    Ok(())
+        _ => {
+            eprintln!("recovery --auto [cycles] [--explorer] | --restore");
+            2
+        }
+    };
+    std::process::exit(code);
 }
