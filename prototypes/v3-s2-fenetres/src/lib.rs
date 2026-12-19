@@ -200,7 +200,7 @@ impl Problem<'_> {
     /// Le moins de coupes inversées possible. Au-delà de 10 coupes, une seule inversion à la fois.
     fn with_flips(&self, tree: &Node) -> Option<(Node, bool)> {
         let n = tree.splits() as u32;
-        let mut masks: Vec<u32> = if n <= 10 { (0..1 << n).collect() } else { std::iter::once(0).chain((0..n.min(32)).map(|b| 1 << b)).collect() };
+        let mut masks: Vec<u32> = if n <= 10 { (0..1 << n).collect() } else { std::iter::once(0).chain((0..n.min(31)).map(|b| 1 << b)).collect() };
         masks.sort_by_key(|m| m.count_ones());
         masks.into_iter().find_map(|m| {
             let t = tree.flip(m, &mut 0);
@@ -240,6 +240,12 @@ impl Problem<'_> {
         out
     }
 
+    /// Sort `id` du pavage d'office : elle a épuisé les essais, ou refuse tout déplacement.
+    pub fn solve_without(&self, tree: &Node, out_of_tree: &[Id]) -> Solution {
+        let rest = out_of_tree.iter().fold(Some(tree.clone()), |t, id| t.and_then(|t| t.remove(*id)));
+        rest.map(|t| self.solve(&t)).unwrap_or_default()
+    }
+
     fn promote(&self, rest: &Node, id: Id) -> Option<Node> {
         let axes = if self.area.size().w >= self.area.size().h { [Axis::SideBySide, Axis::Stacked] } else { [Axis::Stacked, Axis::SideBySide] };
         axes.into_iter().find_map(|axis| self.with_flips(&split(axis, 0.5, rest.clone(), Node::Leaf(id)))).map(|(t, _)| t)
@@ -250,8 +256,10 @@ impl Problem<'_> {
         let (m, have) = (self.min_of(id), self.area.size());
         let fits = m.w <= have.w && m.h <= have.h;
         out.remedies.push(if fits { Remedy::Floated(id) } else { Remedy::Oversized(id) });
-        let left = if m.w <= have.w { self.area.left + (have.w - m.w) / 2 } else { self.area.right - m.w };
-        let top = if m.h <= have.h { self.area.top + (have.h - m.h) / 2 } else { self.area.top };
+        // Deux flottantes ne se cachent jamais exactement : chacune est décalée de la précédente, sans sortir de l'écran.
+        let step = self.gap.max(8) * 3 * out.floating.len() as i32;
+        let left = if m.w <= have.w { (self.area.left + (have.w - m.w) / 2 + step).min(self.area.right - m.w) } else { self.area.right - m.w };
+        let top = if m.h <= have.h { (self.area.top + (have.h - m.h) / 2 + step).min(self.area.bottom - m.h) } else { self.area.top + step.min(have.h / 2) };
         Rect { left, top, right: left + m.w, bottom: top + m.h }
     }
 }
@@ -337,6 +345,21 @@ mod tests {
     }
 
     #[test]
+    fn several_floating_windows_never_hide_each_other_exactly() {
+        let s = solve(4, &[(1, 1500, 1000), (2, 1500, 1000), (3, 1500, 1000)]);
+        let mut spots: Vec<_> = s.floating.iter().map(|(_, r)| (r.left, r.top)).collect();
+        assert!(spots.len() >= 2);
+        spots.dedup();
+        assert_eq!(spots.len(), s.floating.len());
+    }
+
+    #[test]
+    fn forty_windows_do_not_panic() {
+        let s = solve(40, &[(39, 900, 700)]);
+        assert_eq!(s.tiled.len() + s.floating.len(), 40);
+    }
+
+    #[test]
     fn removing_a_window_leaves_no_empty_node() {
         for id in 0..5 {
             let t = tree(5).remove(id).unwrap();
@@ -367,7 +390,7 @@ mod tests {
             let p = Problem { area, gap: next(24), floor: Size { w: 200 + next(200), h: 150 + next(100) }, min: &min };
             let s = p.solve(&t);
             check(&p, &s, n);
-            assert_eq!(s, p.solve(&t), "même entrée, même disposition : pas d'oscillation");
+            assert_eq!(s, p.solve(&t), "même entrée, même disposition");
         }
     }
 }
