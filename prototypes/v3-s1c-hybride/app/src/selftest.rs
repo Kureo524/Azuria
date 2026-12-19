@@ -7,7 +7,7 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString};
 use serde_json::json;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 #[cxx_qt::bridge]
@@ -67,6 +67,7 @@ pub mod qobject {
 #[derive(Default)]
 pub struct ProbeRust;
 
+static OVERLAPS: AtomicUsize = AtomicUsize::new(0); // destructions pendant lesquelles un appel de mise en file était en cours
 static BEATING: AtomicBool = AtomicBool::new(false);
 static WORST_US: AtomicU64 = AtomicU64::new(0);
 static OUTPUT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -89,7 +90,8 @@ impl qobject::Probe {
                 "handles": r.handles, "gdi": r.gdi, "user": r.user, "threads": r.threads, "privateMib": r.private_mib,
                 "submitted": c.submitted, "finished": c.finished, "cancelled": c.cancelled, "running": c.running,
                 "workers": c.threads, "workersPerModel": s1c_core::WORKERS, "peak": c.peak, "disordered": c.disordered,
-                "interrupted": c.interrupted, "delivered": delivered, "orphans": orphans, "crossed": crossed,
+                "interrupted": c.interrupted, "delivered": delivered, "orphans": orphans, "crossed": crossed, "overlaps": OVERLAPS.load(SeqCst),
+                "longestStorm": catalog_model::LONGEST_STORM.load(SeqCst),
                 "created": created, "destroyed": destroyed, "wrongThread": wrong_thread,
             })
             .to_string()
@@ -156,14 +158,24 @@ impl qobject::Probe {
                         let holding = catalog_model::HOLDING.load(SeqCst);
                         search(model.pin_mut(), "!hold", 0);
                         reached &= soon(|| catalog_model::HOLDING.load(SeqCst) > holding);
+                        drop(model);
                         orphans += 1;
+                        reached &= soon(|| catalog_model::lifetimes()[4] == before[4] + orphans); // celui-ci, tout de suite
                     }
                     3 => {
                         // Pendant la mise en file : le fil de travail ne fait que ça quand l'objet disparaît.
                         catalog_model::STORM.store(0, SeqCst);
                         search(model.pin_mut(), "!storm", 0);
                         reached &= soon(|| catalog_model::STORM.load(SeqCst) > 20);
+                        let start = Instant::now();
+                        drop(model);
+                        let end = Instant::now();
                         storms += 1;
+                        reached &= soon(|| catalog_model::lifetimes()[5] == before[5] + storms);
+                        // Un appel précis était-il en cours pendant la destruction ? On compare les heures.
+                        let calls = catalog_model::LAST_CALLS.lock().unwrap_or_else(|e| e.into_inner());
+                        let overlap = calls.iter().any(|(enter, exit)| *enter < end && start < *exit);
+                        OVERLAPS.fetch_add(overlap as usize, SeqCst);
                     }
                     _ => {
                         // Après : le résultat de **ce** modèle est dans la file de Qt, pas encore traité.
