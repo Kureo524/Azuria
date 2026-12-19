@@ -41,13 +41,20 @@ fn diff_reaches_the_target_for_every_pair_of_queries() {
     for a in queries {
         for b in queries {
             let (old, new) = (c.filter(a), c.filter(b));
-            let mut r = Results::new(old.clone());
-            for change in diff(&old, &new) {
-                r.apply(&change);
-                assert!(r.selected().is_none_or(|s| s < r.rows().len()));
+            // Pour chaque ligne sélectionnée au départ : elle suit son élément s'il est encore là.
+            for row in 0..old.len().max(1) {
+                let mut r = Results::new(old.clone());
+                r.select(row);
+                for (_, next) in r.transition(&new) {
+                    assert!(next.selected().is_none_or(|s| s < next.rows().len()));
+                    r = next;
+                }
+                assert_eq!(r.rows(), new, "{a:?} -> {b:?}");
+                assert_eq!(r.selected().is_some(), !new.is_empty());
+                if let Some(at) = old.get(row).and_then(|id| new.iter().position(|n| n == id)) {
+                    assert_eq!(r.selected(), Some(at), "{a:?} -> {b:?}, ligne {row}");
+                }
             }
-            assert_eq!(r.rows(), new, "{a:?} -> {b:?}");
-            assert_eq!(r.selected().is_some(), !new.is_empty());
         }
     }
     assert!(diff(&[1, 2, 3], &[1, 2, 3]).is_empty());
@@ -120,10 +127,37 @@ fn pool_publishes_only_the_latest_and_leaves_nothing_behind() {
     }
     let (tx, rx) = mpsc::channel();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while published.lock().unwrap().is_empty() && Instant::now() < deadline {
+    // Toutes les tâches finies, pas seulement la première publication.
+    while counters().finished < counters().submitted && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert_eq!(*published.lock().unwrap(), [last]);
+    let seen = published.lock().unwrap().clone();
+    assert_eq!(seen.last(), Some(&last));
+    assert!(seen.is_sorted(), "{seen:?}");
+
+    // Deux tâches qui ignorent l'annulation et finissent à l'envers : la première, périmée, n'est jamais publiée.
+    let (late, order) = (Arc::new(Mutex::new(Vec::new())), counters().disordered);
+    for ms in [80, 10] {
+        let late = late.clone();
+        pool.submit(
+            move |_| {
+                std::thread::sleep(Duration::from_millis(ms));
+                Some(ms)
+            },
+            move |_, o| {
+                if let Outcome::Done(ms) = o {
+                    late.lock().unwrap().push(ms);
+                }
+            },
+        );
+        std::thread::sleep(Duration::from_millis(20)); // la première a vraiment commencé
+    }
+    while counters().finished < counters().submitted && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(*late.lock().unwrap(), [10]);
+    assert_eq!(counters().disordered, order + 1);
+    assert_eq!(counters().peak, WORKERS);
 
     pool.submit(
         |_| -> Option<()> { panic!("boum") },

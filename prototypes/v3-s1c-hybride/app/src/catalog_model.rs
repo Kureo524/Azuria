@@ -7,7 +7,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap, QMapPair_QString_QVariant, QModelIndex, QString, QVariant,
 };
-use s1c_core::{Catalog, Change, CoreError, Outcome, Pool, Results, Token, diff};
+use s1c_core::{Catalog, Change, CoreError, Outcome, Pool, Results, Token};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
 use std::thread::ThreadId;
@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 #[cxx_qt::bridge]
 pub mod qobject {
+    // SAFETY: types et fonctions de cxx-qt-lib et de Qt, aux signatures vérifiées par le compilateur C++.
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
@@ -29,6 +30,7 @@ pub mod qobject {
         include!("cxx-qt-lib/qmap.h");
         type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
     }
+    // SAFETY: QAbstractListModel n'est utilisé que comme classe de base, dans le fil de Qt.
     unsafe extern "C++Qt" {
         include!(<QtCore/QAbstractListModel>);
         #[qobject]
@@ -98,6 +100,7 @@ pub mod qobject {
         unsafe fn end_remove_rows(self: Pin<&mut CatalogModel>);
     }
 
+    // SAFETY: signal et méthode hérités, sans précondition au-delà du fil de Qt, garanti par `Pin<&mut Self>`.
     unsafe extern "RustQt" {
         #[inherit]
         #[qsignal]
@@ -111,6 +114,7 @@ pub mod qobject {
     impl UniquePtr<CatalogModel> {}
 
     #[namespace = "rust::cxxqtlib1"]
+    // SAFETY: `make_unique` rend un objet neuf, possédé par l'appelant.
     unsafe extern "C++" {
         include!("cxx-qt-lib/common.h");
         #[rust_name = "new_catalog_model"]
@@ -143,6 +147,7 @@ pub struct CatalogModelRust {
     error_text: QString,
     catalog: Option<Arc<Catalog>>,
     results: Results,
+    applying: bool,     // des lignes sont en train de changer : toute autre modification attend
     pool: Option<Pool>, // créé à la première recherche asynchrone : la scène n'en paie rien
 }
 
@@ -169,63 +174,91 @@ impl Drop for CatalogModelRust {
 impl Default for CatalogModelRust {
     fn default() -> Self {
         CREATED.fetch_add(1, SeqCst);
-        QT_THREAD.get_or_init(|| std::thread::current().id()); // le premier modèle naît dans `main`
-        let catalog = CATALOG.get().cloned();
-        let results = Results::new(catalog.as_ref().map(|c| c.filter("")).unwrap_or_default());
+        let initial = guard("création du modèle", || {
+            QT_THREAD.get_or_init(|| std::thread::current().id()); // le premier modèle naît dans `main`
+            let catalog = CATALOG.get().cloned();
+            let results = Results::new(catalog.as_ref().map(|c| c.filter("")).unwrap_or_default());
+            (catalog, results)
+        });
+        let error_text = initial.as_ref().err().map(QString::from).unwrap_or_default();
+        let (catalog, results) = initial.unwrap_or_default();
         Self {
             query: QString::default(),
             count: results.rows().len() as i32,
             selected_row: results.selected().map_or(-1, |r| r as i32),
             busy: false,
-            error_text: QString::default(),
+            error_text,
             catalog,
             results,
+            applying: false,
             pool: None,
         }
     }
 }
 
 impl qobject::CatalogModel {
-    pub fn set_query(mut self: Pin<&mut Self>, query: QString) {
-        if self.query == query {
-            return;
-        }
-        let computed = guard("query", || {
-            if let Some(pool) = &self.pool {
-                pool.cancel(); // une recherche en cours est périmée
+    /// Enferme une commande entière ; une panique devient `errorText`, et l'état d'avant reste.
+    fn command<T: Default>(mut self: Pin<&mut Self>, what: &str, f: impl FnOnce(Pin<&mut Self>) -> T) -> T {
+        match guard(what, || f(self.as_mut())) {
+            Ok(value) => value,
+            Err(text) => {
+                let _ = guard(what, || self.set_error(&text));
+                T::default()
             }
+        }
+    }
+
+    /// Un signal de lignes peut rappeler le modèle (QML réentrant). Modifier les lignes à ce moment corromprait la
+    /// transition en cours : la commande est remise dans la file de Qt et passe juste après.
+    fn postpone(self: Pin<&mut Self>, f: impl FnOnce(Pin<&mut Self>) + Send + 'static) -> bool {
+        self.applying && self.qt_thread().queue(move |model| drop(guard("commande différée", || f(model)))).is_ok()
+    }
+
+    pub fn set_query(self: Pin<&mut Self>, query: QString) {
+        self.command("query", |mut this| {
             let text = query.to_string();
+            let later = text.clone();
+            if this.as_mut().postpone(move |m| m.set_query(QString::from(&later))) {
+                return;
+            }
+            // D'abord : une recherche en cours est périmée, même si la requête affichée est déjà la bonne.
+            this.as_mut().invalidate();
+            if this.query == query {
+                return;
+            }
             if cfg!(feature = "selftest") && text == "!panic" {
                 panic!("panique demandée par le test");
             }
-            self.catalog.as_ref().map(|c| c.filter(&text)).unwrap_or_default()
-        });
-        let rows = match computed {
-            Ok(rows) => rows,
-            Err(text) => return self.set_error(&text),
-        };
-        self.as_mut().rust_mut().query = query;
-        self.as_mut().apply(&rows);
-        self.as_mut().finish_search();
-        self.query_changed();
+            let rows = this.catalog.as_ref().map(|c| c.filter(&text)).unwrap_or_default();
+            this.show(query, &rows);
+        })
     }
 
-    /// Seul endroit qui modifie les lignes. Tout est calculé avant `begin…` : entre `begin` et `end`, il n'y a qu'une
-    /// affectation, qui ne peut pas paniquer.
-    fn apply(mut self: Pin<&mut Self>, rows: &[usize]) {
-        let steps = guard("diff", || {
-            let mut state = self.results.clone();
-            diff(self.results.rows(), rows)
-                .into_iter()
-                .map(|change| {
-                    state.apply(&change);
-                    (change, state.clone())
-                })
-                .collect::<Vec<_>>()
-        });
-        for (change, next) in steps.unwrap_or_default() {
+    fn invalidate(mut self: Pin<&mut Self>) {
+        if let Some(pool) = &self.pool {
+            pool.cancel();
+        }
+        self.as_mut().set_busy(false);
+    }
+
+    /// Affiche un résultat. Tout ce qui peut paniquer est calculé avant la première modification.
+    fn show(mut self: Pin<&mut Self>, query: QString, rows: &[usize]) {
+        let steps = self.results.transition(rows);
+        let changed = self.query != query;
+        self.as_mut().rust_mut().query = query;
+        self.as_mut().apply(steps);
+        if changed {
+            self.query_changed();
+        }
+    }
+
+    /// Seul endroit qui modifie les lignes. Entre `begin` et `end`, il n'y a qu'une affectation.
+    fn apply(mut self: Pin<&mut Self>, steps: Vec<(Change, Results)>) {
+        self.as_mut().rust_mut().applying = true;
+        for (change, next) in steps {
             let root = QModelIndex::default();
-            // SAFETY : chaque `begin` est suivi de son `end`, dans le fil de Qt, sans code qui puisse paniquer.
+            // SAFETY: chaque `begin` est suivi de son `end`, dans le fil de Qt, sans code qui puisse paniquer ni
+            // modifier les lignes entre les deux (`applying`).
             unsafe {
                 match change {
                     Change::Remove { first, last } => {
@@ -242,6 +275,7 @@ impl qobject::CatalogModel {
                 }
             }
         }
+        self.as_mut().rust_mut().applying = false;
         let count = self.results.rows().len() as i32;
         if count != self.count {
             self.as_mut().rust_mut().count = count;
@@ -258,82 +292,11 @@ impl qobject::CatalogModel {
         }
     }
 
-    pub fn select(mut self: Pin<&mut Self>, row: i32) -> bool {
-        let done = usize::try_from(row).is_ok_and(|row| self.as_mut().rust_mut().results.select(row));
-        self.sync_selection();
-        done
-    }
-
-    pub fn search_async(mut self: Pin<&mut Self>, query: &QString, delay_ms: i32) -> i32 {
-        let qt = self.qt_thread();
-        let (text, catalog) = (query.to_string(), self.catalog.clone());
-        let work = move |token: &Token| {
-            if cfg!(feature = "selftest") && text == "!panic" {
-                panic!("panique demandée par le test");
-            }
-            let until = Instant::now() + Duration::from_millis(delay_ms.max(0) as u64);
-            while Instant::now() < until {
-                if token.is_stale() {
-                    return None;
-                }
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            let rows = catalog.map(|c| c.filter(&text)).unwrap_or_default();
-            Some((text, rows))
-        };
-        let publish = move |token: Token, outcome: Outcome<(String, Vec<usize>)>| {
-            // Une erreur ici veut dire que l'objet Qt est détruit : le résultat n'intéresse plus personne.
-            let _ = qt.queue(move |mut model| {
-                if token.is_stale() {
-                    return; // une demande plus récente est partie pendant l'attente dans la file
-                }
-                match outcome {
-                    Outcome::Done((text, rows)) => {
-                        model.as_mut().rust_mut().query = QString::from(&text);
-                        model.as_mut().apply(&rows);
-                        model.as_mut().set_error("");
-                        model.as_mut().query_changed();
-                        model.as_mut().published(token.generation() as i32);
-                    }
-                    Outcome::Panicked(text) => model.as_mut().set_error(&format!("recherche : {text}")),
-                }
-                model.finish_search();
-            });
-        };
-        let submitted =
-            guard("searchAsync", || self.as_mut().rust_mut().pool.get_or_insert_default().submit(work, publish));
-        match submitted {
-            Ok(generation) => {
-                if !self.busy {
-                    self.as_mut().rust_mut().busy = true;
-                    self.busy_changed();
-                }
-                generation as i32
-            }
-            Err(text) => {
-                self.set_error(&text);
-                0
-            }
+    fn set_busy(mut self: Pin<&mut Self>, busy: bool) {
+        if self.busy != busy {
+            self.as_mut().rust_mut().busy = busy;
+            self.busy_changed();
         }
-    }
-
-    pub fn toggle_favorite(mut self: Pin<&mut Self>, row: i32) -> bool {
-        let Some(id) = usize::try_from(row).ok().and_then(|row| self.results.id_at(row)) else {
-            self.set_error(&CoreError::NoSuchRow(row as usize).to_string());
-            return false;
-        };
-        self.as_mut().set_error("");
-        if let Some(catalog) = &mut self.as_mut().rust_mut().catalog {
-            Arc::make_mut(catalog).toggle_favorite(id);
-        }
-        if self.query.to_string().trim().is_empty() {
-            let rows = self.catalog.as_ref().map(|c| c.filter("")).unwrap_or_default();
-            self.apply(&rows);
-        } else {
-            let at = self.index(row, 0, &QModelIndex::default());
-            self.data_changed(&at, &at, &QList::from(&[FAVORITE][..]));
-        }
-        true
     }
 
     /// Dernière erreur, visible dans l'interface ; vide quand tout va bien.
@@ -344,11 +307,115 @@ impl qobject::CatalogModel {
         }
     }
 
-    fn finish_search(mut self: Pin<&mut Self>) {
-        if self.busy {
-            self.as_mut().rust_mut().busy = false;
-            self.busy_changed();
+    pub fn select(self: Pin<&mut Self>, row: i32) -> bool {
+        self.command("select", |mut this| {
+            let done =
+                !this.applying && usize::try_from(row).is_ok_and(|row| this.as_mut().rust_mut().results.select(row));
+            this.sync_selection();
+            done
+        })
+    }
+
+    pub fn search_async(self: Pin<&mut Self>, query: &QString, delay_ms: i32) -> i32 {
+        self.command("searchAsync", |mut this| {
+            let text = query.to_string();
+            let later = text.clone();
+            if this.as_mut().postpone(move |m| {
+                let _ = m.search_async(&QString::from(&later), delay_ms);
+            }) {
+                return 0;
+            }
+            let qt = this.qt_thread();
+            let asked = this.catalog.clone();
+            let catalog = asked.clone();
+            let work = move |token: &Token| {
+                if cfg!(feature = "selftest") && text == "!panic" {
+                    panic!("panique demandée par le test");
+                }
+                // « ! » : travail qui ignore l'annulation (test), pour de vraies fins dans le désordre.
+                let stubborn = cfg!(feature = "selftest") && text.starts_with('!');
+                let until = Instant::now() + Duration::from_millis(delay_ms.max(0) as u64);
+                while Instant::now() < until {
+                    if token.is_stale() && !stubborn {
+                        return None;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                let text = text.trim_start_matches('!').to_string();
+                let rows = match catalog {
+                    Some(c) => c.filter_while(&text, || !token.is_stale())?,
+                    None => Vec::new(),
+                };
+                Some((text, rows))
+            };
+            let publish = move |token: Token, outcome: Outcome<(String, Vec<usize>)>| {
+                // Une erreur ici veut dire que l'objet Qt est détruit : le résultat n'intéresse plus personne.
+                let _ = qt.queue(move |model| model.command("recherche", |m| m.receive(token, outcome, asked)));
+            };
+            let generation = this.as_mut().rust_mut().pool.get_or_insert_default().submit(work, publish);
+            this.set_busy(true);
+            generation as i32
+        })
+    }
+
+    /// Fin d'une recherche, dans le fil de Qt. Un gestionnaire QML peut en relancer une à chaque signal : on revérifie.
+    fn receive(
+        mut self: Pin<&mut Self>,
+        token: Token,
+        outcome: Outcome<(String, Vec<usize>)>,
+        asked: Option<Arc<Catalog>>,
+    ) {
+        if token.is_stale() {
+            return; // une demande plus récente est partie pendant l'attente dans la file
         }
+        let error = match outcome {
+            Outcome::Panicked(text) => format!("recherche : {text}"),
+            Outcome::Done((text, mut rows)) => {
+                // Les favoris ont pu changer pendant la recherche : le résultat porterait sur l'ancien catalogue.
+                if let (Some(now), Some(then)) = (&self.catalog, &asked)
+                    && !Arc::ptr_eq(now, then)
+                {
+                    rows = now.filter(&text);
+                }
+                self.as_mut().show(QString::from(&text), &rows);
+                String::new()
+            }
+        };
+        if token.is_stale() {
+            return;
+        }
+        self.as_mut().set_error(&error);
+        self.as_mut().set_busy(false);
+        if error.is_empty() && !token.is_stale() {
+            self.published(token.generation() as i32);
+        }
+    }
+
+    pub fn toggle_favorite(self: Pin<&mut Self>, row: i32) -> bool {
+        self.command("toggleFavorite", |mut this| {
+            if this.as_mut().postpone(move |m| {
+                let _ = m.toggle_favorite(row);
+            }) {
+                return true;
+            }
+            let Some(id) = usize::try_from(row).ok().and_then(|row| this.results.id_at(row)) else {
+                this.set_error(&CoreError::NoSuchRow(row as usize).to_string());
+                return false;
+            };
+            let Some(mut catalog) = this.catalog.as_deref().cloned() else { return false };
+            catalog.toggle_favorite(id);
+            let rows = this.query.to_string().trim().is_empty().then(|| catalog.filter(""));
+            this.as_mut().set_error("");
+            this.as_mut().rust_mut().catalog = Some(Arc::new(catalog));
+            if let Some(rows) = rows {
+                let query = this.query.clone();
+                this.show(query, &rows);
+            } else {
+                let at = this.index(row, 0, &QModelIndex::default());
+                this.data_changed(&at, &at, &QList::from(&[FAVORITE][..]));
+            }
+            true
+        })
     }
 
     fn value(&self, row: i32, role: i32) -> Option<QVariant> {
@@ -366,13 +433,16 @@ impl qobject::CatalogModel {
     }
 
     pub fn get(&self, row: i32) -> QMap<QMapPair_QString_QVariant> {
-        let mut map = QMap::<QMapPair_QString_QVariant>::default();
-        for (role, name) in ROLES {
-            if let Some(value) = guard("get", || self.value(row, role)).ok().flatten() {
-                map.insert(QString::from(name), value);
+        guard("get", || {
+            let mut map = QMap::<QMapPair_QString_QVariant>::default();
+            for (role, name) in ROLES {
+                if let Some(value) = self.value(row, role) {
+                    map.insert(QString::from(name), value);
+                }
             }
-        }
-        map
+            map
+        })
+        .unwrap_or_default()
     }
 
     pub fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
@@ -380,14 +450,17 @@ impl qobject::CatalogModel {
     }
 
     pub fn row_count(&self, parent: &QModelIndex) -> i32 {
-        if parent.is_valid() { 0 } else { self.results.rows().len() as i32 }
+        guard("rowCount", || if parent.is_valid() { 0 } else { self.results.rows().len() as i32 }).unwrap_or(0)
     }
 
     pub fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
-        let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
-        for (role, name) in ROLES {
-            roles.insert(role, QByteArray::from(name));
-        }
-        roles
+        guard("roleNames", || {
+            let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
+            for (role, name) in ROLES {
+                roles.insert(role, QByteArray::from(name));
+            }
+            roles
+        })
+        .unwrap_or_default()
     }
 }

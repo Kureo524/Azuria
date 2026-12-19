@@ -5,6 +5,7 @@
 //!   s1c-hybrid.exe --selftest sortie.json    autotest (version construite avec --features selftest)
 
 #![windows_subsystem = "windows"]
+#![warn(clippy::undocumented_unsafe_blocks)]
 
 mod catalog_model;
 mod guard;
@@ -55,9 +56,11 @@ fn run() -> Result<i32, Box<dyn Error>> {
         fill: json["color"]["surface"]["obsidian"].as_str().ok_or("jeton color.surface.obsidian")?.into(),
     };
     let platform = Platform::start(style, move |event| {
-        let _ = events.queue(move |shell| match event {
-            Event::Toggle => shell.toggle_requested(),
-            Event::Quit => ffi::quit_app(0),
+        let _ = events.queue(move |shell| {
+            let _ = guard::guard("événement Windows", || match event {
+                Event::Toggle => shell.toggle_requested(),
+                Event::Quit => ffi::quit_app(0),
+            });
         });
     })?;
     let icons = QUrl::from_local_file(&path("icons/")).to_qstring();
@@ -68,7 +71,7 @@ fn run() -> Result<i32, Box<dyn Error>> {
     if !ffi::set_context_json(engine.pin_mut(), &QString::from("Ds"), &QByteArray::from(&tokens[..])) {
         return Err("DESIGN_TOKENS.json illisible".into());
     }
-    // SAFETY : `catalog` et `shell` sont déclarés avant `engine`, donc détruits après lui.
+    // SAFETY: `catalog` et `shell` sont déclarés avant `engine`, donc détruits après lui.
     unsafe {
         ffi::set_context_object(engine.pin_mut(), &QString::from("Catalog"), as_object(catalog.pin_mut()));
         ffi::set_context_object(engine.pin_mut(), &QString::from("Shell"), as_object(shell.pin_mut()));
@@ -83,12 +86,24 @@ fn run() -> Result<i32, Box<dyn Error>> {
     if window.is_null() {
         return Err("la scène QML ne se charge pas".into());
     }
-    // SAFETY : fenêtre vérifiée, possédée par `engine`.
+    // SAFETY: fenêtre vérifiée, possédée par `engine`.
     unsafe { ffi::on_frame_swapped(window, shell_bridge::frame_swapped) };
     if args.iter().any(|a| a == "--quit-during-task") {
         // E4 : l'application s'arrête alors qu'une recherche de 10 s tourne.
         let _ = catalog.pin_mut().search_async(&QString::from("ne"), 10_000);
         shell.pin_mut().play(vec![(200, "open".into()), (200, "quit".into())], None);
+    } else if let Some(out) = value("--async-check") {
+        // E7 : le résultat asynchrone dans le binaire livré, pas seulement dans celui de l'autotest.
+        let _ = catalog.pin_mut().search_async(&QString::from("ne"), 200);
+        let model = catalog.pin_mut().qt_thread();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            let _ = model.queue(move |m| {
+                let written =
+                    guard::guard("async-check", || std::fs::write(&out, m.row_count(&Default::default()).to_string()));
+                ffi::quit_app(if matches!(written, Ok(Ok(()))) { 0 } else { 1 });
+            });
+        });
     } else if let Some(out) = value("--bench") {
         shell.pin_mut().play(scenario(), Some(out));
     } else if let Some(name) = value("--pose") {
@@ -98,7 +113,7 @@ fn run() -> Result<i32, Box<dyn Error>> {
 }
 
 fn as_object<T: Upcast<cxx_qt::QObject>>(object: Pin<&mut T>) -> *mut cxx_qt::QObject {
-    // SAFETY : l'adresse est seulement transmise à Qt ; l'objet n'est jamais déplacé.
+    // SAFETY: l'adresse est seulement transmise à Qt ; l'objet n'est jamais déplacé.
     let base: &mut cxx_qt::QObject = unsafe { Pin::into_inner_unchecked(object.upcast_pin()) };
     base
 }

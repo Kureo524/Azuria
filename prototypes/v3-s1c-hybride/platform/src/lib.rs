@@ -1,6 +1,8 @@
 //! Adaptateur Windows du spike S1-c : cadre, raccourci global, placement, ressources. Aucun lien avec Qt.
 //! Le cadre et le raccourci vivent dans un fil à eux, avec sa boucle de messages ; les événements sortent par un rappel.
 
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use windows::Win32::Foundation::*;
@@ -39,6 +41,9 @@ pub struct FrameStyle {
 impl Platform {
     /// Ctrl+Alt+Espace : ouvrir ou fermer. Ctrl+Alt+F12 : quitter. Ni crochet, ni injection.
     pub fn start(style: FrameStyle, on_event: impl Fn(Event) + Send + 'static) -> Result<Self> {
+        // Avant de créer le fil : une erreur ici ne laisse rien derrière elle. Un HMONITOR ne passe pas d'un fil à
+        // l'autre (le compilateur le refuse), chaque fil énumère donc les siens.
+        let monitors = monitors::enumerate()?;
         let (ready, started) = mpsc::channel();
         let thread = std::thread::spawn(move || {
             let setup = || -> Result<_> {
@@ -50,7 +55,7 @@ impl Platform {
             };
             let (_gpu, _frames) = match setup() {
                 Ok(kept) => {
-                    // SAFETY : simple lecture de l'identifiant du fil courant.
+                    // SAFETY: simple lecture de l'identifiant du fil courant.
                     let _ = ready.send(Ok(unsafe { GetCurrentThreadId() }));
                     kept
                 }
@@ -60,7 +65,7 @@ impl Platform {
                 }
             };
             let mods = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
-            // SAFETY : raccourcis et messages appartiennent à ce fil ; `msg` vit pendant toute la boucle.
+            // SAFETY: raccourcis et messages appartiennent à ce fil ; `msg` vit pendant toute la boucle.
             unsafe {
                 for (id, key) in [(TOGGLE, VK_SPACE), (QUIT, VK_F12)] {
                     if let Err(e) = RegisterHotKey(None, id, mods, key.0 as u32) {
@@ -82,8 +87,6 @@ impl Platform {
                 }
             }
         });
-        // Un HMONITOR ne passe pas d'un fil à l'autre (le compilateur le refuse) : chaque fil énumère les siens.
-        let monitors = monitors::enumerate()?;
         let thread_id = started.recv().map_err(|_| Error::new(E_FAIL, "fil Windows arrêté"))??;
         Ok(Self { thread_id, thread: Some(thread), monitors })
     }
@@ -91,13 +94,18 @@ impl Platform {
 
 impl Drop for Platform {
     fn drop(&mut self) {
-        // SAFETY : le fil a une file de messages (il a créé des fenêtres) et vit jusqu'au `join`.
-        let posted = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-        if posted.is_ok()
-            && let Some(thread) = self.thread.take()
-        {
-            let _ = thread.join();
+        let Some(thread) = self.thread.take() else { return };
+        // L'envoi n'échoue que si la file est pleine ou le fil déjà fini : on réessaie, puis on rejoint dans tous les cas.
+        for _ in 0..100 {
+            // SAFETY: le fil n'est pas encore rejoint, son identifiant ne peut pas être réutilisé.
+            let posted = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
+            if posted.is_ok() || thread.is_finished() {
+                let _ = thread.join();
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        eprintln!("le fil Windows ne s'arrête pas");
     }
 }
 
@@ -106,20 +114,20 @@ impl Drop for Platform {
 pub fn place_bottom(hwnd: isize, size: (i32, i32), anchor_x: f64, monitors: &[Monitor], primary: bool) -> Result<u32> {
     let mut p = POINT::default();
     if !primary {
-        // SAFETY : `p` est valide.
+        // SAFETY: `p` est valide.
         unsafe { GetCursorPos(&mut p)? };
     }
     let m = monitors::at(monitors, p.x, p.y);
     let px = |dip: f64| (dip * m.scale as f64).round() as i32;
     let (w, h) = (px(size.0 as f64), px(size.1 as f64));
     let x = m.rect.left + (m.rect.right - m.rect.left) / 2 - px(anchor_x);
-    // SAFETY : un HWND périmé donne une erreur, pas un comportement indéfini.
+    // SAFETY: un HWND périmé donne une erreur, pas un comportement indéfini.
     unsafe { SetWindowPos(HWND(hwnd as _), Some(HWND_TOPMOST), x, m.rect.bottom - h, w, h, SWP_NOACTIVATE)? };
     Ok(m.refresh_hz)
 }
 
 pub fn bring_to_front(hwnd: isize) {
-    // SAFETY : idem ; un refus de Windows est sans conséquence.
+    // SAFETY: idem ; un refus de Windows est sans conséquence.
     let _ = unsafe { SetForegroundWindow(HWND(hwnd as _)) };
 }
 
@@ -133,7 +141,7 @@ pub struct Resources {
 }
 
 pub fn resources() -> Result<Resources> {
-    // SAFETY : pseudo-handle du processus courant ; structures locales à la taille déclarée ; instantané refermé.
+    // SAFETY: pseudo-handle du processus courant ; structures locales à la taille déclarée ; instantané refermé.
     unsafe {
         let me = GetCurrentProcess();
         let mut handles = 0;
