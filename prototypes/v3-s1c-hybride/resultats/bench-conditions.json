@@ -1,8 +1,8 @@
 ﻿[
     {
         "run":  "hybrid-1",
-        "start":  "2026-12-19T13:53:08",
-        "seconds":  267,
+        "start":  "2026-12-19T17:35:19",
+        "seconds":  271,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
@@ -12,18 +12,18 @@
     },
     {
         "run":  "cpp-1",
-        "start":  "2026-12-19T13:57:38",
+        "start":  "2026-12-19T17:39:53",
         "seconds":  267,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
         "otherCpuPercentOfCore":  [
-                                      "claude 3.6"
+
                                   ]
     },
     {
         "run":  "cpp-2",
-        "start":  "2026-12-19T14:02:09",
+        "start":  "2026-12-19T17:44:24",
         "seconds":  267,
         "exit":  0,
         "userActive":  false,
@@ -34,7 +34,29 @@
     },
     {
         "run":  "hybrid-2",
-        "start":  "2026-12-19T14:06:39",
+        "start":  "2026-12-19T17:48:54",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  true,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-3",
+        "start":  "2026-12-19T17:53:27",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  true,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-3",
+        "start":  "2026-12-19T17:58:00",
         "seconds":  267,
         "exit":  0,
         "userActive":  false,
@@ -44,78 +66,53 @@
                                   ]
     },
     {
-        "run":  "hybrid-3",
-        "start":  "2026-12-19T14:11:09",
-        "seconds":  267,
-        "exit":  0,
-        "userActive":  false,
-        "power":  "2",
-        "otherCpuPercentOfCore":  [
-                                      "firefox 8.1",
-                                      "firefox 5.1"
-                                  ]
-    },
-    {
-        "run":  "cpp-3",
-        "start":  "2026-12-19T14:15:39",
-        "seconds":  267,
-        "exit":  0,
-        "userActive":  false,
-        "power":  "2",
-        "otherCpuPercentOfCore":  [
-                                      "firefox 5.7"
-                                  ]
-    },
-    {
         "run":  "cpp-4",
-        "start":  "2026-12-19T14:20:10",
+        "start":  "2026-12-19T18:02:30",
         "seconds":  267,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
         "otherCpuPercentOfCore":  [
-                                      "firefox 4.4",
-                                      "firefox 4.1"
+
                                   ]
     },
     {
         "run":  "hybrid-4",
-        "start":  "2026-12-19T14:24:40",
-        "seconds":  267,
+        "start":  "2026-12-19T18:07:01",
+        "seconds":  270,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
         "otherCpuPercentOfCore":  [
-                                      "firefox 10.6",
-                                      "firefox 5.9"
+
                                   ]
     },
     {
         "run":  "hybrid-5",
-        "start":  "2026-12-19T14:29:10",
+        "start":  "2026-12-19T18:11:34",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-5",
+        "start":  "2026-12-19T18:16:07",
         "seconds":  267,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
         "otherCpuPercentOfCore":  [
-                                      "firefox 9.1"
-                                  ]
-    },
-    {
-        "run":  "cpp-5",
-        "start":  "2026-12-19T14:33:40",
-        "seconds":  267,
-        "exit":  0,
-        "userActive":  true,
-        "power":  "2",
-        "otherCpuPercentOfCore":  [
-                                      "firefox 6"
+
                                   ]
     },
     {
         "run":  "cpp-6",
-        "start":  "2026-12-19T14:38:11",
-        "seconds":  267,
+        "start":  "2026-12-19T18:20:37",
+        "seconds":  268,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
@@ -125,8 +122,8 @@
     },
     {
         "run":  "hybrid-6",
-        "start":  "2026-12-19T14:42:41",
-        "seconds":  267,
+        "start":  "2026-12-19T18:25:08",
+        "seconds":  270,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
@@ -136,8 +133,8 @@
     },
     {
         "run":  "hybrid-7",
-        "start":  "2026-12-19T14:47:11",
-        "seconds":  267,
+        "start":  "2026-12-19T18:29:41",
+        "seconds":  270,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
@@ -147,7 +144,7 @@
     },
     {
         "run":  "cpp-7",
-        "start":  "2026-12-19T14:51:41",
+        "start":  "2026-12-19T18:34:14",
         "seconds":  267,
         "exit":  0,
         "userActive":  false,
@@ -158,7 +155,7 @@
     },
     {
         "run":  "cpp-8",
-        "start":  "2026-12-19T14:56:12",
+        "start":  "2026-12-19T18:38:45",
         "seconds":  267,
         "exit":  0,
         "userActive":  false,
@@ -169,8 +166,8 @@
     },
     {
         "run":  "hybrid-8",
-        "start":  "2026-12-19T15:00:42",
-        "seconds":  267,
+        "start":  "2026-12-19T18:43:15",
+        "seconds":  270,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
@@ -180,33 +177,32 @@
     },
     {
         "run":  "hybrid-9",
-        "start":  "2026-12-19T15:05:12",
-        "seconds":  267,
+        "start":  "2026-12-19T18:47:48",
+        "seconds":  270,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
         "otherCpuPercentOfCore":  [
-                                      "firefox 4.9",
-                                      "firefox 3.5"
+
                                   ]
     },
     {
         "run":  "cpp-9",
-        "start":  "2026-12-19T15:09:42",
+        "start":  "2026-12-19T18:52:21",
         "seconds":  267,
         "exit":  0,
         "userActive":  false,
         "power":  "2",
         "otherCpuPercentOfCore":  [
-                                      "firefox 7.7"
+
                                   ]
     },
     {
         "run":  "cpp-10",
-        "start":  "2026-12-19T15:14:13",
+        "start":  "2026-12-19T18:56:52",
         "seconds":  267,
         "exit":  0,
-        "userActive":  true,
+        "userActive":  false,
         "power":  "2",
         "otherCpuPercentOfCore":  [
 
@@ -214,10 +210,10 @@
     },
     {
         "run":  "hybrid-10",
-        "start":  "2026-12-19T15:18:43",
-        "seconds":  267,
+        "start":  "2026-12-19T19:01:22",
+        "seconds":  270,
         "exit":  0,
-        "userActive":  true,
+        "userActive":  false,
         "power":  "2",
         "otherCpuPercentOfCore":  [
 
