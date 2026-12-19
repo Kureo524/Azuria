@@ -52,6 +52,9 @@ visible en QML. Commits `ff90d07` (C++) et `f0baa9f` (hybride).
 | Fichiers modifiés | 2 | 2 | 1 | 2 |
 | Lignes ajoutées | 43 | 62 | 1,44 | 1,75 |
 
+Périmètre : le code derrière l'interface. Le QML est commun aux deux ; ses 10 lignes (`Launcher.qml`, `Satellite.qml`) sont
+dans le commit C++ et ne sont comptées pour personne. En les comptant au C++ seul, le rapport serait de 62 pour 53.
+
 À l'avantage de l'hybride : le type d'erreur `NoSuchRow` existait déjà dans le cœur. Les corrections de réentrance
 venues ensuite ne sont pas comptées ; la scène C++ ne les a pas reçues, car elle n'a ni recherche asynchrone ni insertions
 ciblées.

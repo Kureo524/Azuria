@@ -29,6 +29,8 @@ Copy-Item $exe $dist
 & "$QtRoot\bin\windeployqt.exe" --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime `
     --qmldir "$scene\qt\qml" (Join-Path $dist (Split-Path $exe -Leaf)) | Out-Null
 if ($LASTEXITCODE) { throw 'echec de windeployqt' }
+# windeployqt copie l'ICU du systeme ; Windows 11 la fournit deja, on ne la redistribue pas.
+Remove-Item (Join-Path $dist 'icuuc.dll') -ErrorAction SilentlyContinue
 # Runtime MSVC a cote de l'exe : rien a installer sur la machine cible.
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -version '[17.0,18.0)' -property installationPath
 $crt = Get-ChildItem "$vs\VC\Redist\MSVC\14.44.*\x64\Microsoft.VC143.CRT" | Select-Object -Last 1

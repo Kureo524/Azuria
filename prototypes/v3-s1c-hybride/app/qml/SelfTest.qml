@@ -276,6 +276,15 @@ Window {
                                         check("E3", "requête changée pendant le retrait d'un favori : requête et lignes d'accord", !once2 && model.query === "ne" && same(shown(), expected("ne")), model.query)
                                         model.query = "rider"; model.toggleFavorite(0); model.query = ""
                                         check("E3", "… et le favori est bien modifié", model.count === count0, model.count)
+                                        // « busy » redevient faux pendant une affectation : la requête lancée alors est la plus récente.
+                                        ask("a", 300)
+                                        let newer = true
+                                        const busyHandler = () => { if (newer && !model.busy) { newer = false; model.query = "rea" } }
+                                        model.busyChanged.connect(busyHandler)
+                                        model.query = "net"
+                                        model.busyChanged.disconnect(busyHandler)
+                                        check("E3", "commande plus récente pendant une affectation : elle l'emporte", !newer && model.query === "rea" && same(shown(), expected("rea")), model.query)
+                                        model.query = ""
                                         next()
                                     })
                                 })
@@ -305,7 +314,7 @@ Window {
                 check("E5", "panique à la réception du résultat : signalée, plus occupé, état d'avant conservé", finished && errorLabel.text === "recherche : panique à la réception" && model.query === "r" && same(shown(), before), errorLabel.text)
                 ask("ne", 5)
                 waitFor(() => !model.busy, 2000, () => {
-                    check("E5", "un « ! » tapé par l'utilisateur est cherché tel quel", (model.query = "ne!", model.count === 0))
+                    check("E5", "un « ! » tapé par l'utilisateur est cherché tel quel", (model.query = "!ne", model.count === 0))
                     model.query = "ne"
                     check("E5", "le modèle marche toujours après les paniques", same(shown(), expected("ne")) && errorLabel.text === "", errorLabel.text)
                     next()
@@ -331,10 +340,10 @@ Window {
                     if (++lot <= 30) return run()
                     const warm = lots[0], end = lots[30]
                     check("E4", "3 000 objets après 100 de chauffe, aucun survivant", end.created - end.destroyed === warm.created - warm.destroyed && end.created - warm.created >= 3000, { created: end.created, destroyed: end.destroyed })
-                    check("E4", "destructions juste avant et juste après la mise en file : toutes réalisées et comptées", lateLots === 0, lateLots)
+                    check("E4", "destructions avant, pendant et après la mise en file : chacune atteinte et comptée, objet par objet", lateLots === 0, lateLots)
                     check("E4", "modifications et destructions toujours dans le fil de Qt", end.wrongThread === 0, end.wrongThread)
                     check("E4", "aucune tâche ni aucun fil orphelin", end.running === 0 && end.submitted === end.finished && end.workers <= end.workersPerModel + 1, { running: end.running, workers: end.workers })
-                    check("E4", "destructions croisées avec la mise en file : des deux côtés", end.orphans - warm.orphans >= 600 && end.delivered > warm.delivered, { livres: end.delivered - warm.delivered, orphelins: end.orphans - warm.orphans })
+                    check("E4", "nombre de destructions : avant la mise en file, pendant, après", end.orphans - warm.orphans >= 540 && end.crossed - warm.crossed >= 540 && end.delivered - warm.delivered >= 540, { avant: end.orphans - warm.orphans, pendant: end.crossed - warm.crossed, apres: end.delivered - warm.delivered })
                     check("E4", "handles stables", Math.abs(end.handles - warm.handles) <= 5, lots.map(l => l.handles))
                     check("E4", "objets GDI et USER stables", Math.abs(end.gdi - warm.gdi) <= 2 && Math.abs(end.user - warm.user) <= 2, lots.map(l => [l.gdi, l.user]))
                     check("E4", "mémoire privée stable (± 5 Mio)", Math.abs(end.privateMib - warm.privateMib) <= 5, lots.map(l => Math.round(l.privateMib * 10) / 10))

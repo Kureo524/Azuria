@@ -113,7 +113,7 @@
    "name": "100 demandes étalées : aucun résultat périmé appliqué",
    "ok": true,
    "detail": {
-    "published": 43,
+    "published": 46,
     "stale": 0
    }
   },
@@ -142,13 +142,13 @@
    "id": "E3",
    "name": "tâches coupées en plein travail",
    "ok": true,
-   "detail": 108
+   "detail": 104
   },
   {
    "id": "E3",
    "name": "témoin : la sonde voit un blocage volontaire de 100 ms",
    "ok": true,
-   "detail": 99.127
+   "detail": 98.321
   },
   {
    "id": "E3",
@@ -166,7 +166,7 @@
    "id": "E3",
    "name": "fil UI jamais bloqué plus de 50 ms",
    "ok": true,
-   "detail": 0.255
+   "detail": 0.25
   },
   {
    "id": "E3",
@@ -174,7 +174,7 @@
    "ok": true,
    "detail": {
     "frames": 73,
-    "worstMs": 7.119000000000001
+    "worstMs": 7.0689
    }
   },
   {
@@ -228,6 +228,12 @@
    "name": "… et le favori est bien modifié",
    "ok": true,
    "detail": 4
+  },
+  {
+   "id": "E3",
+   "name": "commande plus récente pendant une affectation : elle l'emporte",
+   "ok": true,
+   "detail": "rea"
   },
   {
    "id": "E5",
@@ -288,7 +294,7 @@
   },
   {
    "id": "E4",
-   "name": "destructions juste avant et juste après la mise en file : toutes réalisées et comptées",
+   "name": "destructions avant, pendant et après la mise en file : chacune atteinte et comptée, objet par objet",
    "ok": true,
    "detail": 0
   },
@@ -309,11 +315,12 @@
   },
   {
    "id": "E4",
-   "name": "destructions croisées avec la mise en file : des deux côtés",
+   "name": "nombre de destructions : avant la mise en file, pendant, après",
    "ok": true,
    "detail": {
-    "livres": 572,
-    "orphelins": 660
+    "avant": 540,
+    "pendant": 540,
+    "apres": 540
    }
   },
   {
@@ -490,37 +497,37 @@
    "name": "mémoire privée stable (± 5 Mio)",
    "ok": true,
    "detail": [
-    55.6,
-    57.1,
-    53.5,
-    53.6,
-    53.7,
-    53.7,
-    53.7,
-    53.7,
-    53.7,
-    53.7,
-    53.7,
-    53.7,
+    58.3,
     53.8,
-    53.8,
-    53.8,
-    53.8,
-    53.8,
-    53.8,
-    54.4,
-    54.4,
-    55.1,
-    55.1,
-    55.3,
-    55.5,
-    55.5,
-    55.6,
-    55.6,
-    55.6,
-    55.6,
-    55.6,
-    55.6
+    53.9,
+    56,
+    56.1,
+    56.2,
+    56.4,
+    56.7,
+    56.7,
+    56.9,
+    56.8,
+    58.3,
+    59,
+    52.9,
+    53.1,
+    53.2,
+    54.2,
+    54.2,
+    54.2,
+    54.5,
+    54.5,
+    56,
+    56,
+    56,
+    56,
+    56,
+    56,
+    56,
+    56,
+    56,
+    56
    ]
   },
   {
@@ -534,9 +541,9 @@
    "name": "pas de tendance : dernier tiers ≤ deuxième + 1,5 Mio",
    "ok": true,
    "detail": [
-    54,
-    54,
-    55.5
+    56,
+    54.8,
+    56
    ]
   }
  ],
@@ -545,9 +552,11 @@
   991,
   992,
   993,
+  994,
   998,
   999,
   1000,
+  1001,
   1005,
   1006,
   1007,
@@ -569,6 +578,7 @@
   1047,
   1048,
   1049,
+  1050,
   1054,
   1055,
   1056,
@@ -576,7 +586,7 @@
   1062,
   1068,
   1069,
-  1070,
+  1071,
   1075,
   1076,
   1077,
@@ -641,7 +651,7 @@
   1196,
   1202,
   1206,
-  1211,
-  1217
+  1215,
+  1221
  ]
 }
