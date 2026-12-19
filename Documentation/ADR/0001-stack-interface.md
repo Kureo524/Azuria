@@ -1,101 +1,126 @@
-# ADR-0001 : stack et architecture de l'interface d'Azuria V3
+# ADR-0001 : stack et architecture d'Azuria V3
 
-- **Statut** : proposé le 18 décembre 2026, **deux décisions du propriétaire attendues** (§5).
-- **Pièces** : `prototypes/v3-s1-cadre-rust/` (PR #29), `prototypes/v3-s1b-scene/` et son `RAPPORT.md` (PR #31),
-  spikes S2 à S4 (PR #32 à #34), `Documentation/M0/RAPPORT_M0.md` ; revues Codex résumées au §6 du rapport M0
-  (revue finale : « NO GO en l'état, GO après corrections documentaires », corrections appliquées ici).
+| | |
+|---|---|
+| **Interface** | **Qt Quick/QML** — décidé par le propriétaire le 19 décembre 2026 |
+| **Cœur** | **Rust**, relié à Qt Quick par CXX-Qt — recommandé le 19 décembre 2026, **à valider par le propriétaire** |
+| **Pièces** | S1-a (PR #29), S1-b et S1-c (PR #31), S2 à S4 (PR #32 à #34), scène DS-01 (`prototypes/v3-ds01/`), `Documentation/M0/` |
 
-## 1. Contexte
+Ce document sépare les **faits mesurés**, les **hypothèses**, les **limites ouvertes** et les **décisions**.
 
-Azuria V3 est une surcouche de bureau pour Windows 11 : cadre organique par écran, panneaux qui émergent du cadre,
-launcher avec satellite, Overview, pavage dynamique ; sans pilote ni injection (règles Vanguard). La préproduction
-proposait « Rust-first » sans l'avoir mesuré, et demandait de ne pas condamner Qt ni C# sans preuve. Le propriétaire
-préfère Rust. La V2 (C++/Qt) l'a déçu par son **rendu artistique et ergonomique** et par un **workflow imprécis**, pas
-par ses performances.
+## 1. Contexte et exigences
 
-## 2. Exigences qui décident
+Azuria V3 est une surcouche de bureau pour Windows 11, sans pilote ni injection (règles Vanguard). Le propriétaire préfère
+Rust, mais demande de ne pas le garder par préférence. La V2 (C++/Qt) l'a déçu par son rendu et par un workflow imprécis,
+pas par ses performances.
 
-1. Transparence par pixel, formes organiques précises, animations interruptibles à la fréquence de chaque écran.
-2. Saisie de texte (IME compris), focus, défilement, navigation clavier, **accessibilité UI Automation**.
-3. Rien qui tourne au repos ; budget mémoire V3 < 180 Mio pour **toute la session** (tous processus).
-4. Itération rapide et précise sur le design system (DS-01), contributeurs possibles plus tard.
-5. Licence compatible avec un dépôt public et une distribution éventuelle.
+Ce qui décide : transparence et formes organiques ; saisie, IME et accessibilité ; rien qui tourne au repos, moins de
+180 Mio pour toute la session ; retouche artistique rapide et précise ; licence compatible avec un dépôt public.
 
-## 3. Ce que les mesures ont établi, et leurs limites
+## 2. Décision 1 : Qt Quick pour l'interface
 
-- **Le cadre, le masque de clics, le placement en pixels physiques, le raccourci global, le flou, la gestion des
-  fenêtres (S2), la session (S3) et l'Overview (S4) sont du code natif Windows dans tous les cas.** Aucune boîte à
-  outils ne les fournit : il y a deux choix distincts, la couche d'interface et le langage du cœur.
-- **Slint, parmi les configurations testées et pour ces exigences** : transparence noire avec ses moteurs OpenGL ;
-  Skia-D3D à ≈ 677 Mio (2 exécutions) ; Skia logiciel à ≈ 75 % d'un cœur sur toute la durée des cycles
-  d'animation (10 exécutions) ; images non observables hors OpenGL (limite d'instrumentation) ; licence gratuite avec
-  attribution et interdiction d'exposer ses API.
-- **Qt Quick et Rust natif** : intervalles internes médians ≈ 6,9 ms (p99 7,4 et 7,6 ms) sur l'écran à 144 Hz,
-  avec des maxima de 63 ms (Qt) et 77 ms (natif) ; ces horodatages internes **ne prouvent pas** les présentations
-  effectives (pas de trace ETW). Aucune image au repos launcher fermé ; CPU au repos fermé faible mais non nul pour
-  Qt (médiane 0,27 s sur 120 s, jusqu'à 2 s), quasi nul en natif (≤ 31 ms). Mémoire stable : ≈ 58–60 Mio contre
-  ≈ 25 Mio, **pour la scène seule** (un processus, matière opaque, sans flou, catalogue réel ni Overview) ; l'écart
-  de ≈ 35 Mio pèse près de 20 % du budget de session.
-- **La boîte à outils** : Qt fournit saisie, IME, défilement, focus ; son arbre UIA est le plus fourni (sans preuve
-  au lecteur d'écran). En natif, tout a été écrit à la main, et l'accessibilité reste partielle après ≈ 290 lignes
-  de COM. C'est l'argument le plus solide de M0.
+**Faits mesurés** (S1-b, 35 exécutions, portable) :
 
-## 4. Décision 1 : la couche d'interface
-
-| | Qt Quick | Rust natif (Direct2D/DirectWrite, boîte à outils maison) | Slint |
+| | Qt Quick | Rust natif | Slint |
 |---|---|---|---|
-| Saisie, IME, défilement, focus | fournis | à écrire (IME absent du prototype) | fournis |
-| Accessibilité UIA | la plus fournie observée | partielle, coûteuse | partielle (boutons sans `Invoke`) |
-| Transparence + GPU sous Windows | oui | oui | pas de configuration satisfaisante testée |
-| Mémoire (scène) | ≈ 60 Mio | ≈ 25 Mio | 19 Mio (logiciel, CPU élevé) à 677 Mio (Skia-D3D) |
+| Saisie, IME, défilement, focus | fournis | à écrire | fournis |
+| Accessibilité UI Automation | la plus fournie | partielle après ≈ 290 lignes de COM | partielle |
+| Transparence avec le GPU | oui | oui | aucune configuration satisfaisante testée |
+| Mémoire de la scène | ≈ 60 Mio | ≈ 25 Mio | 19 Mio (CPU élevé) à 677 Mio |
 
-**Proposition : Qt Quick.** C'est la seule couche mesurée qui réunit transparence GPU, saisie complète et
-accessibilité, avec un rendu des formes fidèle aux maquettes. Le natif reste un repli si Qt rencontrait un problème
-bloquant, pas une voie par défaut.
+Le propriétaire a retenu Qt Quick : coût raisonnable, boîte à outils utile au développement et à la maintenance.
 
-## 5. Décision 2 : le langage du cœur
+## 3. Décision 2 : le cœur
 
-S1-b ne départage pas ces deux options, qui partageraient la même interface Qt Quick :
+Question du spike S1-c : un cœur Rust relié à Qt Quick est-il raisonnable, ou faut-il du C++ ? Les critères ont été relus
+par Codex et commités **avant** le code, avec cette règle : une preuve manquante donne C++.
 
-| | A. Cœur C++20 | B. Cœur Rust, interface Qt Quick via un pont (cxx-qt) |
-|---|---|---|
-| Pour | expérience V2 et sa plomberie (`archive/v2-qt`) ; pas de pont ; une chaîne de build (CMake) | préférence du propriétaire ; spikes S1-a à S4 déjà en Rust ; sûreté mémoire du cœur |
-| Contre | portage des spikes Rust (coût et risques de régression : durée de vie COM, rappels, ré-entrance) | deux chaînes de build (CMake + Cargo) ; pont, frontières de responsabilité, débogage mixte, déploiement : **non mesurés** |
-| Langages | C++ + QML | Rust + C++ (pont) + QML |
+### Faits mesurés
 
-**Proposition** : ne pas trancher sans preuve. Deux voies, au choix du propriétaire :
+La même scène, avec les mêmes fichiers QML, derrière un cœur C++ et derrière un cœur Rust. Dix exécutions de chaque, en
+ordre alterné, sur le portable.
 
-1. **Faire le spike S1-c** (2 à 3 jours) : la scène S1-b avec un cœur Rust et l'interface Qt Quick via cxx-qt, comparée
-   à la même scène en C++. **Critères d'acceptation fixés avant l'essai** : modèle dynamique (catalogue, filtre,
-   sélection) exposé au QML ; événements Win32 (WinEvent, raccourci) remontés vers l'interface ; échanges entre fils ;
-   destruction propre des objets ; erreurs propagées ; temps de compilation incrémentale après une modification du
-   cœur et du QML ; débogage pas à pas des deux côtés ; déploiement (taille, DLL) ; mémoire et repos dans les mêmes
-   conditions que S1-b. B est retenu s'il passe tous les critères sans contournement lourd ; sinon A.
-2. **Renoncer explicitement au Rust pour le cœur** et partir sur A.
+| Critère | Résultat |
+|---|---|
+| E1 à E5 : deux sens, liste dynamique, asynchrone, cycle de vie, erreurs | 55 contrôles, 3 passages sur 3, et sur une autre machine |
+| E6 : cœur testé sans Qt | oui, en CI sur une machine sans Qt |
+| E7 : autre machine Windows | oui : construit par une machine, lancé par une autre sans outils dans le chemin |
+| E8 : licences | MIT, Apache-2.0, Zlib, Unicode ; Qt en LGPL-3.0, liaison dynamique ; aucune GPL |
+| E9 : parité avec le C++ | 8 captures sans un pixel d'écart, arbres UI Automation identiques |
+| E10 : chaîne de compilation | versions imposées, Debug et Release, aucun correctif de dépendance |
+| Débogage | arrêts et pas à pas dans les deux langages, dans la même session |
 
-## 6. Le « workflow imprécis » de la V2
+| Budget | C++ | Rust | Plafond |
+|---|---|---|---|
+| M1 Mémoire au repos | 58,8 Mio | 59,3 Mio | + 10 Mio |
+| M2 Images au repos fermé | 0 | 0 | 0 |
+| M3 CPU au repos, 120 s, médiane | 16 ms | 16 ms | 600 ms et réf. + 300 ms |
+| M4 Intervalle interne p95 / p99 | 7,1 / 7,4 ms | 7,1 / 7,4 ms | + 10 % |
+| M5 Latence interne p95 | 8,7 ms | 7,7 ms | + 3 ms |
+| M6 Taille livrée | 43,4 Mio | 44,7 Mio | + 10 Mio |
+| **M7 Recompilation, cœur / QML** | **6,2 / 6,2 s** | **14,3 / 14,2 s** | 30 / 15 s |
+| M8 Démarrage à chaud | 613 ms | 614 ms | + 100 ms |
+| Évolution témoin | 43 lignes | 62 lignes (× 1,44) | × 1,75 |
 
-Le choix de stack ne suffit pas à le régler. M0 a mis en place des garde-fous (jetons DS-01 en une seule source,
-scènes de référence, captures sur fond neutre, comparaison aux maquettes, revues Codex des captures), mais leur effet
-n'est pas prouvé. **Proposition** : avant M2, faire valider au propriétaire une scène DS-01 en Qt Quick, puis
-chronométrer une modification artistique demandée par lui (rayon, espacement, animation, jonction, texte, deux DPI),
-et juger la précision obtenue et la facilité de correction.
+À l'exécution, les deux se valent. **Rust ne rend pas Azuria plus rapide.**
 
-## 7. Conséquences (si Qt Quick est accepté)
+### Ce que Rust coûte
 
-- Qt 6.10.x en liaison dynamique (LGPL-3.0), versions verrouillées dans la CI ; jamais Qt 6.8 LTS (correctifs
-  réservés au commercial). Licence du dépôt toujours à décider.
-- Le budget de performance (défini par métrique, état, durée et ensemble des processus), la règle « aucune image au
-  repos » et le rythme par écran restent des critères d'acceptation de chaque PR.
-- À rouvrir si : un besoin Windows ne passe pas par Qt sans contournement lourd ; la mémoire de session dépasse le
-  budget sur le nouveau PC (16 Go) ; la validation artistique du §6 échoue.
+- **Recompiler prend 2,3 fois plus de temps**, et le QML passe tout juste sous son plafond (14,2 s pour 15 s). Les jetons
+  s'actualisent en direct sans recompiler : c'est ce qui protège la retouche artistique, pas la compilation.
+- Le pont demande **deux contournements** (accents sous MSVC, QML dans la crate) et un peu de C++ (environ 60 lignes).
+- Deux disciplines que le compilateur ne vérifie pas : enfermer chaque entrée contre les paniques, et changer l'état avant
+  d'émettre un signal.
+- CXX-Qt dépend beaucoup d'**une personne**, et son README la dit encore en développement précoce.
+- **Le premier jet était défectueux** : cinq relectures de Codex ont été nécessaires. Les défauts étaient dans la logique du
+  modèle, que le C++ peut avoir aussi, mais ce coût de mise au point est réel et n'a pas été mesuré côté C++.
 
-## 8. Réserves (revue Codex, reprises telles quelles)
+### Ce que Rust apporte
 
-> Série recevable pour documenter la faisabilité, les coûts d'intégration Windows, l'accessibilité observée et les
-> ressources mesurées. Les métriques temporelles internes sont descriptives et propres à chaque moteur. Elles ne
-> permettent aucun classement inter-stack de la latence affichée ou de la fluidité. Les configurations Slint
-> d'appoint restent exploratoires.
+- Les spikes S1-a à S4 sont déjà en Rust : pas de portage, avec ses risques de régression (hypothèse raisonnable : le coût du
+  portage n'a pas été mesuré).
+- Le cœur se teste sans Qt ni Windows, et le compilateur a refusé une erreur de fil (`HMONITOR`) que C++ aurait acceptée.
+- La sortie est écrite : le cœur et le QML restent, seul le pont se réécrit (`prototypes/v3-s1c-hybride/README.md`).
 
-Non couverts : écran à 300 %, variante translucide et flou, lecteur d'écran, IME, nouveau PC. Le CPU des cycles
-d'animation est non concluant (voir le rapport S1-b).
+### Recommandation
+
+**Cœur Rust, pont CXX-Qt mince, interface Qt Quick.** Tous les critères éliminatoires, tous les budgets et les exigences de
+maintenabilité sont satisfaits ; c'est ce que prévoyait la règle fixée d'avance. L'avantage est la continuité et les
+garanties du cœur, pas la vitesse. Si la durée de recompilation compte plus que cela pour le propriétaire, **C++ reste un
+choix défendable**, et le QML n'en souffrirait pas.
+
+Les marges de chaque budget ont été fixées avec Codex, comme demandé, sans validation une à une par le propriétaire. Elles
+n'ont pas bougé après la première mesure.
+
+## 4. Règles d'architecture qui en découlent
+
+1. `core` ne connaît ni Qt ni Windows ; `platform` ne connaît pas Qt ; le pont est le seul à voir les deux.
+2. Pont mince : pas de logique dedans, tout ce qui peut descendre dans `core` y descend.
+3. Toute entrée appelée par Qt passe par `guard`. L'état d'abord, les signaux ensuite.
+4. Qt 6.10.x en liaison dynamique (LGPL-3.0), versions verrouillées. Pas de Qt 6.8 LTS : correctifs réservés au commercial.
+5. Un seul fichier de jetons pour toute l'interface, contrôlé à chaque rendu.
+
+## 5. Le workflow artistique
+
+**Faits** : sur la scène DS-01, un changement de jetons est visible en 167 ms. Une retouche demandée par Codex, 7 fichiers et
+une vingtaine de valeurs, est compilée, rendue en 48 images et recontrôlée en 22 s, sans régression. Les contrôles ont
+attrapé un écart à la grille et un contraste insuffisant dans les jetons d'origine.
+
+**Limite** : ces temps sont ceux de l'outillage, pas d'une personne. Les contrôles vérifient des règles écrites, pas le goût.
+Le problème de la V2 est donc **outillé, pas encore déclaré résolu** : il le sera quand le propriétaire aura jugé la scène et
+demandé sa propre retouche.
+
+## 6. Limites ouvertes
+
+- **Fluidité affichée : non mesurée.** Nos cadences sont prises dans l'application. Elles ne prouvent pas ce que l'écran
+  montre. Une mesure réelle (PresentMon ou ETW) demande une élévation ponctuelle, donc l'accord du propriétaire.
+- « Autre machine » veut dire un Windows Server 2025 sans carte graphique, pas un second PC sous Windows 11.
+- CPU **pendant** les animations : non concluant, dispersion de 1 à 24 sur un même programme.
+- Non couverts : écran physique à 300 %, flou, IME, lecteur d'écran, nouveau PC à 16 Go.
+- Vanguard : aucun essai avec un jeu réel.
+
+## 7. À rouvrir si
+
+- une version de Qt nécessaire n'est pas prise en charge par CXX-Qt, ou le projet s'arrête ;
+- la recompilation dépasse 30 s (cœur) ou 15 s (QML) sur le vrai code : le spike est petit, elle ne peut que monter ;
+- la session dépasse 180 Mio, ou le propriétaire refuse le rendu de la scène DS-01.
