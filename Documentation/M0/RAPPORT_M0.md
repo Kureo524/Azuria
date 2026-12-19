@@ -222,6 +222,15 @@ retouche, 1 272 pour la série finale de 48 images. Deux retouches, sans régres
 Codex juge la composition statique utilisable comme référence ; l'animation ne peut pas se juger sur des images. Détails et
 avant/après : `prototypes/v3-ds01/README.md`.
 
+### Verdict final de Codex
+
+**Recommandation Rust : GO**, sous validation du propriétaire. **M0 : GO sous réserves** :
+
+- valider le cœur Rust et le rendu DS-01 ;
+- rejouer S4 à la main ;
+- décider pour la touche Windows, et faire les essais avec Vanguard ;
+- expliquer les pointes de CPU, et compléter en M1 les essais de session et du nouveau PC.
+
 ### Hypothèses à ne pas prendre pour des faits
 
 - « Vanguard tolère ce crochet » : aucun texte de Riot trouvé, aucun essai.
@@ -277,7 +286,7 @@ Voir `Documentation/M0/PLAN_M1_M2.md`.
 |---|---|---|
 | Coût de la boîte à outils native sous-estimé | levé | mesuré en S1-b : motif principal de l'ADR |
 | Rythme d'animation multi-écrans à fréquences différentes | moyen | animations DirectComposition ou horloge par sortie (constat S1-a) |
-| Glisser de fichier maintenu + Overview impossible sous Windows | moyen | spike S4 dédié, alternative par activation au survol |
+| Fiabilité du glisser maintenu sur applications réelles à confirmer | moyen | spike S4 dédié, alternative par activation au survol |
 | Barre des tâches non restaurée après un crash | élevé | garde séparée, raccourci de secours, tests de kill |
 | Nouveau PC à 16 Go (contre 32 aujourd'hui) | moyen | budgets mémoire mesurés sur la machine cible |
 | Changement de langage sans gain de vitesse | moyen | dit clairement dans l'ADR ; gain attendu : continuité des spikes et cœur testable seul |
