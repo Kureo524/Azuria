@@ -5,9 +5,9 @@ use core::pin::Pin;
 use cxx_qt::casting::Upcast;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
-    QByteArray, QHash, QHashPair_i32_QByteArray, QMap, QMapPair_QString_QVariant, QModelIndex, QString, QVariant,
+    QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap, QMapPair_QString_QVariant, QModelIndex, QString, QVariant,
 };
-use s1c_core::{Catalog, Change, Outcome, Pool, Results, Token, diff};
+use s1c_core::{Catalog, Change, CoreError, Outcome, Pool, Results, Token, diff};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,8 @@ pub mod qobject {
         type QModelIndex = cxx_qt_lib::QModelIndex;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!("cxx-qt-lib/qlist.h");
+        type QList_i32 = cxx_qt_lib::QList<i32>;
         include!("cxx-qt-lib/qmap.h");
         type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
     }
@@ -39,6 +41,7 @@ pub mod qobject {
         #[qproperty(i32, count, READ, NOTIFY)]
         #[qproperty(i32, selected_row, cxx_name = "selectedRow", READ, NOTIFY)]
         #[qproperty(bool, busy, READ, NOTIFY)]
+        #[qproperty(QString, error_text, cxx_name = "errorText", READ, NOTIFY)]
         type CatalogModel = super::CatalogModelRust;
 
         #[cxx_name = "setQuery"]
@@ -47,6 +50,9 @@ pub mod qobject {
         fn get(self: &CatalogModel, row: i32) -> QMap_QString_QVariant;
         #[qinvokable]
         fn select(self: Pin<&mut CatalogModel>, row: i32) -> bool;
+        #[qinvokable]
+        #[cxx_name = "toggleFavorite"]
+        fn toggle_favorite(self: Pin<&mut CatalogModel>, row: i32) -> bool;
         /// Filtre dans un fil de travail, après `delay_ms` de travail simulé. La dernière demande gagne.
         #[qinvokable]
         #[cxx_name = "searchAsync"]
@@ -89,6 +95,15 @@ pub mod qobject {
         unsafe fn end_remove_rows(self: Pin<&mut CatalogModel>);
     }
 
+    unsafe extern "RustQt" {
+        #[inherit]
+        #[qsignal]
+        #[cxx_name = "dataChanged"]
+        fn data_changed(self: Pin<&mut CatalogModel>, from: &QModelIndex, to: &QModelIndex, roles: &QList_i32);
+        #[inherit]
+        fn index(self: &CatalogModel, row: i32, column: i32, parent: &QModelIndex) -> QModelIndex;
+    }
+
     impl cxx_qt::Threading for CatalogModel {}
     impl UniquePtr<CatalogModel> {}
 
@@ -106,7 +121,9 @@ const NAME: i32 = 257; // Qt::UserRole + 1
 const DESCRIPTION: i32 = 258;
 const ICON: i32 = 259;
 const KIND: i32 = 260;
-const ROLES: [(i32, &str); 4] = [(NAME, "name"), (DESCRIPTION, "description"), (ICON, "icon"), (KIND, "kind")];
+const FAVORITE: i32 = 261;
+const ROLES: [(i32, &str); 5] =
+    [(NAME, "name"), (DESCRIPTION, "description"), (ICON, "icon"), (KIND, "kind"), (FAVORITE, "favorite")];
 
 static CATALOG: OnceLock<Arc<Catalog>> = OnceLock::new();
 
@@ -120,6 +137,7 @@ pub struct CatalogModelRust {
     count: i32,
     selected_row: i32,
     busy: bool,
+    error_text: QString,
     catalog: Option<Arc<Catalog>>,
     results: Results,
     pool: Option<Pool>, // créé à la première recherche asynchrone : la scène n'en paie rien
@@ -134,6 +152,7 @@ impl Default for CatalogModelRust {
             count: results.rows().len() as i32,
             selected_row: results.selected().map_or(-1, |r| r as i32),
             busy: false,
+            error_text: QString::default(),
             catalog,
             results,
             pool: None,
@@ -254,6 +273,33 @@ impl qobject::CatalogModel {
         }
     }
 
+    pub fn toggle_favorite(mut self: Pin<&mut Self>, row: i32) -> bool {
+        let Some(id) = usize::try_from(row).ok().and_then(|row| self.results.id_at(row)) else {
+            self.set_error(&CoreError::NoSuchRow(row as usize).to_string());
+            return false;
+        };
+        self.as_mut().set_error("");
+        if let Some(catalog) = &mut self.as_mut().rust_mut().catalog {
+            Arc::make_mut(catalog).toggle_favorite(id);
+        }
+        if self.query.to_string().trim().is_empty() {
+            let rows = self.catalog.as_ref().map(|c| c.filter("")).unwrap_or_default();
+            self.apply(&rows);
+        } else {
+            let at = self.index(row, 0, &QModelIndex::default());
+            self.data_changed(&at, &at, &QList::from(&[FAVORITE][..]));
+        }
+        true
+    }
+
+    /// Dernière erreur, visible dans l'interface ; vide quand tout va bien.
+    fn set_error(mut self: Pin<&mut Self>, text: &str) {
+        if self.error_text.to_string() != text {
+            self.as_mut().rust_mut().error_text = QString::from(text);
+            self.error_text_changed();
+        }
+    }
+
     fn finish_search(mut self: Pin<&mut Self>) {
         if self.busy {
             self.as_mut().rust_mut().busy = false;
@@ -262,12 +308,14 @@ impl qobject::CatalogModel {
     }
 
     fn value(&self, row: i32, role: i32) -> Option<QVariant> {
-        let entry = self.catalog.as_ref()?.entry(self.results.id_at(usize::try_from(row).ok()?)?)?;
+        let (catalog, id) = (self.catalog.as_ref()?, self.results.id_at(usize::try_from(row).ok()?)?);
+        let entry = catalog.entry(id)?;
         let text = match role {
             NAME => &entry.name,
             DESCRIPTION => &entry.description,
             ICON => &entry.icon,
             KIND => &entry.kind,
+            FAVORITE => return Some(QVariant::from(&catalog.is_favorite(id))),
             _ => return None,
         };
         Some(QVariant::from(&QString::from(text)))
