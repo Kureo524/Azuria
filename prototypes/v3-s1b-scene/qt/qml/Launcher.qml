@@ -180,6 +180,9 @@ Window {
                 model: Catalog
                 boundsBehavior: Flickable.StopAtBounds
                 highlightMoveDuration: 0
+                // Qt retire le ListItem (UI Automation) des lignes préparées hors champ après une insertion ciblée : une
+                // ligne de 52 DIP se crée en une image, on ne prépare donc rien d'avance.
+                cacheBuffer: 0
                 keyNavigationEnabled: false
                 Accessible.role: Accessible.List
                 Accessible.name: search.text.length ? "Résultats" : "Favoris"
