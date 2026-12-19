@@ -2,7 +2,6 @@
 rem Compile le banc d'essai en Release et le déploie dans out\deploy (exe + DLL Qt).
 rem Prérequis : Visual Studio 2022 Build Tools (C++), Qt 6.8+ msvc2022_64. QT_ROOT : voir local.env.example.
 setlocal
-if not "%QT_DIR%"=="" set "QT_ROOT=%QT_DIR%"
 call "%~dp0..\..\tools\env.cmd" || exit /b 1
 set "QT_DIR=%QT_ROOT%"
 call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1

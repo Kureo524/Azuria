@@ -3,7 +3,6 @@ rem Compile Azuria (Release), lance les tests, puis déploie l'exe et les DLL Qt
 rem Prérequis : Visual Studio 2022 Build Tools (C++), Qt 6.10 msvc2022_64 (QT_ROOT, voir local.env.example).
 rem Usage : tools\build.cmd [--sans-tests]
 setlocal
-if not "%QT_DIR%"=="" set "QT_ROOT=%QT_DIR%"
 call "%~dp0env.cmd" || exit /b 1
 set "QT_DIR=%QT_ROOT%"
 call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
