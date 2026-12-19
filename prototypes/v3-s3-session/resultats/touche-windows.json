@@ -1,0 +1,14 @@
+{"ok":true,"checks":[
+{"name":"témoin : sans crochet, le menu Démarrer s'ouvre","ok":true,"detail":"SearchHost.exe"},
+{"name":"Windows seule, 20 fois : launcher demandé 20 fois","ok":true,"detail":"20"},
+{"name":"le menu Démarrer ne s'ouvre jamais","ok":true,"detail":"0"},
+{"name":"touche Windows droite","ok":true,"detail":"21"},
+{"name":"la touche n'est jamais laissée enfoncée","ok":true,"detail":"false"},
+{"name":"Win+R reste celui de Windows","ok":true,"detail":"boîte Exécuter : true"},
+{"name":"Ctrl+Alt+Espace marche avec le crochet","ok":true,"detail":""},
+{"name":"… et sans aucun crochet","ok":true,"detail":""},
+{"name":"crochet retiré : Windows retrouve sa touche","ok":true,"detail":"true"},
+{"name":"mode « off » : Azuria n'écoute plus rien","ok":true,"detail":""},
+{"name":"coût du crochet par touche : p99 < 1 ms","ok":true,"detail":"n=4000 p50=0.2 µs p99=0.3 µs max=5.6 µs"},
+{"name":"à la sortie, Windows retrouve sa touche","ok":true,"detail":"true"}
+]}

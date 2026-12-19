@@ -1,0 +1,12 @@
+{"ok":true,"cycles":100,"checks":[
+{"name":"des barres visibles au départ","ok":true,"detail":"[true]"},
+{"name":"sorties normales : état d'avant rendu","ok":true,"detail":"50 fois, médiane 3 ms, max 5 ms"},
+{"name":"Azuria tué : le gardien rend l'état d'avant","ok":true,"detail":"50 fois, médiane 5 ms, max 6 ms"},
+{"name":"gardien tué : Azuria en relance un, barres toujours masquées","ok":true,"detail":"Some(12.8862) ms"},
+{"name":"… et le nouveau gardien protège bien","ok":true,"detail":""},
+{"name":"les deux tués ensemble : le lancement suivant répare","ok":true,"detail":"barres restées masquées entre-temps : true, gardien relancé de justesse : false"},
+{"name":"Azuria bloqué : le raccourci de secours rend la main","ok":true,"detail":"Some(8.3152) ms"},
+{"name":"fin de session Windows (message simulé) : barres rendues","ok":true,"detail":""},
+{"name":"barre réaffichée par un tiers : masquée à nouveau, sans sondage","ok":true,"detail":"Some(1.5437999999999998) ms"},
+{"name":"état final identique au départ","ok":true,"detail":"[true]"}
+]}
