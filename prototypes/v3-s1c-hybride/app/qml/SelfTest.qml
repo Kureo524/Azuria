@@ -12,6 +12,7 @@ Window {
 
     property var checks: []
     property int failures: 0
+    property var lots_: []
     function check(id, name, ok, detail) {
         checks.push({ id: id, name: name, ok: !!ok, detail: detail === undefined ? null : detail })
         if (!ok) ++failures
@@ -339,11 +340,14 @@ Window {
                     lots.push(s)
                     if (++lot <= 30) return run()
                     const warm = lots[0], end = lots[30]
+                    win.lots_ = lots
                     check("E4", "3 000 objets après 100 de chauffe, aucun survivant", end.created - end.destroyed === warm.created - warm.destroyed && end.created - warm.created >= 3000, { created: end.created, destroyed: end.destroyed })
                     check("E4", "destructions avant, pendant et après la mise en file : chacune atteinte et comptée, objet par objet", lateLots === 0, lateLots)
                     check("E4", "modifications et destructions toujours dans le fil de Qt", end.wrongThread === 0, end.wrongThread)
                     check("E4", "aucune tâche ni aucun fil orphelin", end.running === 0 && end.submitted === end.finished && end.workers <= end.workersPerModel + 1, { running: end.running, workers: end.workers })
                     check("E4", "nombre de destructions : avant la mise en file, pendant, après", end.orphans - warm.orphans >= 540 && end.crossed - warm.crossed >= 540 && end.delivered - warm.delivered >= 540, { avant: end.orphans - warm.orphans, pendant: end.crossed - warm.crossed, apres: end.delivered - warm.delivered })
+                    const during = end.crossed - warm.crossed, overlapped = end.overlaps - warm.overlaps
+                    check("E4", "un appel de mise en file était en cours pendant la destruction (heures comparées)", overlapped >= during * 0.5, overlapped + " sur " + during)
                     check("E4", "handles stables", Math.abs(end.handles - warm.handles) <= 5, lots.map(l => l.handles))
                     check("E4", "objets GDI et USER stables", Math.abs(end.gdi - warm.gdi) <= 2 && Math.abs(end.user - warm.user) <= 2, lots.map(l => [l.gdi, l.user]))
                     check("E4", "mémoire privée stable (± 5 Mio)", Math.abs(end.privateMib - warm.privateMib) <= 5, lots.map(l => Math.round(l.privateMib * 10) / 10))
@@ -361,7 +365,7 @@ Window {
 
     function runStep(i) {
         if (i === steps.length)
-            return probe.finish(JSON.stringify({ ok: failures === 0, failures: failures, checks: checks, publications: published }, null, 1), failures === 0)
+            return probe.finish(JSON.stringify({ ok: failures === 0, failures: failures, checks: checks, publications: published, lots: lots_ }, null, 1), failures === 0)
         steps[i](() => after(10, () => runStep(i + 1)))
     }
     Component.onCompleted: {

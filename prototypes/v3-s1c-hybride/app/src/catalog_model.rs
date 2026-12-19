@@ -9,7 +9,7 @@ use cxx_qt_lib::{
 };
 use s1c_core::{Catalog, Change, CoreError, Outcome, Pool, Results, Token};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
@@ -159,6 +159,9 @@ static WRONG_THREAD: AtomicUsize = AtomicUsize::new(0);
 static QT_THREAD: OnceLock<ThreadId> = OnceLock::new();
 static DELIVERED: AtomicUsize = AtomicUsize::new(0); // résultats mis dans la file d'un objet vivant
 pub static STORM: AtomicUsize = AtomicUsize::new(0); // autotest : mises en file acceptées par la rafale en cours
+/// Autotest : entrée et sortie des derniers appels de mise en file de la rafale.
+pub static LAST_CALLS: Mutex<Vec<(Instant, Instant)>> = Mutex::new(Vec::new());
+pub static LONGEST_STORM: AtomicUsize = AtomicUsize::new(0); // plus grand nombre d'événements empilés par une rafale
 static CROSSED: AtomicUsize = AtomicUsize::new(0); // rafales interrompues par la destruction
 pub static HOLDING: AtomicUsize = AtomicUsize::new(0); // autotest : publications en attente de mise en file
 static ORPHANS: AtomicUsize = AtomicUsize::new(0); // résultats arrivés après la destruction de l'objet
@@ -377,10 +380,26 @@ impl qobject::CatalogModel {
                     // Test : met en file sans s'arrêter, jusqu'à ce que l'objet soit détruit au milieu. La file accepte, puis
                     // refuse : la destruction a croisé la mise en file elle-même.
                     let mut accepted = 0;
-                    while accepted < 1_000_000 && qt.queue(|_| {}).is_ok() {
+                    let mut calls = std::collections::VecDeque::with_capacity(64);
+                    while accepted < 1_000_000 {
+                        let enter = Instant::now();
+                        let ok = qt.queue(|_| {}).is_ok();
+                        if calls.len() == 64 {
+                            calls.pop_front();
+                        }
+                        calls.push_back((enter, Instant::now()));
+                        if !ok {
+                            break;
+                        }
                         accepted += 1;
                         STORM.store(accepted, SeqCst);
+                        if accepted > 100 {
+                            // Le fil de Qt a pris du retard : on n'empile pas, sinon la mesure de mémoire verrait la file.
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
                     }
+                    LONGEST_STORM.fetch_max(accepted, SeqCst);
+                    *LAST_CALLS.lock().unwrap_or_else(|e| e.into_inner()) = calls.into();
                     CROSSED.fetch_add((accepted > 0 && accepted < 1_000_000) as usize, SeqCst);
                     return;
                 }
