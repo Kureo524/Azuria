@@ -3,10 +3,7 @@ rem Compile le spike hybride avec des versions fixees : MSVC 14.44, SDK Windows 
 rem rust-toolchain.toml et Cargo.lock. Une version absente est une erreur, jamais un repli silencieux.
 rem   build.cmd [--release] [--features selftest] ...
 setlocal
-if "%QT_ROOT%"=="" set QT_ROOT=C:\Qt\6.10.3\msvc2022_64
-set VSWHERE="%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-for /f "usebackq delims=" %%i in (`%VSWHERE% -latest -products * -version [17.0^,18.0^) -property installationPath`) do set VSROOT=%%i
-if not defined VSROOT (echo Visual Studio 2022 introuvable & exit /b 1)
+call "%~dp0..\..\tools\env.cmd" || exit /b 1
 call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 -vcvars_ver=14.44 -winsdk=10.0.26100.0 >nul || (echo MSVC 14.44 ou SDK 10.0.26100 absent & exit /b 1)
 set QMAKE=%QT_ROOT%\bin\qmake.exe
 for /f %%v in ('%QMAKE% -query QT_VERSION') do if not "%%v"=="6.10.3" (echo Qt 6.10.3 attendu, %%v trouve & exit /b 1)

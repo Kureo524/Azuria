@@ -4,7 +4,7 @@
 #   powershell -File package.ps1 -Cpp                scène C++ de S1-b      -> dist\cpp   (même périmètre, pour M6)
 param([switch]$SelfTest, [switch]$Cpp, [string]$QtRoot = $env:QT_ROOT)
 $ErrorActionPreference = 'Stop'
-if (-not $QtRoot) { $QtRoot = 'C:\Qt\6.10.3\msvc2022_64' }
+if (-not $QtRoot) { $QtRoot = & "$PSScriptRoot\..\..\tools\env.ps1" }
 $env:QT_ROOT = $QtRoot
 $here = $PSScriptRoot
 $scene = Join-Path $here '..\v3-s1b-scene'

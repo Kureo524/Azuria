@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
-QT = os.environ.get("QT_ROOT", "C:/Qt/6.10.3/msvc2022_64")
+QT = os.environ["QT_ROOT"]  # voir local.env.example
 ALLOWED = {"MIT", "Apache-2.0", "Zlib", "Unlicense", "Unicode-3.0", "BSD-3-Clause"}
 meta = json.loads(subprocess.run(
     ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc"],

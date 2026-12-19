@@ -3,7 +3,7 @@
 param([string]$Out = 'resultats\m7-m8.json', [int]$Builds = 5, [int]$Starts = 10)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot; $scene = (Resolve-Path "$here\..\v3-s1b-scene").Path
-$env:QT_ROOT = 'C:\Qt\6.10.3\msvc2022_64'; $env:PATH = "$env:QT_ROOT\bin;$env:PATH"
+$env:QT_ROOT = & "$here\..\..\tools\env.ps1"; $env:PATH = "$env:QT_ROOT\bin;$env:PATH"
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class F { [DllImport("user32", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h); }'
 function Build($which) {
     $cmd = if ($which -eq 'hybrid') { "`"$here\build.cmd`" --release" } else { "`"$scene\qt\build.cmd`"" }
