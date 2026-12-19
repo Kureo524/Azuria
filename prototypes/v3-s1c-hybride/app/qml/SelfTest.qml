@@ -211,7 +211,7 @@ Window {
                     lots.push(s)
                     if (++lot <= 30) return run()
                     const warm = lots[0], end = lots[30]
-                    check("E4", "3 000 objets après 100 de chauffe, aucun survivant", end.created - end.destroyed === warm.created - warm.destroyed && end.created - warm.created === 3000, { created: end.created, destroyed: end.destroyed })
+                    check("E4", "3 000 objets après 100 de chauffe, aucun survivant", end.created - end.destroyed === warm.created - warm.destroyed && end.created - warm.created >= 3000, { created: end.created, destroyed: end.destroyed })
                     check("E4", "destruction toujours dans le fil de Qt", end.wrongThread === 0, end.wrongThread)
                     check("E4", "aucune tâche ni aucun fil orphelin", end.running === 0 && end.submitted === end.finished && end.workers === end.workersPerModel, { running: end.running, workers: end.workers })
                     check("E4", "handles stables", Math.abs(end.handles - warm.handles) <= 5, lots.map(l => l.handles))

@@ -119,7 +119,9 @@ impl qobject::Probe {
     }
 
     pub fn cycles(&self, n: i32) {
-        for i in 0..n {
+        // S1C_CYCLES multiplie le nombre d'objets par lot : une fuite par objet grandirait d'autant.
+        let factor = std::env::var("S1C_CYCLES").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+        for i in 0..n * factor {
             let mut model = catalog_model::qobject::new_catalog_model();
             let search = |model: Pin<&mut CatalogModel>, ms| model.search_async(&QString::from("ne"), ms);
             match i % 3 {

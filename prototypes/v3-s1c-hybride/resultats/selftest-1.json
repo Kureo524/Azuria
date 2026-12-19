@@ -1,0 +1,403 @@
+{
+ "ok": true,
+ "failures": 0,
+ "checks": [
+  {
+   "id": "E1",
+   "name": "état initial lu depuis Rust",
+   "ok": true,
+   "detail": "4 résultats"
+  },
+  {
+   "id": "E1",
+   "name": "QML → Rust → QML : la liaison suit",
+   "ok": true,
+   "detail": "8 résultats"
+  },
+  {
+   "id": "E1",
+   "name": "une seule notification par changement",
+   "ok": true,
+   "detail": 1
+  },
+  {
+   "id": "E1",
+   "name": "pas de boucle : réécrire la même valeur ne notifie pas",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E1",
+   "name": "Rust → QML sans interrogation",
+   "ok": true,
+   "detail": "rea"
+  },
+  {
+   "id": "E2",
+   "name": "441 transitions : contenu, ordre et rôles exacts",
+   "ok": true,
+   "detail": "0 écart(s)"
+  },
+  {
+   "id": "E2",
+   "name": "modifications ciblées, aucune remise à zéro",
+   "ok": true,
+   "detail": {
+    "inserts": 2587,
+    "removes": 2579,
+    "resets": 0
+   }
+  },
+  {
+   "id": "E2",
+   "name": "la sélection suit l'élément",
+   "ok": true,
+   "detail": "NetworkManager.cpp"
+  },
+  {
+   "id": "E2",
+   "name": "résultat vide : aucune sélection",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E2",
+   "name": "suppression de la ligne sélectionnée",
+   "ok": true,
+   "detail": 2
+  },
+  {
+   "id": "E2",
+   "name": "modification ciblée d'un rôle (dataChanged)",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E2",
+   "name": "élément ajouté en fin de favoris",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E3",
+   "name": "100 demandes d'un coup : une seule publication, la dernière",
+   "ok": true,
+   "detail": 1
+  },
+  {
+   "id": "E3",
+   "name": "annulation effective",
+   "ok": true,
+   "detail": 99
+  },
+  {
+   "id": "E3",
+   "name": "concurrence bornée",
+   "ok": true,
+   "detail": 2
+  },
+  {
+   "id": "E3",
+   "name": "100 demandes étalées : aucun résultat périmé appliqué",
+   "ok": true,
+   "detail": {
+    "published": 46,
+    "stale": 0
+   }
+  },
+  {
+   "id": "E3",
+   "name": "périmé dans la file : jeté avant d'être appliqué",
+   "ok": true,
+   "detail": 1
+  },
+  {
+   "id": "E3",
+   "name": "témoin : la sonde voit un blocage volontaire de 100 ms",
+   "ok": true,
+   "detail": 100.256
+  },
+  {
+   "id": "E3",
+   "name": "tâche de 500 ms : résultat arrivé",
+   "ok": true,
+   "detail": null
+  },
+  {
+   "id": "E3",
+   "name": "saisie suivie pendant la tâche",
+   "ok": true,
+   "detail": "xxxxxx"
+  },
+  {
+   "id": "E3",
+   "name": "fil UI jamais bloqué plus de 50 ms",
+   "ok": true,
+   "detail": 0.293
+  },
+  {
+   "id": "E3",
+   "name": "animation : aucun trou de plus de 50 ms",
+   "ok": true,
+   "detail": {
+    "frames": 73,
+    "worstMs": 7.771199999999999
+   }
+  },
+  {
+   "id": "E5",
+   "name": "erreur métier rendue au QML",
+   "ok": true,
+   "detail": "aucun élément à la ligne 99999"
+  },
+  {
+   "id": "E5",
+   "name": "panique dans un appel QML : signalée, état d'avant conservé",
+   "ok": true,
+   "detail": "query : panique demandée par le test"
+  },
+  {
+   "id": "E5",
+   "name": "panique dans une tâche : signalée, état d'avant conservé",
+   "ok": true,
+   "detail": "recherche : panique demandée par le test"
+  },
+  {
+   "id": "E5",
+   "name": "le modèle marche toujours après les paniques",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "id": "E4",
+   "name": "3 000 objets après 100 de chauffe, aucun survivant",
+   "ok": true,
+   "detail": {
+    "created": 3102,
+    "destroyed": 3100
+   }
+  },
+  {
+   "id": "E4",
+   "name": "destruction toujours dans le fil de Qt",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "id": "E4",
+   "name": "aucune tâche ni aucun fil orphelin",
+   "ok": true,
+   "detail": {
+    "running": 0,
+    "workers": 2
+   }
+  },
+  {
+   "id": "E4",
+   "name": "handles stables",
+   "ok": true,
+   "detail": [
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    466,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    464,
+    467,
+    467,
+    467,
+    467
+   ]
+  },
+  {
+   "id": "E4",
+   "name": "objets GDI et USER stables",
+   "ok": true,
+   "detail": [
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ],
+    [
+     5,
+     29
+    ]
+   ]
+  },
+  {
+   "id": "E4",
+   "name": "mémoire privée stable (± 5 Mio)",
+   "ok": true,
+   "detail": [
+    59.7,
+    57.6,
+    57.7,
+    57.7,
+    57.7,
+    57.8,
+    58.7,
+    58.8,
+    58.8,
+    58.8,
+    58.8,
+    58.8,
+    58.8,
+    58.8,
+    58.8,
+    58.8,
+    58.8,
+    58.8,
+    59.3,
+    59.3,
+    59.3,
+    59.3,
+    59.4,
+    59.4,
+    59.4,
+    59.4,
+    59.4,
+    59.5,
+    59.6,
+    59.6,
+    59.6
+   ]
+  }
+ ]
+}
