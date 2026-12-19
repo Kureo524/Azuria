@@ -18,122 +18,10 @@
                                          "overview:foreground_is_target=true"
                                      ],
                      "targetLog":  [
-                                       {
-                                           "value":  "target:activated",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  1
-                                       },
-                                       {
-                                           "value":  "target:activated",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  2
-                                       },
-                                       {
-                                           "value":  "target:dragenter",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  3
-                                       },
-                                       {
-                                           "value":  "target:drop azuria-s4-fichier.txt",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  4
-                                       }
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
                                    ]
                  },
                  {
@@ -153,122 +41,10 @@
                                          "overview:foreground_is_target=true"
                                      ],
                      "targetLog":  [
-                                       {
-                                           "value":  "target:activated",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  1
-                                       },
-                                       {
-                                           "value":  "target:activated",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  2
-                                       },
-                                       {
-                                           "value":  "target:dragenter",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  3
-                                       },
-                                       {
-                                           "value":  "target:drop azuria-s4-fichier.txt",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  4
-                                       }
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
                                    ]
                  },
                  {
@@ -288,122 +64,171 @@
                                          "overview:foreground_is_target=true"
                                      ],
                      "targetLog":  [
-                                       {
-                                           "value":  "target:activated",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  1
-                                       },
-                                       {
-                                           "value":  "target:activated",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  2
-                                       },
-                                       {
-                                           "value":  "target:dragenter",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  3
-                                       },
-                                       {
-                                           "value":  "target:drop azuria-s4-fichier.txt",
-                                           "PSPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp\\azuria-s4-demo-cible.log",
-                                           "PSParentPath":  "C:\\Users\\kilia\\AppData\\Local\\Temp",
-                                           "PSChildName":  "azuria-s4-demo-cible.log",
-                                           "PSDrive":  {
-                                                           "CurrentLocation":  "Users\\kilia\\Documents\\Github\\Azuria-wt\\s4\\prototypes\\v3-s4-overview",
-                                                           "Name":  "C",
-                                                           "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
-                                                           "Root":  "C:\\",
-                                                           "Description":  "",
-                                                           "MaximumSize":  null,
-                                                           "Credential":  "System.Management.Automation.PSCredential",
-                                                           "DisplayRoot":  null
-                                                       },
-                                           "PSProvider":  {
-                                                              "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
-                                                              "HelpFile":  "System.Management.Automation.dll-Help.xml",
-                                                              "Name":  "FileSystem",
-                                                              "PSSnapIn":  "Microsoft.PowerShell.Core",
-                                                              "ModuleName":  "Microsoft.PowerShell.Core",
-                                                              "Module":  null,
-                                                              "Description":  "",
-                                                              "Capabilities":  52,
-                                                              "Home":  "C:\\Users\\kilia",
-                                                              "Drives":  "C"
-                                                          },
-                                           "ReadCount":  4
-                                       }
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
+                                   ]
+                 },
+                 {
+                     "run":  4,
+                     "hand":  "simulee",
+                     "source":  "explorer.exe",
+                     "overviewDuringDrag":  true,
+                     "dropped":  true,
+                     "fileStillInSource":  true,
+                     "overviewLog":  [
+                                         "overview:ready",
+                                         "overview:hotkey",
+                                         "overview:open thumbs=9 under_cursor=Some(3)",
+                                         "overview:dragenter",
+                                         "overview:activate … setforeground=true",
+                                         "overview:close",
+                                         "overview:foreground_is_target=true"
+                                     ],
+                     "targetLog":  [
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
+                                   ]
+                 },
+                 {
+                     "run":  5,
+                     "hand":  "simulee",
+                     "source":  "explorer.exe",
+                     "overviewDuringDrag":  true,
+                     "dropped":  true,
+                     "fileStillInSource":  true,
+                     "overviewLog":  [
+                                         "overview:ready",
+                                         "overview:hotkey",
+                                         "overview:open thumbs=9 under_cursor=Some(3)",
+                                         "overview:dragenter",
+                                         "overview:activate … setforeground=true",
+                                         "overview:close",
+                                         "overview:foreground_is_target=true"
+                                     ],
+                     "targetLog":  [
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
+                                   ]
+                 },
+                 {
+                     "run":  6,
+                     "hand":  "simulee",
+                     "source":  "explorer.exe",
+                     "overviewDuringDrag":  true,
+                     "dropped":  true,
+                     "fileStillInSource":  true,
+                     "overviewLog":  [
+                                         "overview:ready",
+                                         "overview:hotkey",
+                                         "overview:open thumbs=9 under_cursor=Some(3)",
+                                         "overview:dragenter",
+                                         "overview:activate … setforeground=true",
+                                         "overview:close",
+                                         "overview:foreground_is_target=true"
+                                     ],
+                     "targetLog":  [
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
+                                   ]
+                 },
+                 {
+                     "run":  7,
+                     "hand":  "simulee",
+                     "source":  "explorer.exe",
+                     "overviewDuringDrag":  true,
+                     "dropped":  true,
+                     "fileStillInSource":  true,
+                     "overviewLog":  [
+                                         "overview:ready",
+                                         "overview:hotkey",
+                                         "overview:open thumbs=9 under_cursor=Some(3)",
+                                         "overview:dragenter",
+                                         "overview:activate … setforeground=true",
+                                         "overview:close",
+                                         "overview:foreground_is_target=true"
+                                     ],
+                     "targetLog":  [
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
+                                   ]
+                 },
+                 {
+                     "run":  8,
+                     "hand":  "simulee",
+                     "source":  "explorer.exe",
+                     "overviewDuringDrag":  true,
+                     "dropped":  true,
+                     "fileStillInSource":  true,
+                     "overviewLog":  [
+                                         "overview:ready",
+                                         "overview:hotkey",
+                                         "overview:open thumbs=9 under_cursor=Some(3)",
+                                         "overview:dragenter",
+                                         "overview:activate … setforeground=true",
+                                         "overview:close",
+                                         "overview:foreground_is_target=true"
+                                     ],
+                     "targetLog":  [
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
+                                   ]
+                 },
+                 {
+                     "run":  9,
+                     "hand":  "simulee",
+                     "source":  "explorer.exe",
+                     "overviewDuringDrag":  true,
+                     "dropped":  true,
+                     "fileStillInSource":  true,
+                     "overviewLog":  [
+                                         "overview:ready",
+                                         "overview:hotkey",
+                                         "overview:open thumbs=9 under_cursor=Some(3)",
+                                         "overview:dragenter",
+                                         "overview:activate … setforeground=true",
+                                         "overview:close",
+                                         "overview:foreground_is_target=true"
+                                     ],
+                     "targetLog":  [
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
+                                   ]
+                 },
+                 {
+                     "run":  10,
+                     "hand":  "simulee",
+                     "source":  "explorer.exe",
+                     "overviewDuringDrag":  true,
+                     "dropped":  true,
+                     "fileStillInSource":  true,
+                     "overviewLog":  [
+                                         "overview:ready",
+                                         "overview:hotkey",
+                                         "overview:open thumbs=9 under_cursor=Some(3)",
+                                         "overview:dragenter",
+                                         "overview:activate … setforeground=true",
+                                         "overview:close",
+                                         "overview:foreground_is_target=true"
+                                     ],
+                     "targetLog":  [
+                                       "target:activated",
+                                       "target:activated",
+                                       "target:dragenter",
+                                       "target:drop azuria-s4-fichier.txt"
                                    ]
                  }
              ]

@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $exe = Join-Path $PSScriptRoot 'target\release\s4-overview.exe'
 if (-not (Test-Path $exe)) { throw 'compiler d''abord : cargo build --release' }
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices; using System.Threading;
 public static class M {
@@ -37,16 +37,18 @@ function Wait-For([scriptblock]$test, [int]$ms = 8000) {
     $t = [Diagnostics.Stopwatch]::StartNew()
     while ($t.ElapsedMilliseconds -lt $ms) { $v = & $test; if ($v) { return $v }; Start-Sleep -Milliseconds 30 }
 }
-function Lines($p) { if (Test-Path $p) { @(Get-Content $p -Encoding UTF8) } else { @() } }
+function Lines($p) { if (Test-Path $p) { @(Get-Content $p -Encoding UTF8 | ForEach-Object { "$_" }) } else { @() } }   # texte nu : Get-Content y attache des chemins locaux
 
-$folder = Join-Path $env:TEMP 'Azuria-S4-demo'
+# Dossier et journaux au nom unique : le nettoyage ne peut effacer que ce que cet essai a cree.
+$id = [guid]::NewGuid().ToString('N')
+$folder = Join-Path $env:TEMP "Azuria-S4-demo-$id"
 $file = 'azuria-s4-fichier.txt'
 $shell = New-Object -ComObject Shell.Application
 $results = @()
 for ($run = 1; $run -le [Math]::Max(1, $Auto); $run++) {
     New-Item -ItemType Directory -Force $folder | Out-Null
     Set-Content (Join-Path $folder $file) 'Azuria S4'
-    $ovLog = Join-Path $env:TEMP 'azuria-s4-demo-overview.log'; $tLog = Join-Path $env:TEMP 'azuria-s4-demo-cible.log'
+    $ovLog = Join-Path $env:TEMP "azuria-s4-overview-$id.log"; $tLog = Join-Path $env:TEMP "azuria-s4-cible-$id.log"
     Remove-Item $ovLog, $tLog -ErrorAction SilentlyContinue
     $procs = @(); $explorer = $null
     $row = [ordered]@{ run = $run; hand = $(if ($Auto) { 'simulee' } else { 'reelle' }); source = 'explorer.exe' }
@@ -60,14 +62,25 @@ for ($run = 1; $run -le [Math]::Max(1, $Auto); $run++) {
         if (-not $explorer) { throw 'fenetre de l''Explorateur introuvable' }
         $h = [IntPtr]$explorer.HWND
         [void][M]::MoveWindow($h, 60, 120, 860, 620, $true); [void][M]::SetForegroundWindow($h)
-        [void](Wait-For { (Lines $ovLog) -contains 'overview:ready' })
+        if (-not (Wait-For { (Lines $ovLog) -contains 'overview:ready' })) { throw 'l''Overview ne demarre pas' }
         if ($Auto) {
             $cond = New-Object System.Windows.Automation.AndCondition `
                 (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::ListItem)),
                 (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), 'UIItem')
             $item = Wait-For { [System.Windows.Automation.AutomationElement]::FromHandle($h).FindFirst('Descendants', $cond) }
             if (-not $item) { throw 'fichier introuvable dans l''Explorateur' }
-            Start-Sleep -Milliseconds 500
+            # La fenetre finit de s'ouvrir : on attend que le fichier ne bouge plus, et qu'il soit bien sous le pointeur.
+            # Sinon la main simulee attrape le vide, et le glisser ne commence jamais.
+            $script:lastSeen = ''; $script:still = 0
+            $steady = Wait-For {
+                $b = $item.Current.BoundingRectangle; $now = "$b"
+                if ($now -eq $script:lastSeen) { $script:still++ } else { $script:still = 0; $script:lastSeen = $now }
+                $at = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point ($b.X + [Math]::Min(40, $b.Width / 2)), ($b.Y + $b.Height / 2)))
+                $w = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+                $on = $false; for ($e = $at; $e -and -not $on; $e = $w.GetParent($e)) { $on = [System.Windows.Automation.Automation]::Compare($e, $item) }
+                $script:still -ge 8 -and $on
+            }
+            if (-not $steady) { throw 'le fichier n''est pas atteignable dans l''Explorateur' }
             $r = $item.Current.BoundingRectangle
             [M+P]$home_ = New-Object M+P; [void][M]::GetCursorPos([ref]$home_)
             try {
@@ -99,16 +112,17 @@ for ($run = 1; $run -le [Math]::Max(1, $Auto); $run++) {
         $row.fileStillInSource = Test-Path (Join-Path $folder $file)      # copie, jamais deplacement
         $row.overviewLog = @(Lines $ovLog | Where-Object { $_ -notlike 'thumb *' } | ForEach-Object { $_ -replace '(activate ).*( setforeground)', '$1…$2' })
         $row.targetLog = @(Lines $tLog)
-    } catch { $row.dropped = $false; $row.error = "$_" }
+    } catch { $row.dropped = $false; $row.error = "$_".Replace($env:USERPROFILE, '~') }
     finally {
         if ($explorer) { try { $explorer.Quit() } catch { } }
         $procs | Where-Object { -not $_.HasExited } | ForEach-Object { Stop-Process -Id $_.Id -Force }
         Remove-Item -Recurse -Force $folder -ErrorAction SilentlyContinue
+        Remove-Item $ovLog, $tLog -ErrorAction SilentlyContinue
     }
     $results += $row
     '{0} : {1}' -f $run, $(if ($row.dropped) { 'fichier depose dans la fenetre cachee' } else { "ECHEC $($row.error)" })
 }
-$ok = -not ($results | Where-Object { -not ($_.dropped -and $_.overviewDuringDrag -and $_.fileStillInSource) })
+$ok = -not ($results | Where-Object { -not ($_.dropped -and $_.overviewDuringDrag -and $_.fileStillInSource -and ($_.overviewLog -contains 'overview:foreground_is_target=true')) })
 $path = Join-Path $PSScriptRoot $Out
 if (-not $Auto) { $path = $path -replace '\.json$', '-main-reelle.json' }
 [IO.File]::WriteAllText($path, ([ordered]@{ ok = [bool]$ok; runs = $results } | ConvertTo-Json -Depth 5))
