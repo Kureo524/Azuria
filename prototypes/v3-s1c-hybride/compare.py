@@ -35,8 +35,12 @@ for tag, name, get, rule, budget in SERIES:
 idle = [d["idle_closed"]["frames"] for d in runs["hybrid"]]
 missed = [d["actions_without_frame_within_1s"] for d in runs["hybrid"]]
 ok &= not any(idle) and not any(missed)
-print(f"| M2 | Images au repos fermé, 120 s | 0 | {max(idle)} au pire | | 0 à chaque exécution | {'❌' if any(idle) else '✅'} |")
-print(f"| M5 | Actions sans image en 1 s | 0 | {max(missed)} au pire | | 0 | {'❌' if any(missed) else '✅'} |")
+worst = lambda get: max(get(d) for d in runs["cpp"])
+print(f"| M2 | Images au repos fermé, 120 s | {worst(lambda d: d['idle_closed']['frames'])} au pire | {max(idle)} au pire | | 0 à chaque exécution | {'❌' if any(idle) else '✅'} |")
+print(f"| M5 | Actions sans image en 1 s | {worst(lambda d: d['actions_without_frame_within_1s'])} au pire | {max(missed)} au pire | | 0 | {'❌' if any(missed) else '✅'} |")
+sizes = {w: json.load(open(f"resultats/taille-{w}.json", encoding="utf-8-sig"))["mib"] for w in ("hybrid", "cpp")}
+ok &= sizes["hybrid"] <= sizes["cpp"] + 10
+print(f"| M6 | Taille livrée (Mio) | {sizes['cpp']:.1f} | {sizes['hybrid']:.1f} | {sizes['hybrid'] - sizes['cpp']:+.1f} | ≤ réf. + 10 | {'✅' if sizes['hybrid'] <= sizes['cpp'] + 10 else '❌'} |")
 for tag, name, key, limit, unit in [("M7", "Recompilation, cœur", "rebuild-core", 30, "s"), ("M7", "Recompilation, QML", "rebuild-qml", 15, "s")]:
     h, c = other[key + "-hybrid"], other[key + "-cpp"]
     ok &= h <= limit
@@ -44,5 +48,5 @@ for tag, name, key, limit, unit in [("M7", "Recompilation, cœur", "rebuild-core
 h, c = other["start-hybrid"], other["start-cpp"]
 ok &= h <= c + 100
 print(f"| M8 | Démarrage à chaud (ms, médiane de 10) | {c} | {h} | {h - c:+.1f} | ≤ réf. + 100 | {'✅' if h <= c + 100 else '❌'} |")
-print(f"\n**{'Tous les budgets sont tenus.' if ok else 'Au moins un budget est dépassé.'}** M6 (taille) : voir `package.ps1`.")
+print(f"\n**{'Tous les budgets sont tenus.' if ok else 'Au moins un budget est dépassé.'}**")
 sys.exit(0 if ok else 1)

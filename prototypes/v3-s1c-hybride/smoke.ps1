@@ -55,7 +55,8 @@ try {
     $below = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = 'None'; StartPosition = 'Manual'; ShowInTaskbar = $false; Bounds = (New-Object Drawing.Rectangle 20, ([int]($screen.Height / 2)), ($screen.Width - 40), ([int]($screen.Height / 2) - 20)) }
     $script:clicks = 0
     $below.Add_MouseDown({ $script:clicks++ })
-    $below.Show(); [Windows.Forms.Application]::DoEvents()
+    $below.Show(); $below.TopMost = $true; $below.TopMost = $false       # devant les fenetres de la session, sans rester epinglee
+    [Windows.Forms.Application]::DoEvents()
     function Click-At($x, $y) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 60; [W]::Click(); foreach ($n in 1..10) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 15 } }
     [void][W]::SetCursorPos($screen.Width / 2, $screen.Height / 3)
     Check 'launcher ferme : rien ne capte les clics en bas' ([W]::PidAt($screen.Width / 2, $screen.Height - 150) -ne $app.Id)

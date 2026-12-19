@@ -40,3 +40,4 @@ Get-ChildItem (Join-Path $dist 'shared') -Include *.ps1, *.py, *.sh -Recurse | R
 if (-not $Cpp) { Copy-Item (Join-Path $here 'target\versions.txt') $dist; Copy-Item (Join-Path $here 'LICENCES.md') $dist }
 $size = (Get-ChildItem -Recurse -File $dist | Measure-Object Length -Sum).Sum
 '{0} : {1:N1} Mio, {2} fichiers' -f $dist, ($size / 1MB), (Get-ChildItem -Recurse -File $dist).Count
+if (-not $SelfTest) { @{ mib = [Math]::Round($size / 1MB, 2); fichiers = (Get-ChildItem -Recurse -File $dist).Count } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $here "resultats\taille-$name.json") }
