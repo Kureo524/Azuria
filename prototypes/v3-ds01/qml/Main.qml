@@ -198,6 +198,14 @@ Window {
             ["filet de sélection / panneau", C.state.focus, Theme.role.panel, 3]
         ]) { const r = Theme.contrast(a, b); add("contraste " + name, r >= min, r.toFixed(2) + " ≥ " + min) }
         add("zones cliquables ≥ " + Theme.control.minHit, Math.min(Theme.control.entryHeight, Theme.control.actionHeight, Theme.control.searchHeight) >= Theme.control.minHit, "")
+        // Règles chiffrées de la charte (DESIGN_SYSTEM.md) : une retouche qui en sort doit être un choix, pas un oubli.
+        const grid = { "control.entryHeight": 0, "control.entryIcon": 0, "control.iconTextGap": 0, "control.entryGap": 0, "control.actionHeight": 0, "control.searchHeight": 0,
+                       "layout.satelliteGap": 0, "layout.satelliteWidth": 0, "layout.launcherWidth": 0, "layout.panelInset": 0, "layout.slotInset": 0 }
+        for (const key in grid) { const [g, k] = key.split("."); grid[key] = Theme[g][k] }
+        const off = Object.keys(grid).filter(k => grid[k] % 4 !== 0)
+        add("grille de 4 DIP", off.length === 0, off.map(k => k + " = " + grid[k]).join(", "))
+        add("4 DIP au plus entre résultats", Theme.control.entryGap <= 4, Theme.control.entryGap)
+        add("icône de résultat de 28 à 32 DIP", Theme.control.entryIcon >= 28 && Theme.control.entryIcon <= 32, Theme.control.entryIcon)
         if (gallery || openSpring.value < 1) return out
 
         const e = launcher.list.itemAtIndex(launcher.current)
