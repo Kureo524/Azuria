@@ -1,12 +1,17 @@
 {
-    "ok":  true,
+    "ok":  false,
     "exe":  "s1c-hybrid.exe",
     "os":  "Microsoft Windows NT 10.0.26300.0",
     "checks":  [
                    {
-                       "name":  "demarrage : cadre affiche",
+                       "name":  "demarrage : fenetre du cadre",
                        "ok":  true,
                        "detail":  ""
+                   },
+                   {
+                       "name":  "cadre dessine par DirectComposition (#14181E)",
+                       "ok":  true,
+                       "detail":  "Color [A=255, R=20, G=24, B=30]"
                    },
                    {
                        "name":  "launcher ferme : rien ne capte les clics en bas",
@@ -34,6 +39,11 @@
                        "detail":  "4"
                    },
                    {
+                       "name":  "animations interrompues : ouvert, a sa place, 4 favoris",
+                       "ok":  true,
+                       "detail":  "595,561,1045,518"
+                   },
+                   {
                        "name":  "saisie et filtrage au clavier",
                        "ok":  true,
                        "detail":  "Neverness to Everness NetworkManager.cs NetworkManager.cpp NetworkManager.uasset NetworkManager.blend"
@@ -54,6 +64,11 @@
                        "detail":  ""
                    },
                    {
+                       "name":  "clic sur le panneau : l\u0027application dessous ne recoit rien",
+                       "ok":  true,
+                       "detail":  "0"
+                   },
+                   {
                        "name":  "clic sur les trois points : satellite et ses 4 actions",
                        "ok":  true,
                        "detail":  "Ouvrir Exécuter en administrateur Ouvrir l\u0027emplacement Ajouter aux favoris"
@@ -69,14 +84,19 @@
                        "detail":  ""
                    },
                    {
-                       "name":  "favori ajoute a la liste",
-                       "ok":  true,
-                       "detail":  "5"
+                       "name":  "le favori ajoute est le bon",
+                       "ok":  false,
+                       "detail":  "PowerShell / NetworkManager.cs"
                    },
                    {
                        "name":  "Echap ferme le launcher",
                        "ok":  true,
                        "detail":  ""
+                   },
+                   {
+                       "name":  "launcher ferme : l\u0027application dessous recoit vraiment le clic",
+                       "ok":  true,
+                       "detail":  "1"
                    },
                    {
                        "name":  "arret propre, code 0",
