@@ -30,6 +30,10 @@ pub mod ffi {
         /// `window` doit être une fenêtre vivante. `callback` est appelé dans le fil de rendu.
         #[rust_name = "on_frame_swapped"]
         unsafe fn onFrameSwapped(window: *mut QQuickWindow, callback: fn());
+        type QQuickItem;
+        /// Remet les lignes d'une liste dans l'ordre de leur propriété « index ».
+        #[rust_name = "order_by_index"]
+        fn orderByIndex(rows: Pin<&mut QQuickItem>);
         #[rust_name = "quit_app"]
         fn quitApp(code: i32);
     }

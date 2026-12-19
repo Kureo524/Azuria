@@ -21,6 +21,8 @@ pub mod qobject {
         type QRegion = cxx_qt_lib::QRegion;
         include!(<QtGui/QWindow>);
         type QWindow;
+        include!(<QtQuick/QQuickItem>);
+        type QQuickItem = crate::shim::ffi::QQuickItem;
         #[rust_name = "win_id"]
         fn winId(self: &QWindow) -> usize;
         fn width(self: &QWindow) -> i32;
@@ -52,6 +54,12 @@ pub mod qobject {
         /// `window` vient du QML : fenêtre vivante, ou nulle.
         #[qinvokable]
         unsafe fn activate(self: &ShellBridge, window: *mut QWindow);
+
+        /// # Safety
+        /// `rows` vient du QML : élément vivant, ou nul.
+        #[qinvokable]
+        #[cxx_name = "orderByIndex"]
+        unsafe fn order_by_index(self: &ShellBridge, rows: *mut QQuickItem);
 
         #[qsignal]
         #[cxx_name = "toggleRequested"]
@@ -145,6 +153,18 @@ impl qobject::ShellBridge {
                 // SAFETY: objet C++ jamais déplacé par Rust.
                 unsafe { Pin::new_unchecked(window) }.request_activate();
                 s1c_platform::bring_to_front(hwnd);
+            }
+        });
+    }
+
+    /// # Safety
+    /// Voir la déclaration du pont.
+    pub unsafe fn order_by_index(&self, rows: *mut qobject::QQuickItem) {
+        let _ = guard("orderByIndex", || {
+            // SAFETY: contrat de la méthode ; appel dans le fil de Qt.
+            if let Some(rows) = unsafe { rows.as_mut() } {
+                // SAFETY: objet C++ jamais déplacé par Rust.
+                crate::shim::ffi::order_by_index(unsafe { Pin::new_unchecked(rows) });
             }
         });
     }

@@ -5,6 +5,7 @@
 
 #include <QtCore/QString>
 #include <QtQml/QQmlApplicationEngine>
+#include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 
 #include "rust/cxx.h"
@@ -16,3 +17,4 @@ bool setContextJson(QQmlApplicationEngine &engine, const QString &name, const QB
 QQuickWindow *loadWindow(QQmlApplicationEngine &engine, const QString &module, const QString &type);
 void onFrameSwapped(QQuickWindow *window, rust::Fn<void()> callback);
 void quitApp(int code);
+void orderByIndex(QQuickItem &rows);

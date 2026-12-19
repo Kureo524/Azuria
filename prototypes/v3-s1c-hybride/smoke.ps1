@@ -109,6 +109,9 @@ try {
     foreach ($i in 1..2) { [W]::Keys(0x08) }                     # efface la recherche
     $last = Wait-For { $i = Find-All $win ListItem; if ($i.Count -eq 5) { $i[4].Current.Name } }
     Check 'le favori ajoute est le bon' ($last -eq $target) "$last / $target"
+    # Un lecteur d'ecran lit les lignes dans cet ordre : il doit suivre l'ordre affiche, de haut en bas.
+    $y = @(Find-All $win ListItem | ForEach-Object { $_.Current.BoundingRectangle.Y })
+    Check 'ordre de lecture = ordre affiche' ("$y" -eq "$($y | Sort-Object)") "$y"
     [W]::Keys(0x1B)                                              # Echap
     Check 'Echap ferme le launcher' (Wait-For { -not (Launcher) })
     Start-Sleep -Milliseconds 400
