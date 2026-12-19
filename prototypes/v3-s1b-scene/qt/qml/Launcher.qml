@@ -166,8 +166,8 @@ Window {
 
             Text {
                 x: win.pad + 12; y: win.pad + 4
-                text: search.text.length ? "Résultats" : "Favoris"
-                color: Ds.color.text.secondary
+                text: Catalog.errorText || (search.text.length ? "Résultats" : "Favoris")
+                color: Catalog.errorText ? Ds.color.semantic.danger : Ds.color.text.secondary
                 font { family: "Inter"; pixelSize: Ds.type.secondary.size }
                 renderType: Text.NativeRendering
             }
@@ -218,6 +218,11 @@ Window {
         anchorX: 2 * win.f + win.panelW + win.gap
         centerY: Math.max(panelH / 2 + 4, Math.min(win.height - win.t - panelH / 2 - 4, win.satOriginY))
         panelW: win.satW
-        onActionTriggered: win.close()
+        onActionTriggered: (action) => {
+            if (!action.endsWith("favoris"))
+                return win.close()
+            Catalog.toggleFavorite(win.satIndex)
+            win.closeSat()
+        }
     }
 }
