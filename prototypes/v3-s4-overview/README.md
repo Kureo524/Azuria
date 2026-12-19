@@ -35,11 +35,27 @@ cible (accepte les fichiers, journalise le dépôt) et cache (recouvre la cible)
 miniature à l'ouverture et le délai de survol a couru sans mouvement. Règle retenue pour le produit : une miniature
 sous le curseur à l'ouverture n'est activable qu'après que le pointeur en est sorti.
 
+## Avec le vrai Explorateur (19 décembre 2026)
+
+`demo-explorateur.ps1` ouvre sa propre fenêtre de l'Explorateur sur un dossier temporaire ; le glisser part donc du
+**vrai** `explorer.exe`.
+
+```sh
+powershell -ExecutionPolicy Bypass -File demo-explorateur.ps1            # à la main : suivre les quatre étapes affichées
+powershell -ExecutionPolicy Bypass -File demo-explorateur.ps1 -Auto 3    # gestes joués, session inoccupée
+```
+
+| Source | Main | Résultat |
+|---|---|---|
+| Explorateur réel | simulée | ✅ 3/3 : fichier déposé dans la fenêtre entièrement cachée, original toujours en place (`resultats/explorateur.json`) |
+| Explorateur réel | **réelle** | ⏳ **à faire par le propriétaire**, environ une minute ; le script écrit `resultats/explorateur-main-reelle.json` |
+
+**L'interaction n'est donc pas encore déclarée validée.**
+
 ## Limites et prochaines vérifications
 
-- **Banc par entrées simulées** : c'est la mécanique OLE réelle, mais pas une main réelle. À confirmer à la main par
-  le propriétaire avec l'Explorateur comme source (`--manual`), et avec des cibles réelles (Rider, navigateur, Unity,
-  Unreal).
+- **Main réelle** : voir ci-dessus. Puis avec des cibles réelles (Rider, navigateur, Unity, Unreal) : la cible du banc est
+  une fenêtre de test.
 - Fenêtres réduites : proposées dans l'Overview, mais leur miniature DWM est souvent vide ou figée ; non vérifié ici
   (repli icône + titre prévu par la spec).
 - Contenus protégés (DRM, `WDA_EXCLUDEFROMCAPTURE`) : non testés.
