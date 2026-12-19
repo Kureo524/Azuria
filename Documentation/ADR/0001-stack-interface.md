@@ -2,8 +2,10 @@
 
 | | |
 |---|---|
-| **Interface** | **Qt Quick/QML** — décidé par le propriétaire le 19 décembre 2026 |
-| **Cœur** | **Rust**, relié à Qt Quick par CXX-Qt — recommandé le 19 décembre 2026, **à valider par le propriétaire** |
+| **Statut** | **Accepté et définitif** — décidé par le propriétaire le 19 décembre 2026 |
+| **Interface** | **Qt Quick/QML** |
+| **Cœur** | **Rust**, pour la logique et le système |
+| **Pont** | **CXX-Qt**, isolé dans une seule crate (§4) |
 | **Pièces** | S1-a (PR #29), S1-b et S1-c (PR #31), S2 à S4 (PR #32 à #34), scène DS-01 (`prototypes/v3-ds01/`), `Documentation/M0/` |
 
 Ce document sépare les **faits mesurés**, les **hypothèses**, les **limites ouvertes** et les **décisions**.
@@ -86,23 +88,32 @@ pas connue. Le budget porte sur la médiane, il est donc tenu ; le maximum prév
 - Le cœur se teste sans Qt ni Windows, et le compilateur a refusé une erreur de fil (`HMONITOR`) que C++ aurait acceptée.
 - La sortie est écrite : le cœur et le QML restent, seul le pont se réécrit (`prototypes/v3-s1c-hybride/README.md`).
 
-### Recommandation
+### Décision
 
 **Cœur Rust, pont CXX-Qt mince, interface Qt Quick.** Tous les critères éliminatoires, tous les budgets et les exigences de
 maintenabilité sont satisfaits ; c'est ce que prévoyait la règle fixée d'avance. L'avantage est la continuité et les
-garanties du cœur, pas la vitesse. Si la durée de recompilation compte plus que cela pour le propriétaire, **C++ reste un
-choix défendable**, et le QML n'en souffrirait pas.
+garanties du cœur, pas la vitesse.
 
-Les marges de chaque budget ont été fixées avec Codex, comme demandé, sans validation une à une par le propriétaire. Elles
-n'ont pas bougé après la première mesure.
+Le propriétaire a jugé les surcoûts acceptables : **la recompilation plus longue ne justifie pas de renoncer à Rust**.
 
 ## 4. Règles d'architecture qui en découlent
 
-1. `core` ne connaît ni Qt ni Windows ; `platform` ne connaît pas Qt ; le pont est le seul à voir les deux.
-2. Pont mince : pas de logique dedans, tout ce qui peut descendre dans `core` y descend.
-3. Toute entrée appelée par Qt passe par `guard`. L'état d'abord, les signaux ensuite.
-4. Qt 6.10.x en liaison dynamique (LGPL-3.0), versions verrouillées. Pas de Qt 6.8 LTS : correctifs réservés au commercial.
-5. Un seul fichier de jetons pour toute l'interface, contrôlé à chaque rendu.
+1. `core` ne connaît ni Qt ni Windows ; `platform` ne connaît pas Qt.
+2. Toute entrée appelée par Qt passe par `guard`. L'état d'abord, les signaux ensuite.
+3. Qt 6.10.x en liaison dynamique (LGPL-3.0), versions verrouillées. Pas de Qt 6.8 LTS : correctifs réservés au commercial.
+4. Un seul fichier de jetons pour toute l'interface, contrôlé à chaque rendu.
+
+### La frontière CXX-Qt
+
+CXX-Qt dépend beaucoup d'une personne : on doit pouvoir le remplacer sans toucher au reste.
+
+- **Une seule crate, `azuria-bridge`, dépend de `cxx` et de `cxx-qt`**, et contient tout le C++ et tout l'`unsafe` du pont.
+  La CI refuse ces dépendances ailleurs.
+- Le pont ne décide rien : il traduit. Un appel QML devient une commande du cœur, un état du cœur devient des propriétés.
+- Le cœur expose des types Rust ordinaires, jamais un type Qt (`QString`, `QVariant`…). Ses tests tournent sans Qt.
+- Le QML ne voit que quelques objets nommés, décrits dans `azuria/bridge/README.md`. C'est ce contrat qu'un autre pont
+  (C++ à la main, par une interface C) devrait remplir.
+- Les contrôles du pont passent par ce contrat, pas par les types de CXX-Qt : ils serviraient tels quels au remplaçant.
 
 ## 5. Le workflow artistique
 
@@ -117,7 +128,8 @@ demandé sa propre retouche.
 ## 6. Limites ouvertes
 
 - **Fluidité affichée : non mesurée.** Nos cadences sont prises dans l'application. Elles ne prouvent pas ce que l'écran
-  montre. Une mesure réelle (PresentMon ou ETW) demande une élévation ponctuelle, donc l'accord du propriétaire.
+  montre. Le propriétaire a autorisé une mesure réelle avec
+  PresentMon, par élévation ponctuelle ; elle reste à faire.
 - « Autre machine » veut dire un Windows Server 2025 sans carte graphique, pas un second PC sous Windows 11.
 - CPU **pendant** les animations : non concluant, dispersion de 1 à 24 sur un même programme.
 - Non couverts : écran physique à 300 %, flou, IME, lecteur d'écran, nouveau PC à 16 Go.

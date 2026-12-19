@@ -9,7 +9,7 @@
 | Sujet | Résultat |
 |---|---|
 | **Interface** | Qt Quick, décidé par le propriétaire |
-| **Cœur** | Rust avec CXX-Qt **recommandé** : tous les critères fixés d'avance sont tenus. Pas plus rapide que C++, et 2,3 fois plus lent à recompiler |
+| **Cœur** | Rust avec CXX-Qt, **décidé par le propriétaire** : tous les critères fixés d'avance sont tenus. Pas plus rapide que C++, et 2,3 fois plus lent à recompiler |
 | **Fenêtres (S2)** | une application qui refuse sa taille est rangée, ou flotte dans l'écran |
 | **Session (S3)** | barres rendues en 7 ms au pire sur 100 cycles ; Explorateur redémarré en CI |
 | **Touche Windows** | fonctionne, réversible, avec exclusions ; **Vanguard non essayé** |
@@ -30,7 +30,7 @@
 | Spikes S2 fenêtres, S3 session, S4 Overview + glisser de fichier | ✅ faits, puis consolidés le 19 décembre | §7 ter et §7 quater, PR #32 à #34 |
 | Spike S1-c cœur Rust, interface Qt Quick | ✅ critères fixés avant le code, 20 exécutions alternées, parité au pixel | §7 quater, PR #31 |
 | Scène DS-01 et retouches chronométrées | ✅ faites ; validation du propriétaire attendue | §7 quater, `prototypes/v3-ds01/` |
-| ADR stack et architecture | ✅ Qt Quick décidé, cœur Rust recommandé, à valider | `Documentation/ADR/0001-stack-interface.md` |
+| ADR stack et architecture | ✅ Qt Quick décidé, cœur Rust décidé | `Documentation/ADR/0001-stack-interface.md` |
 | Stratégie Git non destructive | ✅ proposée, à valider | §9 |
 | Arbre de projet, session et sécurité, plan M1/M2 | ✅ proposés, à valider | §10, §11, `PLAN_M1_M2.md` |
 | Revue Codex | ✅ chaque spike, plusieurs fois ; verdicts au §7 quater | §6, §7 quater |
@@ -44,7 +44,7 @@ Décisions du propriétaire du 18 décembre 2026, appliquées :
 | Cap | « le feeling exact de Caelestia » | **Abandonné.** Caelestia reste une référence d'ergonomie ; la préproduction V3 est la référence artistique et fonctionnelle. La salle blanche (GPL-3.0) reste. |
 | DA | « Material You » (`docs/da.md`) | **Abandonnée** au profit de la charte V3 (DS-01). `docs/da.md` est gardé comme archive de la V2. |
 | Barre | barre verticale permanente (PR #28) | **Contraire à la V3.** PR #28 fermée comme remplacée ; sa tête est préservée par le tag `archive/v2-qt-bar`. |
-| Stack | C++20 + Qt 6.10 (1er déc.) | Le 19 décembre : Qt Quick décidé, cœur Rust recommandé (ADR-0001). |
+| Stack | C++20 + Qt 6.10 (1er déc.) | Le 19 décembre : Qt Quick et cœur Rust décidés (ADR-0001). |
 | Commits et PR | Conventional Commits en français | **V3 : messages et titres simples, en anglais**, bonne granularité, aucune mention d'agent. |
 | API non documentées | `IVirtualDesktopManagerInternal` (V2) | Hors du socle V3, sauf justification, test et désactivation possible. |
 | Données personnelles | — | Nom complet remplacé par le pseudonyme `Kureo524` dans les documents publics. |
@@ -224,7 +224,7 @@ avant/après : `prototypes/v3-ds01/README.md`.
 
 ### Verdict final de Codex
 
-**Recommandation Rust : GO**, sous validation du propriétaire. **M0 : GO sous réserves** :
+**Recommandation Rust : GO**, validée depuis par le propriétaire. **M0 : GO sous réserves** :
 
 - valider le cœur Rust et le rendu DS-01 ;
 - rejouer S4 à la main ;
