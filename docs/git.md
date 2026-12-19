@@ -131,12 +131,14 @@ Le dépôt est public : ce qui est poussé une fois y reste, même corrigé au c
 
 - Aucun chemin absolu propre à une machine : chemin relatif, variable d'environnement, ou `local.env` (copié de
   `local.env.example`, ignoré par Git).
-- Le contrôle `tools/privacy/check.py` examine fichiers, noms, métadonnées des images, messages et auteurs. Il tourne
-  avant chaque commit et chaque push, puis en CI. À activer **une fois par clone** :
+- `tools/privacy/check.py` examine fichiers, noms, métadonnées des images, messages, tags et auteurs, avant chaque
+  commit et chaque push. À activer **une fois par clone**, et à relancer quand le script change :
   ```sh
-  git config core.hooksPath tools/hooks
+  python tools/privacy/check.py install
   git config user.email "<identifiant>+<pseudo>@users.noreply.github.com"
   ```
-- Ses propres termes à bloquer (nom complet, ancien pseudo…) vont, un par ligne, dans `.git/privacy-terms`. Ils ne
-  sortent jamais de la machine, donc la CI ne les connaît pas : ne pas contourner les crochets (`--no-verify`).
+- Ses propres termes à bloquer (nom complet, ancien pseudo…) vont, un par ligne, dans le fichier `privacy-terms` du
+  dossier que donne `git rev-parse --git-common-dir`. Ils ne sortent jamais de la machine.
+- La CI (`Privacy`) refait le contrôle, sans ces termes et **après** la publication : elle signale, elle n'empêche pas.
+  Ne jamais contourner les crochets (`--no-verify`).
 - Si une donnée est déjà publique, le dire au propriétaire. Ne pas réécrire l'historique sans son accord.

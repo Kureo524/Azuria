@@ -49,9 +49,10 @@ class Guard(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def check(self, *args, stdin=""):
-        run = subprocess.run([sys.executable, CHECK, *args], cwd=self.dir, env=self.env, input=stdin, capture_output=True, text=True, encoding="utf-8")
-        self.assertIn(run.returncode, (0, 1), run.stderr)
-        return run.returncode == 0, run.stderr
+        run = subprocess.run([sys.executable, CHECK, *args], cwd=self.dir, env=self.env, input=stdin.encode("utf-8"), capture_output=True)
+        errors = run.stderr.decode("utf-8")
+        self.assertIn(run.returncode, (0, 1), errors)
+        return run.returncode == 0, errors
 
     def staged(self, content, path="f.txt"):
         self.write(path, content)
@@ -87,7 +88,7 @@ class Guard(unittest.TestCase):
 
     def test_secrets(self):
         for text in ("ghp" + "_" + "a1B2" * 9, "AKIA" + "ABCDEFGHIJKLMNOP", "-----BEGIN RSA " + "PRIVATE KEY-----",
-                     "pass" + 'word = "hunter2hunter2"', "contact : " + REAL_MAIL):
+                     "pass" + 'word = "hunter2hunter2"', "contact : " + REAL_MAIL, "jean" + "@" + "example.com.fr"):
             self.assertFalse(self.staged(text), text)
         for text in ("password = os.environ['X']", 'token: "${{ secrets.T }}"', NOREPLY, "icone@2x.png"):
             self.assertTrue(self.staged(text), text)
@@ -103,6 +104,8 @@ class Guard(unittest.TestCase):
             return b"\x89PNG\r\n\x1a\n" + body(chunk) + chunk(b"IEND", b"")
         self.assertFalse(self.staged(png(lambda c: c(b"tEXt", b"Author\0" + USER.encode())), "a.png"))
         self.assertFalse(self.staged(png(lambda c: c(b"zTXt", b"Author\0\0" + zlib.compress(USER.encode()))), "a.png"))
+        self.assertFalse(self.staged(png(lambda c: c(b"iTXt", b"Author\0\1\0\0\0" + zlib.compress(USER.encode()))), "a.png"))
+        self.assertFalse(self.staged(png(lambda c: c(b"eXIf", b"MM\0*" + USER.encode("utf-16-le"))), "a.png"))
         self.assertTrue(self.staged(png(lambda c: c(b"tEXt", b"Software\0Inkscape")), "a.png"))
         self.assertFalse(self.staged(b"MZ\0\0" + WINDOWS.encode() + b"\0", "a.bin"))
         self.assertFalse(self.staged(b"MZ\0\0" + WINDOWS.encode("utf-16-le") + b"\0", "a.bin"))
@@ -127,18 +130,67 @@ class Guard(unittest.TestCase):
         head = self.commit("Clean")
         self.assertTrue(self.check("tree", "HEAD")[0])
         self.assertFalse(self.check("range", base, head)[0])
-        self.assertFalse(self.check("push", stdin=f"refs/heads/dev {head} refs/heads/dev {'0' * 40}\n")[0])
+        self.assertFalse(self.check("push", "origin", stdin=f"refs/heads/dev {head} refs/heads/dev {'0' * 40}\n")[0])
 
     def test_push_ignores_what_is_already_public(self):
         self.write("f.txt", WINDOWS)
         leaked = self.commit("Add")
+        self.git("remote", "add", "origin", "x")
+        self.git("remote", "add", "autre", "y")
         self.git("update-ref", "refs/remotes/origin/dev", leaked)
         self.write("f.txt", "corrigé")
         head = self.commit("Clean")
-        self.assertTrue(self.check("push", stdin=f"refs/heads/dev {head} refs/heads/dev {leaked}\n")[0])
+        line = f"refs/heads/dev {head} refs/heads/dev {leaked}\n"
+        self.assertTrue(self.check("push", "origin", stdin=line)[0])
+        self.assertFalse(self.check("push", "autre", stdin=line)[0])  # un autre dépôt ne l'a pas encore
+
+    def test_annotated_tag(self):
+        self.git("remote", "add", "origin", "x")
+        self.git("update-ref", "refs/remotes/origin/dev", "HEAD")
+        for message, mail, fine in (("v1", NOREPLY, True), ("vu par " + USER, NOREPLY, False), ("v1", REAL_MAIL, False)):
+            self.identity("Testeur", mail)
+            self.git("tag", "-f", "-a", "v1", "-m", message)
+            oid = self.git("rev-parse", "v1")
+            self.assertEqual(self.check("push", "origin", stdin=f"refs/tags/v1 {oid} refs/tags/v1 {'0' * 40}\n")[0], fine)
+
+    def test_unexpected_push_line_is_refused(self):
+        run = subprocess.run([sys.executable, CHECK, "push", "origin"], cwd=self.dir, env=self.env, input=b"n'importe quoi\n", capture_output=True)
+        self.assertNotEqual(run.returncode, 0)
+
+    def test_same_content_under_two_names(self):
+        self.write("a.txt", "")
+        self.write(f"z-{USER}.txt", "")
+        self.commit("Add")
+        ok, report = self.check("tree", "HEAD")
+        self.assertFalse(ok)
+        self.assertNotIn(USER, report)  # le nom n'est pas recopié dans le rapport
+
+    def test_installed_hooks_cover_every_worktree(self):
+        self.git("config", "user.name", "Testeur")
+        self.assertTrue(self.check("install")[0])
+        other = os.path.join(self.dir, "ailleurs")
+        self.git("worktree", "add", "-q", "-b", "autre", other, "HEAD")
+        with open(os.path.join(other, "f.txt"), "w", encoding="utf-8") as f:
+            f.write(WINDOWS)
+        subprocess.run(["git", "add", "-A"], cwd=other, env=self.env, check=True)
+        bad = subprocess.run(["git", "commit", "-q", "-m", "Add"], cwd=other, env=self.env, capture_output=True)
+        self.assertNotEqual(bad.returncode, 0)
 
     def test_marked_line(self):
-        self.assertTrue(self.staged(WINDOWS + "  # privacy: ok, exemple"))
+        self.assertTrue(self.staged(WINDOWS + "  # privacy: ok (exemple de la doc)"))
+        self.assertFalse(self.staged(WINDOWS + "  # privacy: ok"))  # la raison est obligatoire
+        self.assertFalse(self.staged("ghp" + "_" + "a1B2" * 9 + "  # privacy: ok (exemple de la doc)"))
+
+    def test_encodings(self):
+        self.write(".git/privacy-terms", "Hélène\n")
+        for data in ("par Hélène".encode("cp1252"), "par Hélène".encode("utf-16"), "par Hélène".encode("utf-16-le"), b"x" + "par Hélène".encode("utf-16-le")):
+            self.assertFalse(self.staged(data), data)
+
+    def test_config_files(self):
+        key = "pass" + "word"
+        for path, text in (("a.ini", key + "=hunter2hunter2"), ("a.json", f'  "{key}": "hunter2hunter2"'), ("a.yml", "db_" + key + ": hunter2hunter2")):
+            self.assertFalse(self.staged(text, path), path)
+        self.assertTrue(self.staged(key + ": ${{ secrets.X }}", "a.yml"))
 
 
 if __name__ == "__main__":
