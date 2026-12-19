@@ -85,7 +85,8 @@ Item {
                 x: 8; y: header.y + header.height + 17
                 width: root.panelW - 16
                 Repeater {
-                    model: ["Ouvrir", "Exécuter en administrateur", "Ouvrir l'emplacement", "Retirer des favoris"]
+                    model: ["Ouvrir", "Exécuter en administrateur", "Ouvrir l'emplacement",
+                            root.entry.favorite ? "Retirer des favoris" : "Ajouter aux favoris"]
                     Item {
                         id: action
                         required property string modelData

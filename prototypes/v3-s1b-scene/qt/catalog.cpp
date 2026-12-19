@@ -48,13 +48,15 @@ QVariant Catalog::data(const QModelIndex &index, int role) const
     case DescriptionRole: return e.description;
     case IconRole: return e.icon;
     case KindRole: return e.kind;
+    case FavoriteRole: return m_favorites.contains(m_rows[index.row()]);
     }
     return {};
 }
 
 QHash<int, QByteArray> Catalog::roleNames() const
 {
-    return {{NameRole, "name"}, {DescriptionRole, "description"}, {IconRole, "icon"}, {KindRole, "kind"}};
+    return {{NameRole, "name"}, {DescriptionRole, "description"}, {IconRole, "icon"}, {KindRole, "kind"},
+            {FavoriteRole, "favorite"}};
 }
 
 void Catalog::setQuery(const QString &query)
@@ -87,5 +89,36 @@ QVariantMap Catalog::get(int row) const
     if (row < 0 || row >= m_rows.size())
         return {};
     const Entry &e = m_all[m_rows[row]];
-    return {{"name", e.name}, {"description", e.description}, {"icon", e.icon}, {"kind", e.kind}};
+    return {{"name", e.name}, {"description", e.description}, {"icon", e.icon}, {"kind", e.kind},
+            {"favorite", m_favorites.contains(m_rows[row])}};
+}
+
+bool Catalog::toggleFavorite(int row)
+{
+    if (row < 0 || row >= m_rows.size()) {
+        setErrorText(u"aucun élément à la ligne %1"_qs.arg(row));
+        return false;
+    }
+    setErrorText({});
+    const int id = m_rows[row];
+    if (!m_favorites.removeOne(id))
+        m_favorites.push_back(id);
+    if (!m_query.trimmed().isEmpty()) {
+        emit dataChanged(index(row), index(row), {FavoriteRole});
+        return true;
+    }
+    // Requête vide : la liste affichée est celle des favoris, l'élément vient d'en sortir.
+    beginRemoveRows({}, row, row);
+    m_rows.removeAt(row);
+    endRemoveRows();
+    emit countChanged();
+    return true;
+}
+
+void Catalog::setErrorText(const QString &text)
+{
+    if (text == m_errorText)
+        return;
+    m_errorText = text;
+    emit errorTextChanged();
 }
