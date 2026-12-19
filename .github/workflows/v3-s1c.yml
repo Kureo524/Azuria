@@ -51,7 +51,7 @@ jobs:
         run: |
           ./package.ps1 -QtRoot $env:QT_ROOT_DIR
           ./package.ps1 -QtRoot $env:QT_ROOT_DIR -SelfTest
-          Copy-Item smoke.ps1 dist
+          Copy-Item smoke.ps1, quit.ps1 dist
       - uses: actions/upload-artifact@v4
         with:
           name: s1c-packages
@@ -87,6 +87,11 @@ jobs:
           Get-Content hybrid\versions.txt
           $p = Start-Process hybrid\s1c-hybrid.exe '--async-check async.txt' -PassThru -Wait
           if ($p.ExitCode -or (Get-Content async.txt) -ne '8') { throw "async check failed" }
+      - name: Quit while a search is running (E4)
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          powershell -ExecutionPolicy Bypass -File quit.ps1 -Exe hybrid\s1c-hybrid.exe -Out quit.json
+          exit $LASTEXITCODE
       - name: End-to-end smoke test
         if: always()
         run: |
