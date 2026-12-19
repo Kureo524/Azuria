@@ -5,6 +5,8 @@
 #include <QtGui/QFontDatabase>
 #include <QtQml/QQmlContext>
 
+#include <algorithm>
+
 void prepareQt()
 {
     qputenv("QSG_RENDER_LOOP", "threaded");
@@ -49,4 +51,15 @@ void onFrameSwapped(QQuickWindow *window, rust::Fn<void()> callback)
 void quitApp(int code)
 {
     QCoreApplication::exit(code);
+}
+
+void orderByIndex(QQuickItem &rows)
+{
+    QList<QQuickItem *> items;
+    for (QQuickItem *item : rows.childItems())
+        if (item->property("index").isValid())
+            items.append(item);
+    std::sort(items.begin(), items.end(), [](QQuickItem *a, QQuickItem *b) { return a->property("index").toInt() < b->property("index").toInt(); });
+    for (int i = 1; i < items.size(); ++i)
+        items[i]->stackAfter(items[i - 1]);
 }

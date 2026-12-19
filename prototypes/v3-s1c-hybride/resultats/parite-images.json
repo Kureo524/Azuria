@@ -1,5 +1,5 @@
 {
-    "ok":  false,
+    "ok":  true,
     "captures":  [
                      {
                          "pose":  "favorites",
@@ -24,22 +24,22 @@
                      {
                          "pose":  "commands",
                          "fondClair":  false,
-                         "pixelsDifferents":  1695416
+                         "pixelsDifferents":  0
                      },
                      {
                          "pose":  "commands",
                          "fondClair":  true,
-                         "pixelsDifferents":  1695416
+                         "pixelsDifferents":  0
                      },
                      {
                          "pose":  "satellite",
                          "fondClair":  false,
-                         "pixelsDifferents":  1621956
+                         "pixelsDifferents":  0
                      },
                      {
                          "pose":  "satellite",
                          "fondClair":  true,
-                         "pixelsDifferents":  1621956
+                         "pixelsDifferents":  0
                      }
                  ]
 }

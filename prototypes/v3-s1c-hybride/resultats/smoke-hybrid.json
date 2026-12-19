@@ -1,5 +1,5 @@
 {
-    "ok":  false,
+    "ok":  true,
     "exe":  "s1c-hybrid.exe",
     "os":  "Microsoft Windows NT 10.0.26300.0",
     "checks":  [
@@ -85,8 +85,13 @@
                    },
                    {
                        "name":  "le favori ajoute est le bon",
-                       "ok":  false,
-                       "detail":  "PowerShell / NetworkManager.cs"
+                       "ok":  true,
+                       "detail":  "NetworkManager.cs / NetworkManager.cs"
+                   },
+                   {
+                       "name":  "ordre de lecture = ordre affiche",
+                       "ok":  true,
+                       "detail":  "636 706 776 846 916"
                    },
                    {
                        "name":  "Echap ferme le launcher",
