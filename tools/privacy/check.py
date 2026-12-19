@@ -36,7 +36,7 @@ RULES = [
 SECRET = {"jeton GitHub", "clé d'API", "clé privée", "mot de passe en clair"}
 # Dans un fichier de configuration, la valeur n'est pas toujours entre guillemets.
 CONFIG_FILE = re.compile(r"(?:\.(?:env|ini|json|ya?ml|toml|cfg|conf|properties)|(?:^|/)[^/]*\.env\.[^/]+)$", re.I)
-CONFIG_SECRET = re.compile(r"""(?i)^\s*["']?(?:[\w.-]*[_.-])?(?:password|passwd|mot_de_passe|secret|api_?key)["']?\s*[:=]\s*["']?(?![$<{%*])[^\s"',]{8,}""")
+CONFIG_SECRET = re.compile(r"""(?i)(?<![A-Za-z])(?:password|passwd|mot_de_passe|secret|api_?key)["']?\s*[:=]\s*["']?(?![$<{%*])[^\s"',]{8,}""")
 FORBIDDEN_FILES = re.compile(r"(?:^|/)(?:\.env(?!\.example)[^/]*|local\.env|CLAUDE\.local\.md|[^/]+\.(?:pfx|snk|pem|key|kdbx|user))$|^_prive/|(?:^|/)(?:id_rsa|id_ed25519)$", re.I)
 NOREPLY = re.compile(r"@users\.noreply\.github\.com$|^noreply@github\.com$", re.I)
 OK_MARK = re.compile(r"privacy: ok \(\S[^)]{3,}\)")
@@ -178,6 +178,7 @@ def check_commits(report, spec):
 
 def check_push(report, remote, lines):
     """Protocole de pre-push : <réf locale> <objet local> <réf distante> <objet distant>, séparés par des espaces."""
+    known = published(remote)
     for line in filter(None, lines.split(b"\n")):
         parts = line.split(b" ")
         if len(parts) != 4 or not re.fullmatch(rb"[0-9a-f]{40,64}", parts[1]):
@@ -190,13 +191,19 @@ def check_push(report, remote, lines):
             header, _, message = git("cat-file", "tag", oid).decode("utf-8", "replace").partition("\n\n")
             tagger = next((h for h in header.splitlines() if h.startswith("tagger ")), "")
             report.identity("tag", *IDENT.match(tagger).groups(), "auteur") if tagger else None
+            report.text("tag (en-tête)", "\n".join(h for h in header.splitlines() if not h.startswith("tagger ")))  # dont son nom d'origine
             report.text("tag (message)", message)
             oid = header.split()[1]
         if git("cat-file", "-t", oid).strip() != b"commit":
             sys.exit("contrôle impossible, publication refusée : seul un commit peut être poussé")
-        # Seul ce que CE dépôt distant possède déjà est exclu ; vers une URL inconnue, tout est contrôlé.
-        known = [f"--remotes={remote}"] if remote in git("remote").decode().split() else []
         check_commits(report, [oid, "--not", *known] if known else [oid])
+
+
+def published(remote):
+    """Ce que le dépôt distant possède vraiment, demandé à lui : les références locales peuvent mentir ou dater."""
+    asked = [line.split(b"\t")[0] for line in git("ls-remote", remote).splitlines()]
+    types = git("cat-file", "--batch-check=%(objectname) %(objecttype)", stdin=b"\n".join(asked) + b"\n").decode().splitlines()
+    return sorted({line.split()[0] for line in types if line.endswith((" commit", " tag"))})
 
 
 def install():

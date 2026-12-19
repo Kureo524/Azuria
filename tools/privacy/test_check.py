@@ -48,6 +48,14 @@ class Guard(unittest.TestCase):
         self.git("commit", "-q", "-m", message)
         return self.git("rev-parse", "HEAD")
 
+    def remote(self, name, oid=None):
+        """Un vrai dépôt distant, dans un dossier, qui possède déjà `oid`."""
+        path = os.path.join(self.dir, ".git", name + ".git")
+        self.git("init", "-q", "--bare", path)
+        self.git("remote", "add", name, path)
+        if oid:
+            self.git("push", "-q", name, f"{oid}:refs/heads/dev")
+
     def check(self, *args, stdin=""):
         run = subprocess.run([sys.executable, CHECK, *args], cwd=self.dir, env=self.env, input=stdin.encode("utf-8"), capture_output=True)
         errors = run.stderr.decode("utf-8")
@@ -124,6 +132,7 @@ class Guard(unittest.TestCase):
 
     def test_a_fix_in_a_later_commit_does_not_hide_the_leak(self):
         base = self.git("rev-parse", "HEAD")
+        self.remote("origin")
         self.write("f.txt", WINDOWS)
         self.commit("Add")
         self.write("f.txt", "corrigé")
@@ -135,23 +144,28 @@ class Guard(unittest.TestCase):
     def test_push_ignores_what_is_already_public(self):
         self.write("f.txt", WINDOWS)
         leaked = self.commit("Add")
-        self.git("remote", "add", "origin", "x")
-        self.git("remote", "add", "autre", "y")
-        self.git("update-ref", "refs/remotes/origin/dev", leaked)
+        self.remote("origin", leaked)
+        self.remote("autre")
         self.write("f.txt", "corrigé")
         head = self.commit("Clean")
         line = f"refs/heads/dev {head} refs/heads/dev {leaked}\n"
         self.assertTrue(self.check("push", "origin", stdin=line)[0])
         self.assertFalse(self.check("push", "autre", stdin=line)[0])  # un autre dépôt ne l'a pas encore
+        self.git("remote", "set-url", "origin", self.git("remote", "get-url", "autre"))
+        self.assertFalse(self.check("push", "origin", stdin=line)[0])  # ni celui-ci depuis que son adresse a changé
 
     def test_annotated_tag(self):
-        self.git("remote", "add", "origin", "x")
-        self.git("update-ref", "refs/remotes/origin/dev", "HEAD")
+        self.remote("origin", "HEAD")
         for message, mail, fine in (("v1", NOREPLY, True), ("vu par " + USER, NOREPLY, False), ("v1", REAL_MAIL, False)):
             self.identity("Testeur", mail)
             self.git("tag", "-f", "-a", "v1", "-m", message)
             oid = self.git("rev-parse", "v1")
             self.assertEqual(self.check("push", "origin", stdin=f"refs/tags/v1 {oid} refs/tags/v1 {'0' * 40}\n")[0], fine)
+
+        self.identity("Testeur", NOREPLY)
+        self.git("tag", "-a", "pour-" + USER, "-m", "v1")  # le nom d'origine reste dans l'objet
+        oid = self.git("rev-parse", "pour-" + USER)
+        self.assertFalse(self.check("push", "origin", stdin=f"refs/tags/v2 {oid} refs/tags/v2 {'0' * 40}\n")[0])
 
     def test_unexpected_push_line_is_refused(self):
         run = subprocess.run([sys.executable, CHECK, "push", "origin"], cwd=self.dir, env=self.env, input=b"n'importe quoi\n", capture_output=True)
@@ -188,7 +202,7 @@ class Guard(unittest.TestCase):
 
     def test_config_files(self):
         key = "pass" + "word"
-        for path, text in (("a.ini", key + "=hunter2hunter2"), ("a.json", f'  "{key}": "hunter2hunter2"'), ("a.yml", "db_" + key + ": hunter2hunter2")):
+        for path, text in (("a.ini", key + "=hunter2hunter2"), ("a.json", f'  "{key}": "hunter2hunter2"'), ("b.json", '{"a":1,"' + key + '":"hunter2hunter2"}'), ("a.yml", "db_" + key + ": hunter2hunter2")):
             self.assertFalse(self.staged(text, path), path)
         self.assertTrue(self.staged(key + ": ${{ secrets.X }}", "a.yml"))
 
