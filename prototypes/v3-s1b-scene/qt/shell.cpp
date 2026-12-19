@@ -103,6 +103,17 @@ void Shell::activate(QWindow *window)
     SetForegroundWindow(reinterpret_cast<HWND>(window->winId()));
 }
 
+void Shell::orderByIndex(QQuickItem *rows)
+{
+    QList<QQuickItem *> items;
+    for (QQuickItem *item : rows->childItems())
+        if (item->property("index").isValid())
+            items.append(item);
+    std::sort(items.begin(), items.end(), [](QQuickItem *a, QQuickItem *b) { return a->property("index").toInt() < b->property("index").toInt(); });
+    for (int i = 1; i < items.size(); ++i)
+        items[i]->stackAfter(items[i - 1]);
+}
+
 // --- Banc ---------------------------------------------------------------------------------------------------------
 
 void Shell::startBench(const QString &outputPath)

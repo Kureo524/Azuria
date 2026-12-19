@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QVariantList>
 
@@ -39,6 +40,8 @@ public:
     // `anchorX` : abscisse (DIP, repère de la fenêtre) qui doit tomber au centre de l'écran : celle du panneau.
     Q_INVOKABLE void placeLauncher(QWindow *window, qreal anchorX);
     Q_INVOKABLE void activate(QWindow *window);
+    // Remet les lignes d'une liste dans l'ordre de leur propriété « index » (ordre lu par UI Automation).
+    Q_INVOKABLE void orderByIndex(QQuickItem *rows);
 
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
 
