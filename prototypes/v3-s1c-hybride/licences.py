@@ -91,7 +91,6 @@ RULES = [
     ("shared", "Ressources d'Azuria (jetons, catalogue, icônes provisoires)", "propre au projet", "fichiers", "aucune"),
     ("msvcp", "Runtime Microsoft Visual C++ 14.44", "redistribuable Microsoft (REDIST)", "DLL", "fichiers inchangés, à côté de l'application"),
     ("vcruntime", "Runtime Microsoft Visual C++ 14.44", "redistribuable Microsoft (REDIST)", "DLL", "fichiers inchangés, à côté de l'application"),
-    ("icuuc.dll", "ICU de Windows (copiée du système par windeployqt)", "composant Windows ; ICU : Unicode-3.0", "DLL", "**à retirer du paquet** : Windows 11 la fournit déjà"),
     ("s1c-hybrid.exe", "Azuria (ce spike)", "propre au projet", "exécutable", "voir les crates ci-dessus"),
     ("versions.txt", "Versions de construction", "propre au projet", "fichier", "aucune"),
     ("LICENCES.md", "Ce fichier", "propre au projet", "fichier", "aucune"),

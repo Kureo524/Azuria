@@ -69,8 +69,8 @@ Obligation : joindre les textes et mentions de copyright (MIT, Apache-2.0, Zlib,
 | thiserror-impl | 1.0.69 | MIT OR Apache-2.0 | MIT |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | MIT et Unicode-3.0 |
 | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 | MIT |
-| unicode-width | 0.2.3 | MIT OR Apache-2.0 | MIT |
 | unicode-width | 0.1.14 | MIT OR Apache-2.0 | MIT |
+| unicode-width | 0.2.3 | MIT OR Apache-2.0 | MIT |
 | which | 8.0.7 | MIT | MIT |
 | winapi-util | 0.1.11 | Unlicense OR MIT | MIT |
 | windows-implement | 0.101.0 | MIT OR Apache-2.0 | MIT |
@@ -86,7 +86,6 @@ Obligation : joindre les textes et mentions de copyright (MIT, Apache-2.0, Zlib,
 | Ressources d'Azuria (jetons, catalogue, icônes provisoires) | 26 | propre au projet | fichiers | aucune |
 | Runtime Microsoft Visual C++ 14.44 | 3 | redistribuable Microsoft (REDIST) | DLL | fichiers inchangés, à côté de l'application |
 | Runtime Microsoft Visual C++ 14.44 | 2 | redistribuable Microsoft (REDIST) | DLL | fichiers inchangés, à côté de l'application |
-| ICU de Windows (copiée du système par windeployqt) | 1 | composant Windows ; ICU : Unicode-3.0 | DLL | **à retirer du paquet** : Windows 11 la fournit déjà |
 | Azuria (ce spike) | 1 | propre au projet | exécutable | voir les crates ci-dessus |
 | Versions de construction | 1 | propre au projet | fichier | aucune |
 | Ce fichier | 1 | propre au projet | fichier | aucune |

@@ -4,7 +4,7 @@ use crate::catalog_model::{self, qobject::CatalogModel};
 use crate::guard::guard;
 use crate::shim::ffi;
 use core::pin::Pin;
-use cxx_qt::Threading;
+use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
@@ -84,12 +84,12 @@ impl qobject::Probe {
     pub fn state(&self) -> QString {
         let text = guard("state", || {
             let (r, c) = (s1c_platform::resources().expect("ressources"), s1c_core::counters());
-            let [created, destroyed, wrong_thread, delivered, orphans] = catalog_model::lifetimes();
+            let [created, destroyed, wrong_thread, delivered, orphans, crossed] = catalog_model::lifetimes();
             json!({
                 "handles": r.handles, "gdi": r.gdi, "user": r.user, "threads": r.threads, "privateMib": r.private_mib,
                 "submitted": c.submitted, "finished": c.finished, "cancelled": c.cancelled, "running": c.running,
                 "workers": c.threads, "workersPerModel": s1c_core::WORKERS, "peak": c.peak, "disordered": c.disordered,
-                "interrupted": c.interrupted, "delivered": delivered, "orphans": orphans,
+                "interrupted": c.interrupted, "delivered": delivered, "orphans": orphans, "crossed": crossed,
                 "created": created, "destroyed": destroyed, "wrongThread": wrong_thread,
             })
             .to_string()
@@ -108,7 +108,7 @@ impl qobject::Probe {
     }
 
     pub fn wait_finished(&self, total: i32) -> bool {
-        finished_by(total.max(0) as usize)
+        soon(|| s1c_core::counters().finished >= total.max(0) as usize)
     }
 
     pub fn start_heartbeat(self: Pin<&mut Self>) {
@@ -140,38 +140,41 @@ impl qobject::Probe {
         guard("cycles", || {
             // S1C_CYCLES multiplie le nombre d'objets par lot : une fuite par objet grandirait d'autant.
             let factor = std::env::var("S1C_CYCLES").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
-            let mut on_time = true;
-            let mut orphans = 0;
-            let before = catalog_model::lifetimes()[4];
+            let before = catalog_model::lifetimes();
+            let (mut reached, mut orphans, mut storms) = (true, 0, 0);
             for i in 0..n * factor {
                 let mut model = catalog_model::qobject::new_catalog_model();
-                let search = |model: Pin<&mut CatalogModel>, ms| model.search_async(&QString::from("ne"), ms);
-                let finished = s1c_core::counters().finished;
-                match i % 4 {
-                    0 => {}                                 // détruit sans tâche
-                    1 => drop(search(model.pin_mut(), 50)), // détruit pendant la tâche
+                let search =
+                    |model: Pin<&mut CatalogModel>, text: &str, ms| model.search_async(&QString::from(text), ms);
+                match i % 5 {
+                    0 => {} // détruit sans tâche
+                    1 => {
+                        search(model.pin_mut(), "ne", 50);
+                    } // détruit pendant le travail
                     2 => {
-                        // Détruit entre la fin du travail et la mise en file : le résultat arrive pour un objet mort.
+                        // Juste avant la mise en file : le résultat arrive pour un objet mort.
                         let holding = catalog_model::HOLDING.load(SeqCst);
-                        model.pin_mut().search_async(&QString::from("!hold"), 0);
-                        while catalog_model::HOLDING.load(SeqCst) == holding {
-                            std::thread::yield_now();
-                        }
+                        search(model.pin_mut(), "!hold", 0);
+                        reached &= soon(|| catalog_model::HOLDING.load(SeqCst) > holding);
                         orphans += 1;
                     }
+                    3 => {
+                        // Pendant la mise en file : le fil de travail ne fait que ça quand l'objet disparaît.
+                        catalog_model::STORM.store(0, SeqCst);
+                        search(model.pin_mut(), "!storm", 0);
+                        reached &= soon(|| catalog_model::STORM.load(SeqCst) > 20);
+                        storms += 1;
+                    }
                     _ => {
-                        // Le résultat est déjà dans la file de Qt quand l'objet disparaît.
-                        search(model.pin_mut(), 0);
-                        on_time &= finished_by(finished + 1);
+                        // Après : le résultat de **ce** modèle est dans la file de Qt, pas encore traité.
+                        let delivered = model.rust().delivered.clone();
+                        search(model.pin_mut(), "ne", 0);
+                        reached &= soon(|| delivered.load(SeqCst) == 1);
                     }
                 }
             }
-            // Chacun de ces résultats doit être compté orphelin, aucun ne doit toucher l'objet détruit.
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while catalog_model::lifetimes()[4] < before + orphans && Instant::now() < deadline {
-                std::thread::yield_now();
-            }
-            on_time && catalog_model::lifetimes()[4] == before + orphans
+            let done = |k: usize, count: usize| catalog_model::lifetimes()[k] - before[k] == count;
+            reached && soon(|| done(4, orphans) && done(5, storms))
         })
         .unwrap_or(false)
     }
@@ -182,12 +185,16 @@ impl qobject::Probe {
     }
 }
 
-fn finished_by(target: usize) -> bool {
+/// Attend une condition, 2 s au plus : aucun essai ne peut bloquer le banc.
+fn soon(condition: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(2);
-    while s1c_core::counters().finished < target && Instant::now() < deadline {
+    while !condition() {
+        if Instant::now() > deadline {
+            return false;
+        }
         std::thread::yield_now();
     }
-    s1c_core::counters().finished >= target
+    true
 }
 
 pub fn run(

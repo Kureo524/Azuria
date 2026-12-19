@@ -147,7 +147,9 @@ pub struct CatalogModelRust {
     error_text: QString,
     catalog: Option<Arc<Catalog>>,
     results: Results,
-    applying: bool,     // des lignes sont en train de changer : toute autre modification attend
+    commands: u64, // numéro de la dernière commande reçue : une plus récente l'emporte toujours
+    pub(crate) delivered: Arc<AtomicUsize>, // résultats de ce modèle mis dans la file de Qt
+    applying: bool, // des lignes sont en train de changer : toute autre modification attend
     pool: Option<Pool>, // créé à la première recherche asynchrone : la scène n'en paie rien
 }
 
@@ -156,13 +158,15 @@ static DESTROYED: AtomicUsize = AtomicUsize::new(0);
 static WRONG_THREAD: AtomicUsize = AtomicUsize::new(0);
 static QT_THREAD: OnceLock<ThreadId> = OnceLock::new();
 static DELIVERED: AtomicUsize = AtomicUsize::new(0); // résultats mis dans la file d'un objet vivant
+pub static STORM: AtomicUsize = AtomicUsize::new(0); // autotest : mises en file acceptées par la rafale en cours
+static CROSSED: AtomicUsize = AtomicUsize::new(0); // rafales interrompues par la destruction
 pub static HOLDING: AtomicUsize = AtomicUsize::new(0); // autotest : publications en attente de mise en file
 static ORPHANS: AtomicUsize = AtomicUsize::new(0); // résultats arrivés après la destruction de l'objet
 
-/// Créés, détruits, accès hors du fil de Qt, résultats livrés, résultats orphelins.
+/// Créés, détruits, accès hors du fil de Qt, résultats livrés, résultats orphelins, rafales coupées par la destruction.
 #[cfg(feature = "selftest")]
-pub fn lifetimes() -> [usize; 5] {
-    [&CREATED, &DESTROYED, &WRONG_THREAD, &DELIVERED, &ORPHANS].map(|c| c.load(SeqCst))
+pub fn lifetimes() -> [usize; 6] {
+    [&CREATED, &DESTROYED, &WRONG_THREAD, &DELIVERED, &ORPHANS, &CROSSED].map(|c| c.load(SeqCst))
 }
 
 impl Drop for CatalogModelRust {
@@ -193,6 +197,8 @@ impl Default for CatalogModelRust {
             error_text,
             catalog,
             results,
+            commands: 0,
+            delivered: Arc::default(),
             applying: false,
             pool: None,
         }
@@ -228,8 +234,11 @@ impl qobject::CatalogModel {
                 return;
             }
             // D'abord : une recherche en cours est périmée, même si la requête affichée est déjà la bonne.
+            this.as_mut().rust_mut().commands += 1;
+            let mine = this.commands;
             this.as_mut().invalidate();
-            if this.query == query {
+            // `busyChanged` a pu donner la main à un gestionnaire qui a lancé une commande plus récente : elle gagne.
+            if this.commands != mine || this.query == query {
                 return;
             }
             if cfg!(feature = "selftest") && text == "!panic" {
@@ -331,7 +340,9 @@ impl qobject::CatalogModel {
             }) {
                 return 0;
             }
+            this.as_mut().rust_mut().commands += 1;
             let qt = this.qt_thread();
+            let (delivered, storm) = (this.delivered.clone(), cfg!(feature = "selftest") && text == "!storm");
             let asked = this.catalog.clone();
             let catalog = asked.clone();
             let work = move |token: &Token| {
@@ -362,6 +373,17 @@ impl qobject::CatalogModel {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 // Une erreur ici veut dire que l'objet Qt est détruit : le résultat n'intéresse plus personne.
+                if storm {
+                    // Test : met en file sans s'arrêter, jusqu'à ce que l'objet soit détruit au milieu. La file accepte, puis
+                    // refuse : la destruction a croisé la mise en file elle-même.
+                    let mut accepted = 0;
+                    while accepted < 1_000_000 && qt.queue(|_| {}).is_ok() {
+                        accepted += 1;
+                        STORM.store(accepted, SeqCst);
+                    }
+                    CROSSED.fetch_add((accepted > 0 && accepted < 1_000_000) as usize, SeqCst);
+                    return;
+                }
                 let queued = qt.queue(move |mut model| {
                     let mine = token.clone();
                     let done = model.as_mut().command("recherche", |m| {
@@ -373,6 +395,9 @@ impl qobject::CatalogModel {
                         model.command("recherche", |m| m.set_busy(false));
                     }
                 });
+                if queued.is_ok() {
+                    delivered.fetch_add(1, SeqCst);
+                }
                 if queued.is_err() { &ORPHANS } else { &DELIVERED }.fetch_add(1, SeqCst);
             };
             let generation = this.as_mut().rust_mut().pool.get_or_insert_default().submit(work, publish);
