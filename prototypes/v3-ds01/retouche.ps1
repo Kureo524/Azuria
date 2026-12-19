@@ -2,6 +2,7 @@
 #   1. sept jetons changent, la scene ouverte se met a jour en direct : on mesure le delai jusqu'a l'ecran ;
 #   2. un composant change (Separator) : on mesure la recompilation ;
 #   3. tous les etats sont rendus a 4 echelles et controles.
+# A rejouer sur le commit 4521bc3 : les valeurs de depart ont change depuis (retouche 2, d'apres la revue artistique).
 # Le temps de reflexion et de saisie n'est pas mesure : seul le temps impose par l'outillage l'est.
 #   powershell -File retouche.ps1            (laisse les fichiers modifies ; « git checkout » pour revenir)
 $ErrorActionPreference = 'Stop'

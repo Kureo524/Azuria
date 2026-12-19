@@ -28,7 +28,7 @@ Item {
     Label {
         id: heading
         x: Theme.edge; y: Theme.space(3)
-        role: "description"; tone: "secondary"
+        role: "heading"; tone: "secondary"
         text: root.title
     }
     ListView {

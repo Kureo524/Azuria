@@ -6,6 +6,7 @@ Slot {
     property string icon: "open"
     property string text: ""
     property bool danger: false
+    readonly property color dangerColor: chosen ? Theme.color.semantic.dangerOnSelected : Theme.color.semantic.danger
     readonly property alias labelItem: label
 
     height: Theme.control.actionHeight
@@ -15,18 +16,19 @@ Slot {
 
     Glyph {
         id: glyph
-        x: Theme.layout.slotInset + (Theme.control.entryIcon - width) / 2 - Theme.space(2)
+        // Axe de l'icône d'en-tête : le menu se lit sur une seule verticale.
+        x: Theme.layout.satellitePadding - Theme.space(2) + (Theme.control.entryIcon - width) / 2
         anchors.verticalCenter: parent.verticalCenter
         name: root.icon
         size: Theme.control.actionIcon
-        color: root.danger ? Theme.color.semantic.danger : Theme.color.text.secondary
+        color: root.danger ? root.dangerColor : root.chosen ? Theme.color.text.secondaryOnSelected : Theme.color.text.secondary
     }
     Label {
         id: label
-        x: glyph.x + glyph.width + Theme.control.iconTextGap
+        x: Theme.layout.satellitePadding - Theme.space(2) + Theme.control.entryIcon + Theme.control.iconTextGap
         width: parent.width - x - Theme.layout.slotInset
         anchors.verticalCenter: parent.verticalCenter
         text: root.text
-        color: root.danger ? Theme.color.semantic.danger : Theme.color.text.primary
+        color: root.danger ? root.dangerColor : Theme.color.text.primary
     }
 }

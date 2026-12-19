@@ -32,7 +32,7 @@ Item {
     Floating {
         id: surface
         readonly property real pill: 14                 // épaisseur de la goutte qui porte les points
-        readonly property real cy: root.mix(root.from.y, root.panelY + root.panelHeight / 2, root.head)
+        readonly property real cy: root.mix(root.from.y, root.panelY + root.panelHeight / 2, root.grow)   // reste à hauteur du résultat, puis s'ouvre
         readonly property real leftEdge: root.mix(root.mix(root.from.x - 13, root.panelX, root.tail), root.panelX, root.grow)
         readonly property real rightEdge: root.mix(root.mix(root.from.x + 13, root.panelX + 34, root.head), root.panelX + root.panelWidth, root.grow)
         x: leftEdge
@@ -41,7 +41,7 @@ Item {
         y: root.mix(cy - pill / 2, root.panelY, root.grow)
         // Reste une pastille tant qu'elle est fine, puis rejoint le rayon du panneau sans jamais devenir un carré.
         radius: Math.min(height / 2, root.mix(pill, Theme.radius.panel, root.grow) + 10 * Math.sin(Math.PI * root.grow))
-        lift: root.grow
+        lift: Math.max(0, (root.grow - 0.25) / 0.75)    // l'ombre n'arrive qu'une fois les surfaces séparées
         opacity: Math.min(1, root.progress * 8)
     }
     Repeater {
@@ -66,26 +66,26 @@ Item {
             id: content
             x: root.panelX - reveal.x; y: root.panelY - reveal.y
             width: root.panelWidth
-            height: actions.y + actions.height + Theme.space(2)
+            height: actions.y + actions.height + Theme.space(3)
             opacity: Math.max(0, (root.grow - 0.65) / 0.35)
             visible: opacity > 0
 
             AppIcon {
                 id: icon
-                x: Theme.space(4); y: Theme.space(3)
+                x: Theme.layout.satellitePadding; y: Theme.space(4)
                 initials: root.item.icon || ""
                 tint: root.item.tint || "primary"
             }
             Column {
                 x: icon.x + icon.width + Theme.control.iconTextGap
-                width: parent.width - x - Theme.space(4)
+                width: parent.width - x - Theme.layout.satellitePadding
                 anchors.verticalCenter: icon.verticalCenter
                 Label { role: "entryTitle"; width: parent.width; text: root.item.name || "" }
                 Label { role: "description"; tone: "secondary"; width: parent.width; text: root.item.description || "" }
             }
             Separator {
                 id: line
-                x: Theme.space(4); width: parent.width - 2 * x
+                x: Theme.layout.satellitePadding; width: parent.width - 2 * x
                 y: icon.y + icon.height + Theme.space(3)
             }
             Column {
@@ -109,7 +109,7 @@ Item {
                         width: actions.width
                         // Une action sensible est séparée des autres.
                         Item { width: 1; height: modelData.danger ? Theme.space(1) : 0 }
-                        Separator { visible: !!modelData.danger; x: Theme.space(2); width: parent.width - 2 * x }
+                        Separator { visible: !!modelData.danger; x: Theme.layout.satellitePadding - Theme.space(2); width: parent.width - 2 * x }
                         Item { width: 1; height: modelData.danger ? Theme.space(1) : 0 }
                         Action {
                             id: action

@@ -5,11 +5,12 @@ import QtQuick
 Item {
     id: root
     property bool selected: false
+    property bool source: false         // origine du satellite ouvert : l'attention est ailleurs, la trace reste discrète
     property bool enabledSlot: true
     property string forced: ""          // galerie : "hover", "pressed", "selected", "disabled"
     readonly property bool hovered: forced === "hover" || (forced === "" && hover.hovered && enabledSlot)
     readonly property bool pressed: forced === "pressed" || (forced === "" && tap.pressed && enabledSlot)
-    readonly property bool chosen: forced === "selected" || (forced === "" && selected)
+    readonly property bool chosen: forced === "selected" || (forced === "" && selected && !source)
     readonly property bool dimmed: forced === "disabled" || !enabledSlot
     default property alias content: holder.data
     signal tapped()
@@ -20,6 +21,7 @@ Item {
         radius: Theme.radius.control
         color: root.pressed ? Theme.color.state.pressed
              : root.chosen ? Theme.color.state.selected
+             : root.source ? Theme.color.state.source
              : root.hovered ? Theme.color.state.hover
              : Qt.alpha(Theme.color.state.hover, 0)
         border.width: root.chosen ? Theme.stroke.width : 0

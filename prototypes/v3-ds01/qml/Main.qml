@@ -103,9 +103,9 @@ Window {
         item: win.satItem
         from: win.satFrom
         panelX: Theme.snap(frame.panelRight + Theme.layout.satelliteGap)
-        // Son en-tête se place à hauteur du résultat, sans jamais sortir de l'écran ni toucher le cadre.
-        panelY: Theme.snap(Math.max(frame.t + Theme.space(4),
-                Math.min(win.height - frame.t - Theme.space(4) - panelHeight, win.satFrom.y - Theme.space(3) - Theme.control.entryIcon / 2)))
+        // Centré un peu sous le résultat, il flotte : jamais posé sur le bord bas, jamais hors de l'écran.
+        readonly property real margin: frame.t + Theme.layout.satelliteMargin
+        panelY: Theme.snap(Math.max(margin, Math.min(win.height - margin - panelHeight, win.satFrom.y + Theme.space(4) - panelHeight / 2)))
         onChosen: win.satIndex = -1
     }
     Gallery { anchors.fill: parent; visible: win.gallery }
@@ -190,10 +190,11 @@ Window {
         for (const [name, a, b, min] of [
             ["texte principal / panneau", C.text.primary, Theme.role.panel, 4.5],
             ["texte secondaire / panneau", C.text.secondary, Theme.role.panel, 4.5],
-            ["texte secondaire / sélection", C.text.secondary, C.state.selected, 4.5],
+            ["texte secondaire / sélection", C.text.secondaryOnSelected, C.state.selected, 4.5],
             ["texte secondaire / survol", C.text.secondary, C.state.hover, 4.5],
             ["texte secondaire / satellite", C.text.secondary, Theme.role.floating, 4.5],
-            ["action sensible / sélection", C.semantic.danger, C.state.selected, 3],
+            ["action sensible / sélection", C.semantic.dangerOnSelected, C.state.selected, 4.5],
+            ["texte secondaire / source du satellite", C.text.secondary, C.state.source, 4.5],
             ["action sensible / satellite", C.semantic.danger, Theme.role.floating, 4.5],
             ["filet de sélection / panneau", C.state.focus, Theme.role.panel, 3]
         ]) { const r = Theme.contrast(a, b); add("contraste " + name, r >= min, r.toFixed(2) + " ≥ " + min) }
@@ -224,7 +225,7 @@ Window {
         add("congé et coin du panneau dans l'écran", frame.panelLeft - frame.f >= frame.t + frame.c, frame.panelLeft - frame.f)
         if (satIndex >= 0 && satSpring.value === 1) {
             const s = satellite
-            add("satellite dans l'écran", s.panelX + s.panelWidth <= win.width - frame.t - Theme.space(2) && s.panelY >= frame.t && s.panelY + s.panelHeight <= win.height - frame.t, [s.panelX, s.panelY, s.panelWidth, s.panelHeight])
+            add("satellite dans l'écran", s.panelX + s.panelWidth <= win.width - frame.t - Theme.space(2) && s.panelY >= frame.t && s.panelY + s.panelHeight <= win.height - frame.t - Theme.layout.satelliteMargin + 0.5, [s.panelX, s.panelY, s.panelWidth, s.panelHeight])
             add("satellite séparé du launcher", s.panelX - frame.panelRight >= Theme.space(3), s.panelX - frame.panelRight)
             for (let i = 0; i < s.count; ++i) {
                 const a = s.actionAt(i)

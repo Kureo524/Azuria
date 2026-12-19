@@ -5,6 +5,7 @@ Slot {
     id: root
     property var item: ({})
     property bool actionsOut: false     // ses trois points sont partis former le satellite
+    source: actionsOut
     readonly property alias dots: more
     readonly property alias titleItem: title
     readonly property alias iconItem: icon
@@ -29,8 +30,8 @@ Slot {
         x: Theme.textEdge - Theme.layout.panelInset
         width: more.x - x - Theme.space(2)
         anchors.verticalCenter: parent.verticalCenter
-        Label { id: title; role: "entryTitle"; width: parent.width; text: root.item.name || "" }
-        Label { role: "description"; tone: "secondary"; width: parent.width; text: root.item.description || "" }
+        Label { id: title; role: "entryTitle"; width: parent.width; text: root.item.name || ""; elide: /\.\w+$/.test(text) ? Text.ElideMiddle : Text.ElideRight }   // garde l'extension d'un fichier
+        Label { role: "description"; tone: root.chosen ? "secondaryOnSelected" : "secondary"; width: parent.width; text: root.item.description || "" }
     }
     MoreButton {
         id: more
