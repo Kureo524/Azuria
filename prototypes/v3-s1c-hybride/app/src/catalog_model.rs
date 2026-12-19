@@ -384,10 +384,11 @@ impl qobject::CatalogModel {
                     while accepted < 1_000_000 {
                         let enter = Instant::now();
                         let ok = qt.queue(|_| {}).is_ok();
+                        let exit = Instant::now(); // tout de suite : rien d'autre ne doit compter comme « en cours »
                         if calls.len() == 64 {
                             calls.pop_front();
                         }
-                        calls.push_back((enter, Instant::now()));
+                        calls.push_back((enter, exit));
                         if !ok {
                             break;
                         }
