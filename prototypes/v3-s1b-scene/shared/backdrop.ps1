@@ -7,7 +7,7 @@ Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static cl
 [void][Dpi]::SetProcessDpiAwarenessContext([IntPtr]-4)
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $form = New-Object System.Windows.Forms.Form
-$form.FormBorderStyle = 'None'; $form.StartPosition = 'Manual'; $form.Bounds = $screen; $form.ShowInTaskbar = $false
+$form.FormBorderStyle = 'None'; $form.StartPosition = 'Manual'; $form.Bounds = $screen; $form.ShowInTaskbar = $false; $form.TopMost = $true
 $c = if ($Light) { '#c9d3de', '#aebccb', '#93a3b4', '#e9eef3' } else { '#46535f', '#53606c', '#3b4955', '#929ba5' }
 $form.BackColor = [System.Drawing.ColorTranslator]::FromHtml($c[0])
 $form.Add_Paint({

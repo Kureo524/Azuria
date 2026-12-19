@@ -54,6 +54,7 @@ Window {
         satIndex = -1
         isOpen = false
     }
+    function keepReadingOrder() { Shell.orderByIndex(list.contentItem) }
     function toggle() { isOpen ? close() : open() }
     function moveSelection(delta) {
         list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + delta))
@@ -187,6 +188,9 @@ Window {
                 Accessible.role: Accessible.List
                 Accessible.name: search.text.length ? "Résultats" : "Favoris"
                 delegate: Entry {
+                    // UI Automation lit les lignes dans leur ordre de création : on le remet dans l'ordre affiché.
+                    Component.onCompleted: Qt.callLater(win.keepReadingOrder)
+                    onIndexChanged: Qt.callLater(win.keepReadingOrder)
                     highlighted: index === win.satIndex
                     onDotsClicked: (x, y) => win.openSat(index, x, y)
                     onActivated: win.close()
