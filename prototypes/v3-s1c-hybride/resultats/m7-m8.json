@@ -1,0 +1,67 @@
+{
+    "note":  "secondes pour les recompilations ; millisecondes du lancement au launcher visible, dont 400 ms de delai fixe commun",
+    "rebuild_s":  {
+                      "qml-hybrid":  [
+                                         12.44,
+                                         12.45,
+                                         12.46,
+                                         12.57,
+                                         12.36
+                                     ],
+                      "core-cpp":  [
+                                       6.18,
+                                       6.26,
+                                       6.25,
+                                       6.2,
+                                       6.24
+                                   ],
+                      "qml-cpp":  [
+                                      6.28,
+                                      6.28,
+                                      6.24,
+                                      6.25,
+                                      6.25
+                                  ],
+                      "core-hybrid":  [
+                                          2.88,
+                                          12.61,
+                                          12.58,
+                                          12.68,
+                                          12.67
+                                      ]
+                  },
+    "warm_start_ms":  {
+                          "cpp":  [
+                                      645,
+                                      625,
+                                      632,
+                                      621,
+                                      630,
+                                      627,
+                                      624,
+                                      640,
+                                      630,
+                                      643
+                                  ],
+                          "hybrid":  [
+                                         632,
+                                         598,
+                                         605,
+                                         613,
+                                         600,
+                                         595,
+                                         614,
+                                         596,
+                                         613,
+                                         594
+                                     ]
+                      },
+    "median":  {
+                   "rebuild-core-cpp":  6.24,
+                   "rebuild-core-hybrid":  12.61,
+                   "rebuild-qml-cpp":  6.25,
+                   "rebuild-qml-hybrid":  12.45,
+                   "start-hybrid":  602.5,
+                   "start-cpp":  630
+               }
+}
