@@ -155,11 +155,14 @@ static CREATED: AtomicUsize = AtomicUsize::new(0);
 static DESTROYED: AtomicUsize = AtomicUsize::new(0);
 static WRONG_THREAD: AtomicUsize = AtomicUsize::new(0);
 static QT_THREAD: OnceLock<ThreadId> = OnceLock::new();
+static DELIVERED: AtomicUsize = AtomicUsize::new(0); // résultats mis dans la file d'un objet vivant
+pub static HOLDING: AtomicUsize = AtomicUsize::new(0); // autotest : publications en attente de mise en file
+static ORPHANS: AtomicUsize = AtomicUsize::new(0); // résultats arrivés après la destruction de l'objet
 
-/// (créés, détruits, détruits hors du fil de Qt)
+/// Créés, détruits, accès hors du fil de Qt, résultats livrés, résultats orphelins.
 #[cfg(feature = "selftest")]
-pub fn lifetimes() -> (usize, usize, usize) {
-    (CREATED.load(SeqCst), DESTROYED.load(SeqCst), WRONG_THREAD.load(SeqCst))
+pub fn lifetimes() -> [usize; 5] {
+    [&CREATED, &DESTROYED, &WRONG_THREAD, &DELIVERED, &ORPHANS].map(|c| c.load(SeqCst))
 }
 
 impl Drop for CatalogModelRust {
@@ -199,6 +202,9 @@ impl Default for CatalogModelRust {
 impl qobject::CatalogModel {
     /// Enferme une commande entière ; une panique devient `errorText`, et l'état d'avant reste.
     fn command<T: Default>(mut self: Pin<&mut Self>, what: &str, f: impl FnOnce(Pin<&mut Self>) -> T) -> T {
+        if QT_THREAD.get() != Some(&std::thread::current().id()) {
+            WRONG_THREAD.fetch_add(1, SeqCst); // toute modification passe ici : l'affinité est vérifiée à chaque fois
+        }
         match guard(what, || f(self.as_mut())) {
             Ok(value) => value,
             Err(text) => {
@@ -341,16 +347,33 @@ impl qobject::CatalogModel {
                     }
                     std::thread::sleep(Duration::from_millis(1));
                 }
-                let text = text.trim_start_matches('!').to_string();
+                let text = if stubborn { text[1..].to_string() } else { text };
                 let rows = match catalog {
                     Some(c) => c.filter_while(&text, || !token.is_stale())?,
                     None => Vec::new(),
                 };
                 Some((text, rows))
             };
+            let hold = cfg!(feature = "selftest") && query.to_string() == "!hold";
             let publish = move |token: Token, outcome: Outcome<(String, Vec<usize>)>| {
+                if hold {
+                    // Test : laisse à l'objet le temps d'être détruit juste avant la mise en file.
+                    HOLDING.fetch_add(1, SeqCst);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 // Une erreur ici veut dire que l'objet Qt est détruit : le résultat n'intéresse plus personne.
-                let _ = qt.queue(move |model| model.command("recherche", |m| m.receive(token, outcome, asked)));
+                let queued = qt.queue(move |mut model| {
+                    let mine = token.clone();
+                    let done = model.as_mut().command("recherche", |m| {
+                        m.receive(token, outcome, asked);
+                        true
+                    });
+                    if !done && !mine.is_stale() {
+                        // La réception a paniqué : l'erreur est affichée, la recherche est finie quand même.
+                        model.command("recherche", |m| m.set_busy(false));
+                    }
+                });
+                if queued.is_err() { &ORPHANS } else { &DELIVERED }.fetch_add(1, SeqCst);
             };
             let generation = this.as_mut().rust_mut().pool.get_or_insert_default().submit(work, publish);
             this.set_busy(true);
@@ -368,6 +391,9 @@ impl qobject::CatalogModel {
         if token.is_stale() {
             return; // une demande plus récente est partie pendant l'attente dans la file
         }
+        if cfg!(feature = "selftest") && matches!(&outcome, Outcome::Done((text, _)) if text == "late-panic") {
+            panic!("panique à la réception");
+        }
         let error = match outcome {
             Outcome::Panicked(text) => format!("recherche : {text}"),
             Outcome::Done((text, mut rows)) => {
@@ -384,7 +410,11 @@ impl qobject::CatalogModel {
         if token.is_stale() {
             return;
         }
+        // Chaque signal peut relancer une recherche : après chacun, on revérifie que c'est encore notre tour.
         self.as_mut().set_error(&error);
+        if token.is_stale() {
+            return;
+        }
         self.as_mut().set_busy(false);
         if error.is_empty() && !token.is_stale() {
             self.published(token.generation() as i32);
@@ -405,15 +435,16 @@ impl qobject::CatalogModel {
             let Some(mut catalog) = this.catalog.as_deref().cloned() else { return false };
             catalog.toggle_favorite(id);
             let rows = this.query.to_string().trim().is_empty().then(|| catalog.filter(""));
-            this.as_mut().set_error("");
+            // L'état complet d'abord, les signaux ensuite : un gestionnaire QML ne voit jamais un entre-deux.
             this.as_mut().rust_mut().catalog = Some(Arc::new(catalog));
             if let Some(rows) = rows {
                 let query = this.query.clone();
-                this.show(query, &rows);
+                this.as_mut().show(query, &rows);
             } else {
                 let at = this.index(row, 0, &QModelIndex::default());
-                this.data_changed(&at, &at, &QList::from(&[FAVORITE][..]));
+                this.as_mut().data_changed(&at, &at, &QList::from(&[FAVORITE][..]));
             }
+            this.set_error("");
             true
         })
     }

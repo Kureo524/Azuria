@@ -41,9 +41,11 @@ impl Results {
                 (change, state.clone())
             })
             .collect();
-        let kept = self.selected.and_then(|row| self.id_at(row)).and_then(|id| rows.iter().position(|r| *r == id));
-        if let (Some((_, last)), Some(row)) = (steps.last_mut(), kept) {
-            last.selected = Some(row);
+        // Jugée sur le départ et l'arrivée, jamais sur les étapes : l'élément s'il est encore là, sinon la même hauteur.
+        if let Some((_, last)) = steps.last_mut() {
+            let row = self.selected.unwrap_or(0);
+            let same = self.id_at(row).and_then(|id| rows.iter().position(|r| *r == id));
+            last.selected = same.or(rows.len().checked_sub(1).map(|end| row.min(end)));
         }
         steps
     }

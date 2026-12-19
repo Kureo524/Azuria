@@ -40,10 +40,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "catalogJson"]
         fn catalog_json(self: &Probe) -> QString;
-        /// Bloque le fil de Qt jusqu'à ce que `n` tâches de plus soient finies (faux si 2 s ne suffisent pas).
+        /// Bloque le fil de Qt jusqu'à ce que `total` tâches soient finies (faux si 2 s ne suffisent pas).
         #[qinvokable]
         #[cxx_name = "waitFinished"]
-        fn wait_finished(self: &Probe, n: i32) -> bool;
+        fn wait_finished(self: &Probe, total: i32) -> bool;
         /// Bloque le fil de Qt (pour éprouver la sonde elle-même, ou laisser une file se remplir).
         #[qinvokable]
         fn block(self: &Probe, ms: i32);
@@ -84,11 +84,12 @@ impl qobject::Probe {
     pub fn state(&self) -> QString {
         let text = guard("state", || {
             let (r, c) = (s1c_platform::resources().expect("ressources"), s1c_core::counters());
-            let (created, destroyed, wrong_thread) = catalog_model::lifetimes();
+            let [created, destroyed, wrong_thread, delivered, orphans] = catalog_model::lifetimes();
             json!({
                 "handles": r.handles, "gdi": r.gdi, "user": r.user, "threads": r.threads, "privateMib": r.private_mib,
                 "submitted": c.submitted, "finished": c.finished, "cancelled": c.cancelled, "running": c.running,
                 "workers": c.threads, "workersPerModel": s1c_core::WORKERS, "peak": c.peak, "disordered": c.disordered,
+                "interrupted": c.interrupted, "delivered": delivered, "orphans": orphans,
                 "created": created, "destroyed": destroyed, "wrongThread": wrong_thread,
             })
             .to_string()
@@ -106,9 +107,8 @@ impl qobject::Probe {
         std::thread::sleep(Duration::from_millis(ms.max(0) as u64));
     }
 
-    pub fn wait_finished(&self, n: i32) -> bool {
-        let target = s1c_core::counters().finished + n.max(0) as usize;
-        finished_by(target)
+    pub fn wait_finished(&self, total: i32) -> bool {
+        finished_by(total.max(0) as usize)
     }
 
     pub fn start_heartbeat(self: Pin<&mut Self>) {
@@ -116,7 +116,7 @@ impl qobject::Probe {
             let qt = self.qt_thread();
             WORST_US.store(0, SeqCst);
             BEATING.store(true, SeqCst);
-            std::thread::spawn(move || {
+            s1c_core::spawn(move || {
                 while BEATING.load(SeqCst) {
                     let sent = Instant::now();
                     let queued = qt.queue(move |_| {
@@ -141,6 +141,8 @@ impl qobject::Probe {
             // S1C_CYCLES multiplie le nombre d'objets par lot : une fuite par objet grandirait d'autant.
             let factor = std::env::var("S1C_CYCLES").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
             let mut on_time = true;
+            let mut orphans = 0;
+            let before = catalog_model::lifetimes()[4];
             for i in 0..n * factor {
                 let mut model = catalog_model::qobject::new_catalog_model();
                 let search = |model: Pin<&mut CatalogModel>, ms| model.search_async(&QString::from("ne"), ms);
@@ -149,9 +151,13 @@ impl qobject::Probe {
                     0 => {}                                 // détruit sans tâche
                     1 => drop(search(model.pin_mut(), 50)), // détruit pendant la tâche
                     2 => {
-                        // Détruit au moment où la tâche met son résultat en file : les deux se croisent.
-                        search(model.pin_mut(), 1);
-                        std::thread::sleep(Duration::from_micros(900 + (i as u64 * 37) % 400));
+                        // Détruit entre la fin du travail et la mise en file : le résultat arrive pour un objet mort.
+                        let holding = catalog_model::HOLDING.load(SeqCst);
+                        model.pin_mut().search_async(&QString::from("!hold"), 0);
+                        while catalog_model::HOLDING.load(SeqCst) == holding {
+                            std::thread::yield_now();
+                        }
+                        orphans += 1;
                     }
                     _ => {
                         // Le résultat est déjà dans la file de Qt quand l'objet disparaît.
@@ -160,7 +166,12 @@ impl qobject::Probe {
                     }
                 }
             }
-            on_time
+            // Chacun de ces résultats doit être compté orphelin, aucun ne doit toucher l'objet détruit.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while catalog_model::lifetimes()[4] < before + orphans && Instant::now() < deadline {
+                std::thread::yield_now();
+            }
+            on_time && catalog_model::lifetimes()[4] == before + orphans
         })
         .unwrap_or(false)
     }

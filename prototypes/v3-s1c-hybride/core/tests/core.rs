@@ -51,9 +51,9 @@ fn diff_reaches_the_target_for_every_pair_of_queries() {
                 }
                 assert_eq!(r.rows(), new, "{a:?} -> {b:?}");
                 assert_eq!(r.selected().is_some(), !new.is_empty());
-                if let Some(at) = old.get(row).and_then(|id| new.iter().position(|n| n == id)) {
-                    assert_eq!(r.selected(), Some(at), "{a:?} -> {b:?}, ligne {row}");
-                }
+                let same = old.get(row).and_then(|id| new.iter().position(|n| n == id));
+                let expected = same.or(new.len().checked_sub(1).map(|end| row.min(end)));
+                assert_eq!(r.selected(), expected, "{a:?} -> {b:?}, ligne {row}");
             }
         }
     }
@@ -128,9 +128,13 @@ fn pool_publishes_only_the_latest_and_leaves_nothing_behind() {
     let (tx, rx) = mpsc::channel();
     let deadline = Instant::now() + Duration::from_secs(5);
     // Toutes les tâches finies, pas seulement la première publication.
-    while counters().finished < counters().submitted && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    let all_finished = || {
+        while counters().finished < counters().submitted {
+            assert!(Instant::now() < deadline, "tâches jamais finies");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    all_finished();
     let seen = published.lock().unwrap().clone();
     assert_eq!(seen.last(), Some(&last));
     assert!(seen.is_sorted(), "{seen:?}");
@@ -139,8 +143,10 @@ fn pool_publishes_only_the_latest_and_leaves_nothing_behind() {
     let (late, order) = (Arc::new(Mutex::new(Vec::new())), counters().disordered);
     for ms in [80, 10] {
         let late = late.clone();
+        let (started, running) = mpsc::channel();
         pool.submit(
             move |_| {
+                started.send(()).unwrap();
                 std::thread::sleep(Duration::from_millis(ms));
                 Some(ms)
             },
@@ -150,11 +156,9 @@ fn pool_publishes_only_the_latest_and_leaves_nothing_behind() {
                 }
             },
         );
-        std::thread::sleep(Duration::from_millis(20)); // la première a vraiment commencé
+        running.recv_timeout(Duration::from_secs(5)).unwrap(); // elle a vraiment commencé
     }
-    while counters().finished < counters().submitted && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    all_finished();
     assert_eq!(*late.lock().unwrap(), [10]);
     assert_eq!(counters().disordered, order + 1);
     assert_eq!(counters().peak, WORKERS);
@@ -182,8 +186,10 @@ fn pool_publishes_only_the_latest_and_leaves_nothing_behind() {
     std::thread::sleep(Duration::from_millis(20));
     let start = Instant::now();
     drop(pool);
-    assert!(start.elapsed() < Duration::from_millis(500));
+    assert!(start.elapsed() < Duration::from_millis(20), "la destruction n'attend pas les tâches");
+    assert!(wait_idle(Duration::from_secs(2)), "un fil survit à son propriétaire");
     let c = counters();
     assert_eq!((c.running, c.threads, c.submitted), (0, 0, c.finished));
     assert!(c.cancelled >= 100);
+    assert!(c.interrupted >= 1, "au moins une tâche coupée en plein travail");
 }

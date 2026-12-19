@@ -10,4 +10,4 @@ mod search;
 pub use catalog::{Catalog, CoreError, Entry, fold};
 pub use diff::{Change, diff};
 pub use results::Results;
-pub use search::{Counters, Outcome, Pool, Token, WORKERS, counters, panic_text};
+pub use search::{Counters, Outcome, Pool, Token, WORKERS, counters, panic_text, spawn, wait_idle};

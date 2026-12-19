@@ -96,7 +96,7 @@ fn run() -> Result<i32, Box<dyn Error>> {
         // E7 : le résultat asynchrone dans le binaire livré, pas seulement dans celui de l'autotest.
         let _ = catalog.pin_mut().search_async(&QString::from("ne"), 200);
         let model = catalog.pin_mut().qt_thread();
-        std::thread::spawn(move || {
+        s1c_core::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(1500));
             let _ = model.queue(move |m| {
                 let written =
@@ -123,5 +123,7 @@ fn main() {
         eprintln!("s1c-hybrid : {e}");
         2
     });
-    std::process::exit(code);
+    // Tous les objets sont détruits : plus aucun fil ne doit rester. Le code 3 le dirait.
+    let idle = s1c_core::wait_idle(std::time::Duration::from_secs(2));
+    std::process::exit(if code == 0 && !idle { 3 } else { code });
 }

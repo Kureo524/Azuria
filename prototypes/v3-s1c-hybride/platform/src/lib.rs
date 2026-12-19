@@ -27,7 +27,8 @@ const TOGGLE: i32 = 1;
 const QUIT: i32 = 2;
 
 pub struct Platform {
-    thread_id: u32,
+    /// Événement Windows qui demande l'arrêt du fil.
+    stop: HANDLE,
     thread: Option<JoinHandle<()>>,
     pub monitors: Vec<Monitor>,
 }
@@ -45,6 +46,9 @@ impl Platform {
         // l'autre (le compilateur le refuse), chaque fil énumère donc les siens.
         let monitors = monitors::enumerate()?;
         let (ready, started) = mpsc::channel();
+        // SAFETY: création sans nom ; le handle est fermé dans `drop`, après la fin du fil.
+        let stop = unsafe { CreateEventW(None, true, false, None)? };
+        let stop_raw = stop.0 as isize; // un HANDLE ne passe pas d'un fil à l'autre, sa valeur si
         let thread = std::thread::spawn(move || {
             let setup = || -> Result<_> {
                 let monitors = monitors::enumerate()?;
@@ -55,8 +59,7 @@ impl Platform {
             };
             let (_gpu, _frames) = match setup() {
                 Ok(kept) => {
-                    // SAFETY: simple lecture de l'identifiant du fil courant.
-                    let _ = ready.send(Ok(unsafe { GetCurrentThreadId() }));
+                    let _ = ready.send(Ok(()));
                     kept
                 }
                 Err(e) => {
@@ -72,13 +75,16 @@ impl Platform {
                         eprintln!("raccourci {id} indisponible : {e}");
                     }
                 }
+                let stop = HANDLE(stop_raw as _);
                 let mut msg = MSG::default();
-                while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-                    match (msg.message, msg.wParam.0 as i32) {
-                        (WM_HOTKEY, TOGGLE) => on_event(Event::Toggle),
-                        (WM_HOTKEY, QUIT) => on_event(Event::Quit),
-                        _ => {
-                            DispatchMessageW(&msg);
+                while MsgWaitForMultipleObjects(Some(&[stop]), false, INFINITE, QS_ALLINPUT) != WAIT_OBJECT_0 {
+                    while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                        match (msg.message, msg.wParam.0 as i32) {
+                            (WM_HOTKEY, TOGGLE) => on_event(Event::Toggle),
+                            (WM_HOTKEY, QUIT) => on_event(Event::Quit),
+                            _ => {
+                                DispatchMessageW(&msg);
+                            }
                         }
                     }
                 }
@@ -87,25 +93,23 @@ impl Platform {
                 }
             }
         });
-        let thread_id = started.recv().map_err(|_| Error::new(E_FAIL, "fil Windows arrêté"))??;
-        Ok(Self { thread_id, thread: Some(thread), monitors })
+        let outcome = started.recv().map_err(|_| Error::new(E_FAIL, "fil Windows arrêté")).and_then(|r| r);
+        // Construit d'abord : en cas d'échec, `drop` rejoint le fil et ferme l'événement.
+        let platform = Self { stop, thread: Some(thread), monitors };
+        outcome.map(|()| platform)
     }
 }
 
 impl Drop for Platform {
     fn drop(&mut self) {
-        let Some(thread) = self.thread.take() else { return };
-        // L'envoi n'échoue que si la file est pleine ou le fil déjà fini : on réessaie, puis on rejoint dans tous les cas.
-        for _ in 0..100 {
-            // SAFETY: le fil n'est pas encore rejoint, son identifiant ne peut pas être réutilisé.
-            let posted = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-            if posted.is_ok() || thread.is_finished() {
+        // SAFETY: événement créé par `start`, encore ouvert ; fermé une seule fois, quand plus personne ne l'attend.
+        unsafe {
+            let _ = SetEvent(self.stop);
+            if let Some(thread) = self.thread.take() {
                 let _ = thread.join();
-                return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            let _ = CloseHandle(self.stop);
         }
-        eprintln!("le fil Windows ne s'arrête pas");
     }
 }
 
