@@ -13,7 +13,7 @@
 | **Fenêtres (S2)** | une application qui refuse sa taille est rangée, ou flotte dans l'écran |
 | **Session (S3)** | barres rendues en 7 ms au pire sur 100 cycles ; Explorateur redémarré en CI |
 | **Touche Windows** | fonctionne, réversible, avec exclusions ; **Vanguard non essayé** |
-| **Overview (S4)** | glisser depuis le vrai Explorateur 3 fois sur 3 ; **main réelle à faire** |
+| **Overview (S4)** | glisser depuis le vrai Explorateur 10 fois sur 10 ; **main réelle à faire** |
 | **Scène DS-01** | Codex : GO sous réserves ; **jugement du propriétaire attendu** |
 
 ## 1. Avancement des livrables M0
@@ -213,7 +213,7 @@ preuves dans `prototypes/v3-s1c-hybride/`.
 | **S2** | 13 scénarios de placement réussis sur de vraies fenêtres de test, 3 passages dont le dernier est archivé ; 20 000 bureaux simulés | fenêtres élevées, applications réelles, plusieurs écrans | NO GO deux fois, puis **GO sous réserves** |
 | **S3 session** | 100 cycles, gardien tué, double mort, Azuria bloquée, Explorateur redémarré (CI) | verrouillage, UAC, veille ; si les deux processus meurent ensemble, rien ne répare avant le lancement suivant | NO GO deux fois, puis **GO sous réserves** |
 | **Touche Windows** | Windows seule : 20 demandes d'ouverture sur 20, sans menu Démarrer ; Win+R intact ; crochet retiré en environ 1 s quand un jeu protégé simulé démarre | **aucun jeu réel, Vanguard non essayé** ; évaluation des règles en 5 ms environ chaque seconde, soit au plus 0,5 % d'un cœur, pour un budget de 0,1 % ; CPU réel à mesurer | avec S3 |
-| **S4** | glisser depuis le vrai Explorateur vers une fenêtre cachée, 3 fois sur 3 | la main est simulée : **pas encore validé** | démo relue à la fin, deux corrections appliquées |
+| **S4** | glisser depuis le vrai Explorateur vers une fenêtre cachée, 10 fois sur 10 | la main est simulée : **pas encore validé** | démo relue à la fin, deux corrections appliquées |
 
 ### Scène DS-01
 
