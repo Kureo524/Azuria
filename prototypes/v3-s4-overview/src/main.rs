@@ -124,6 +124,16 @@ fn source(file: &str, cover_rect: (i32, i32, i32, i32)) {
     }
 }
 
+/// Fenêtre qui cache la cible, seule : la source est alors le vrai Explorateur (`demo-explorateur.ps1`).
+fn cover((x, y, w, hh): (i32, i32, i32, i32)) {
+    unsafe {
+        register_class(w!("S4Cover"), Some(plain_proc), HBRUSH(GetStockObject(GRAY_BRUSH).0));
+        let inst = GetModuleHandleW(None).unwrap();
+        let _ = CreateWindowExW(WINDOW_EX_STYLE(0), w!("S4Cover"), w!("S4 Cache"), WS_POPUP | WS_VISIBLE, x, y, w, hh, None, None, Some(inst.into()), None);
+        message_loop();
+    }
+}
+
 // --- Cible : une application qui accepte les fichiers déposés ----------------------------------------------------
 
 #[implement(IDropTarget)]
@@ -526,6 +536,7 @@ fn main() {
     match a.get(1).map(|s| s.as_str()) {
         Some("--source") => source(&a[2], rect_arg(&a[3])),
         Some("--target") => target(&a[2], rect_arg(&a[3])),
+        Some("--cover") => cover(rect_arg(&a[2])),
         Some("--overview") => overview(&a[2], a.get(3).map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default()),
         Some("--manual") => overview(std::env::temp_dir().join("azuria-s4-manuel.log").to_str().unwrap(), vec![]),
         _ => auto(),
