@@ -1,0 +1,8 @@
+[package]
+name = "s1c-platform"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+s1b-common = { path = "../../v3-s1b-scene/common" }
+windows = { version = "0.101", features = ["Win32_System_Diagnostics_ToolHelp"] }
