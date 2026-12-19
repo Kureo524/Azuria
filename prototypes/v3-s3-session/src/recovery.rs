@@ -13,7 +13,7 @@
 //! Modes internes : --shell, --guard <pid>.
 
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
@@ -117,7 +117,7 @@ fn window(class: PCWSTR, proc_: WNDPROC) -> Result<HWND> {
 }
 
 fn spawn_guard() -> std::io::Result<Child> {
-    Command::new(std::env::current_exe()?).args(["--guard", &std::process::id().to_string()]).spawn()
+    Command::new(std::env::current_exe()?).args(["--guard", &std::process::id().to_string()]).stdout(Stdio::null()).spawn()
 }
 
 fn shell() -> Result<()> {
@@ -224,7 +224,7 @@ fn kill_window_process(class: PCWSTR) {
     }
 }
 fn start() -> Child {
-    let c = Command::new(std::env::current_exe().unwrap()).arg("--shell").spawn().unwrap();
+    let c = Command::new(std::env::current_exe().unwrap()).arg("--shell").stdout(Stdio::null()).spawn().unwrap();
     assert!(wait(5000, || hidden() && find(CLASS).is_some()).is_some(), "les barres ne se masquent pas");
     c
 }
@@ -348,7 +348,8 @@ fn auto(cycles: usize, explorer: bool) -> bool {
         }
         let gone = wait(5000, || taskbars().first() != old.first());
         if wait(8000, || !taskbars().is_empty()).is_none() {
-            let _ = Command::new("explorer.exe").spawn(); // Windows ne l'a pas relancé de lui-même
+            // Windows ne l'a pas relancé de lui-même. Il survit au banc : il ne doit pas garder sa sortie ouverte.
+            let _ = Command::new("explorer.exe").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         }
         let hid = wait(30000, || hidden() && taskbars().first() != old.first());
         std::thread::sleep(Duration::from_secs(3)); // l'Explorateur finit de s'installer

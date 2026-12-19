@@ -12,6 +12,7 @@ jobs:
   session:
     name: Session recovery
     runs-on: windows-2025
+    timeout-minutes: 12
     defaults:
       run:
         working-directory: prototypes/v3-s3-session
