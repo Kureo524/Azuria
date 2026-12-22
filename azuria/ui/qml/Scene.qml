@@ -30,7 +30,8 @@ Window {
     property int acceptedCount: 0       // résultats lancés : contrôlé par la planche
     readonly property alias hints: hintLayer
     // Le satellite n'existe qu'avec le launcher, et pour le résultat sélectionné.
-    onIsOpenChanged: if (!isOpen) satIndex = -1
+    // Une infobulle se place à son ouverture : elle se ferme avec le launcher au lieu de rester hors du panneau replié.
+    onIsOpenChanged: if (!isOpen) { satIndex = -1; hintLayer.owner = null }
 
     readonly property var catalog: [
         { name: "Rider", description: "Environnement de développement", icon: "RD", tint: "iris", favorite: true },
@@ -199,13 +200,13 @@ Window {
         satellite.forcedHover = p.hoverAction || ""
         wall.light = !!p.light
         gallery = !!p.gallery
-        openSpring.value = p.open || 1
+        openSpring.value = p.open !== undefined ? p.open : 1
         if (p.sat !== undefined) {
             launcher.current = p.sat
             launcher.list.forceLayout()
             launcher.askActions(p.sat, !!p.keyboard)
         }
-        satSpring.value = p.progress || (p.sat !== undefined ? 1 : 0)
+        satSpring.value = p.progress !== undefined ? p.progress : (p.sat !== undefined ? 1 : 0)
     }
 
     property var results: ({})
@@ -291,10 +292,10 @@ Window {
         const add = (name, ok, detail) => out.push({ name: "état atteint : " + name, ok: !!ok, detail: String(detail) })
         add("recherche", launcher.query === (p.query || ""), "« " + launcher.query + " »")
         add("planche des états", gallery === !!p.gallery, gallery)
-        add("ouverture du launcher", openSpring.value === (p.open || 1), openSpring.value)
+        add("ouverture du launcher", openSpring.value === (p.open !== undefined ? p.open : 1), openSpring.value)
         if (p.sat !== undefined) {
             add("satellite du résultat " + p.sat, satIndex === p.sat, satIndex)
-            add("ouverture du satellite", satSpring.value === (p.progress || 1), satSpring.value)
+            add("ouverture du satellite", satSpring.value === (p.progress !== undefined ? p.progress : 1), satSpring.value)
         } else {
             add("aucun satellite", satIndex === -1 && satSpring.value === 0, satIndex + " / " + satSpring.value)
         }

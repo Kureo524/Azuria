@@ -54,6 +54,7 @@ Slot {
         label: root.item.name || ""
         strong: root.chosen || root.hovered
         opacity: root.actionsOut ? 0 : 1
+        away: root.actionsOut
         onTapped: root.actionsRequested()       // lecteur d'écran
     }
     Hint {

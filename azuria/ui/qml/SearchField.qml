@@ -86,7 +86,7 @@ Item {
             color: over.hovered ? Theme.color.text.primary : Theme.color.text.secondary
         }
         HoverHandler { id: over }
-        Hint { target: trailing; text: input.text ? "Effacer la recherche" : "Commandes (touche >)"; show: over.hovered }
+        Hint { target: trailing; text: input.text ? "Effacer la recherche" : "Commandes (touche >)"; show: over.hovered && root.visible }
         TapHandler { onTapped: { input.text = input.text ? "" : ">"; input.forceActiveFocus() } }
     }
 }
