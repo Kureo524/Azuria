@@ -1,0 +1,67 @@
+{
+    "ok":  true,
+    "task_ms":  10000,
+    "exe":  "s1c-hybrid.exe",
+    "runs":  [
+                 {
+                     "run":  1,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  773
+                 },
+                 {
+                     "run":  2,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  648
+                 },
+                 {
+                     "run":  3,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  654
+                 },
+                 {
+                     "run":  4,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  715
+                 },
+                 {
+                     "run":  5,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  659
+                 },
+                 {
+                     "run":  6,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  749
+                 },
+                 {
+                     "run":  7,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  666
+                 },
+                 {
+                     "run":  8,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  776
+                 },
+                 {
+                     "run":  9,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  751
+                 },
+                 {
+                     "run":  10,
+                     "ended_before_task":  true,
+                     "exit_code":  0,
+                     "ms":  660
+                 }
+             ]
+}

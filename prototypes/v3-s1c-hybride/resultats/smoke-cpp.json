@@ -1,0 +1,107 @@
+{
+    "ok":  true,
+    "exe":  "s1b-qt.exe",
+    "os":  "Microsoft Windows NT 10.0.26300.0",
+    "checks":  [
+                   {
+                       "name":  "demarrage : fenetre du cadre",
+                       "ok":  true,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "cadre dessine par DirectComposition (#14181E)",
+                       "ok":  true,
+                       "detail":  "Color [A=255, R=20, G=24, B=30]"
+                   },
+                   {
+                       "name":  "launcher ferme : rien ne capte les clics en bas",
+                       "ok":  true,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "raccourci global : le launcher s\u0027ouvre",
+                       "ok":  true,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "le launcher prend le clavier",
+                       "ok":  true,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "place en bas de l\u0027ecran",
+                       "ok":  true,
+                       "detail":  "595,561,1045,518"
+                   },
+                   {
+                       "name":  "favoris affiches",
+                       "ok":  true,
+                       "detail":  "4"
+                   },
+                   {
+                       "name":  "animations interrompues : ouvert, a sa place, 4 favoris",
+                       "ok":  true,
+                       "detail":  "595,561,1045,518"
+                   },
+                   {
+                       "name":  "saisie et filtrage au clavier",
+                       "ok":  true,
+                       "detail":  "Neverness to Everness NetworkManager.cs NetworkManager.cpp NetworkManager.uasset NetworkManager.blend"
+                   },
+                   {
+                       "name":  "fleche bas : selection exposee a UI Automation",
+                       "ok":  true,
+                       "detail":  "NetworkManager.cs"
+                   },
+                   {
+                       "name":  "le panneau capte les clics",
+                       "ok":  true,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "a cote du panneau, les clics passent",
+                       "ok":  true,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "clic sur le panneau : l\u0027application dessous ne recoit rien",
+                       "ok":  true,
+                       "detail":  "0"
+                   },
+                   {
+                       "name":  "clic sur les trois points : satellite et ses 4 actions",
+                       "ok":  true,
+                       "detail":  "Ouvrir Exécuter en administrateur Ouvrir l\u0027emplacement Ajouter aux favoris"
+                   },
+                   {
+                       "name":  "role favorite lu dans le menu",
+                       "ok":  true,
+                       "detail":  "Ajouter aux favoris"
+                   },
+                   {
+                       "name":  "commande executee : le satellite se ferme",
+                       "ok":  true,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "le favori ajoute est le bon",
+                       "ok":  true,
+                       "detail":  "NetworkManager.cs / NetworkManager.cs"
+                   },
+                   {
+                       "name":  "ordre de lecture = ordre affiche",
+                       "ok":  true,
+                       "detail":  "636 706 776 846 916"
+                   },
+                   {
+                       "name":  "Echap ferme le launcher",
+                       "ok":  true,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "launcher ferme : l\u0027application dessous recoit vraiment le clic",
+                       "ok":  true,
+                       "detail":  "1"
+                   }
+               ]
+}

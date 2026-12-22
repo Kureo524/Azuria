@@ -1,0 +1,45 @@
+{
+    "ok":  true,
+    "captures":  [
+                     {
+                         "pose":  "favorites",
+                         "fondClair":  false,
+                         "pixelsDifferents":  0
+                     },
+                     {
+                         "pose":  "favorites",
+                         "fondClair":  true,
+                         "pixelsDifferents":  0
+                     },
+                     {
+                         "pose":  "search",
+                         "fondClair":  false,
+                         "pixelsDifferents":  0
+                     },
+                     {
+                         "pose":  "search",
+                         "fondClair":  true,
+                         "pixelsDifferents":  0
+                     },
+                     {
+                         "pose":  "commands",
+                         "fondClair":  false,
+                         "pixelsDifferents":  0
+                     },
+                     {
+                         "pose":  "commands",
+                         "fondClair":  true,
+                         "pixelsDifferents":  0
+                     },
+                     {
+                         "pose":  "satellite",
+                         "fondClair":  false,
+                         "pixelsDifferents":  0
+                     },
+                     {
+                         "pose":  "satellite",
+                         "fondClair":  true,
+                         "pixelsDifferents":  0
+                     }
+                 ]
+}
