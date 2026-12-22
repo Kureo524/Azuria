@@ -3,12 +3,18 @@
 Dépôt public `Kureo524/Azuria`. Langue de travail : français (docs, descriptions de PR) ; pour la V3, commits et titres de PR en anglais.
 
 **Azuria V3** (lancée le 18 décembre 2026) : la préproduction de `Documentation/Azuria_V3_Preproduction/` est la
-référence artistique et fonctionnelle principale. Le jalon M0 (audit, spikes, choix de stack) est en cours ; **pas de
-refonte de production avant l'ADR de stack validé par le propriétaire**. Avant de commencer, lire, dans cet ordre :
-1. `Documentation/Azuria_V3_Preproduction/README.md`, puis `START_CLAUDE.md` et les documents qu'il cite ;
-2. `Documentation/M0/RAPPORT_M0.md` : l'état du jalon M0 et les décisions déjà prises ;
-3. `docs/contexte.md`, `docs/techno.md`, `docs/plan-refonte.md` : l'histoire de la V2 (C++/Qt), utile comme source
-   d'apprentissage, mais ce n'est plus le plan.
+référence artistique et fonctionnelle principale. Le jalon M0 est terminé : la stack est fixée par l'ADR-0001 (Qt Quick,
+cœur Rust, pont CXX-Qt). **M1 est en cours** : le code de production vit dans `azuria/` et suit
+`Documentation/M0/PLAN_M1_M2.md`, lot par lot. Avant de commencer, lire, dans cet ordre :
+1. `Documentation/Azuria_V3_Preproduction/README.md`, puis les documents qu'il cite ;
+2. `Documentation/ADR/0001-stack-interface.md`, `Documentation/M0/PLAN_M1_M2.md` et `Documentation/BACKLOG.md` ;
+3. `azuria/README.md` : l'arbre, les versions imposées et les commandes ;
+4. `Documentation/M0/RAPPORT_M0.md` et `docs/contexte.md`, `docs/techno.md`, `docs/plan-refonte.md` : l'histoire du M0
+   et de la V2 (C++/Qt), utile comme source d'apprentissage, mais ce n'est plus le plan.
+
+Chaque lot passe trois relectures indépendantes avant sa PR : technique (code, tests, Windows), recette (le critère du
+lot joué sur la machine) et, s'il touche l'interface, design (charte DS-01, micro-design, ergonomie). Le design est le
+critère le plus important du projet. Codex n'est plus utilisé (décision du 22 décembre 2026).
 
 Les anciennes itérations sont archivées par les tags `archive/v1-csharp`, `archive/v2-qt` et `archive/v2-qt-bar`.
 

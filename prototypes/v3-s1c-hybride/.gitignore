@@ -1,0 +1,4 @@
+target/
+dist/
+app/qml/scene/
+.qmlls.ini

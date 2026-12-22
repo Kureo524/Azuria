@@ -1,0 +1,42 @@
+0:000> .echo === ARRET 1
+=== ARRET 1
+0:000> kn 4
+ # Child-SP          RetAddr               Call Site
+00 s1c_hybrid!s1c_core::catalog::Catalog::filter [core\src\catalog.rs @ 90]
+01 (Inline Function) --------`--------     s1c_hybrid!s1c_hybrid::catalog_model::impl$1::default+0xb8 [app\src\catalog_model.rs @ 174]
+02 s1c_hybrid!s1c_hybrid::catalog_model::create_rs_CatalogModelRust+0xca [app\src\catalog_model.rs @ 16]
+03 (Inline Function) --------`--------     s1c_hybrid!s1c_hybrid::catalog_model::qobject::_::__create_rs_CatalogModelRust::__create_rs_CatalogModelRust+0x5 [app\src\catal
+0:000> p
+    could step in/over inline function frames ...
+01 s1c_hybrid!s1c_core::catalog::Catalog::filter+0x2c [core\src\catalog.rs @ 91]
+s1c_hybrid!s1c_core::catalog::Catalog::filter+0x2c:
+00007ff6`d893b18c 4c89c1          mov     rcx,r8
+0:000> kn 1
+ # Child-SP          RetAddr               Call Site
+00 (Inline Function) --------`--------     s1c_hybrid!core::str::impl$0::trim [/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\str\mod.rs @ 2186]
+0:000> g
+onecoreuap\windows\frameworkudk\warppal.cpp(783)\Microsoft.Internal.WarpPal.dll!00007FF92DDCEFBC: (caller: 00007FF92F179D25) ReturnHr(1) tid(12c4) 80004002 Cette interfac
+Breakpoint 1 hit
+s1c_hybrid!setContextJson:
+00007ff6`d89763c0 48895c2420      mov     qword ptr [rsp+20h],rbx ss:000000e7`a22ff4a8=0000000000000000
+0:000> .echo === ARRET 2
+=== ARRET 2
+0:000> kn 4
+ # Child-SP          RetAddr               Call Site
+00 s1c_hybrid!setContextJson [app\src\shim.cpp @ 26]
+01 (Inline Function) --------`--------     s1c_hybrid!s1c_hybrid::run+0xcd0 [app\src\main.rs @ 68]
+02 s1c_hybrid!s1c_hybrid::main+0xd0d [app\src\main.rs @ 107]
+03 (Inline Function) --------`--------     s1c_hybrid!core::ops::function::FnOnce::call_once+0x2 [/rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\ops\fun
+0:000> p
+s1c_hybrid!setContextJson+0x22:
+00007ff6`d89763e2 488bd0          mov     rdx,rax
+0:000> p
+s1c_hybrid!setContextJson+0x33:
+00007ff6`d89763f3 488bcb          mov     rcx,rbx
+0:000> kn 1
+ # Child-SP          RetAddr               Call Site
+00 s1c_hybrid!setContextJson+0x33 [app\src\shim.cpp @ 28]
+0:000> .kill
+Terminated.  Exit thread and process events will occur.
+0:000> q
+quit:

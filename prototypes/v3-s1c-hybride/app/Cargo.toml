@@ -1,0 +1,23 @@
+[package]
+name = "s1c-app"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "s1c-hybrid"
+path = "src/main.rs"
+
+[features]
+# Autotest E1 à E5 : ajoute Qt6Test (QAbstractItemModelTester), absent du binaire livré.
+selftest = []
+
+[dependencies]
+s1c-core = { path = "../core" }
+s1c-platform = { path = "../platform" }
+cxx = "1.0"
+cxx-qt = "=0.10.0"
+cxx-qt-lib = { version = "=0.10.0", features = ["qt_gui", "qt_qml"] }
+serde_json = "1.0.157"
+
+[build-dependencies]
+cxx-qt-build = "=0.10.0"

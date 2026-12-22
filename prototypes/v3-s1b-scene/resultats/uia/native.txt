@@ -1,0 +1,16 @@
+Window « Azuria launcher (natif) » {}
+  List « Résultats » {}
+    ListItem « Neverness to Everness » {SelectionItem}
+    ListItem « NetworkManager.cs » {SelectionItem} [selected]
+    ListItem « NetworkManager.cpp » {SelectionItem}
+    ListItem « NetworkManager.uasset » {SelectionItem}
+    ListItem « NetworkManager.blend » {SelectionItem}
+    ListItem « NetworkManager.md » {SelectionItem}
+    ListItem « NetworkManager.json » {SelectionItem}
+    ListItem « Réseau et Internet » {SelectionItem}
+  Edit « Rechercher » {Value}
+  Menu « Actions pour NetworkManager.cs » {}
+    MenuItem « Ouvrir » {Invoke}
+    MenuItem « Exécuter en administrateur » {Invoke}
+    MenuItem « Ouvrir l'emplacement » {Invoke}
+    MenuItem « Retirer des favoris » {Invoke}
