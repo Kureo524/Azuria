@@ -87,6 +87,11 @@ pub fn scene(tokens: &Tokens, watch: Option<PathBuf>, windowed: bool) -> i32 {
     let mut qt = start(8);
     let Some(engine) = qt.engine.as_mut() else { return 1 };
     engine.load(&QUrl::from(SCENE_QML));
+    // `load` est synchrone : une scène qui ne s'est pas créée ne lance pas une boucle sans fenêtre, impossible à quitter.
+    if !design::loaded() {
+        eprintln!("azuria: {SCENE_QML} ne s'est pas chargée (voir les alertes de Qt ci-dessus)");
+        return 1;
+    }
     match qt.app.as_mut() {
         Some(app) => app.exec(),
         None => 1,
@@ -113,6 +118,11 @@ pub fn render(tokens: &Tokens, out: &Path, size: (i32, i32), report: &mut Report
         return;
     };
     engine.load(&QUrl::from(SCENE_QML));
+    if !design::loaded() {
+        report.check("scène chargée", false, format!("{SCENE_QML} ne s'est pas chargée (voir la sortie d'erreur)"));
+        return;
+    }
+    report.check("scène chargée", true, SCENE_QML);
     if let Some(app) = qt.app.as_mut() {
         app.exec();
     }

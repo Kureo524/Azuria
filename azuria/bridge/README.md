@@ -16,6 +16,7 @@ contrat pour remplacer CXX-Qt sans toucher au cœur ni au QML (ADR-0001, §4).
 | `DesignSystem` | `outDir`, `renderWidth`, `renderHeight` | propriétés, constantes | planche : dossier des images et taille de la scène en DIP |
 | `DesignSystem` | `probe(image, request)` | méthode | taille de l'image et part des pixels de la couleur attendue dans chaque zone ; rend des contrôles en JSON |
 | `DesignSystem` | `finish(checks)` | méthode | fin de la planche : les contrôles de chaque pose, en JSON |
+| `DesignSystem` | `loaded()` | méthode | appelée par `Scene.qml` dès sa création ; sans elle, Rust ne lance pas la boucle d'événements |
 
 Entrées de l'interface : `qrc:/qt/qml/Azuria/qml/Main.qml` (le socle) et `qrc:/qt/qml/Azuria/qml/Scene.qml` (scène et
 planche du design system). Polices : `qrc:/qt/qml/Azuria/qml/fonts/`.
