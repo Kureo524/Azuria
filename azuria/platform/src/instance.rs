@@ -7,6 +7,9 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::core::HSTRING;
 
+/// Résultat d'un appel à Windows (erreur avec son message système).
+pub type Result<T> = windows::core::Result<T>;
+
 /// Nom du verrou de l'application livrée.
 pub const APP_LOCK: &str = "Azuria.Shell.SingleInstance";
 
@@ -27,7 +30,7 @@ pub enum Acquired {
 
 impl SingleInstance {
     /// Prend le verrou `Local\<name>`. Une erreur de Windows est remontée, jamais confondue avec « déjà lancé ».
-    pub fn acquire(name: &str) -> windows::core::Result<Acquired> {
+    pub fn acquire(name: &str) -> Result<Acquired> {
         let full = HSTRING::from(format!("Local\\{name}"));
         // SAFETY: pas d'attributs de sécurité (héritage refusé), nom valide pendant l'appel.
         let handle = unsafe { CreateMutexW(None, false, &full) }?;

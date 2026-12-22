@@ -4,4 +4,5 @@
 //! charge aucun pilote (règles Vanguard, `CLAUDE.md`).
 
 pub mod dpi;
+pub mod env;
 pub mod instance;
