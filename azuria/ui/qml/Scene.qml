@@ -68,6 +68,7 @@ Window {
         isOpen = !isOpen
         if (isOpen) {
             launcher.current = 0        // Entrée lance le premier résultat, pas celui de la dernière fois
+            launcher.keyboardMoved = false
             launcher.searchInput.forceActiveFocus()
         }
     }
@@ -76,6 +77,7 @@ Window {
         satItem = launcher.items[index]
         satFrom = from
         satellite.current = keyboard ? 0 : -1   // au clavier, la première action est sélectionnée et visible
+        satellite.keyboard = keyboard
         satIndex = index
     }
 
@@ -260,6 +262,10 @@ Window {
         add("une autre sélection ferme le menu", satIndex === -1, satIndex)
         launcher.askActions(1, false)
         add("menu à la souris : aucune action imposée", satIndex === 1 && satellite.current === -1, satellite.current)
+        satellite.actionAt(2).entered()
+        add("survol souris du menu : surface légère, sans filet", satellite.current === 2 && !satellite.actionAt(2).chosen, satellite.current)
+        launcher.search.moved(1)
+        add("puis ↓ : sélection clavier avec filet", satellite.current === 3 && satellite.actionAt(3).chosen, satellite.current)
         isOpen = false
         add("le menu ne survit pas au launcher", satIndex === -1, satIndex)
         isOpen = true

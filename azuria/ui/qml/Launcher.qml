@@ -10,6 +10,7 @@ Item {
     property alias searchInput: search.input
     property string forcedHover: ""     // planche : nom de l'élément survolé
     property var menu: null             // satellite ouvert : le clavier le pilote tant qu'il est là
+    property bool keyboardMoved: false  // la sélection a bougé au clavier : son infobulle peut s'afficher
     readonly property alias list: list
     readonly property alias search: search
     readonly property alias heading: heading
@@ -18,6 +19,7 @@ Item {
     readonly property real listHeight: rows * Theme.control.entryHeight + (rows - 1) * Theme.control.entryGap
     readonly property real wantedHeight: search.y + search.height + Theme.space(1)
     signal actionsRequested(int index, point from, bool keyboard)
+    onQueryChanged: keyboardMoved = false
     signal accepted(var item)
     signal escaped()
 
@@ -56,24 +58,29 @@ Item {
             selected: index === root.current
             actionsOut: index === root.actionsIndex
             forced: root.forcedHover === modelData.name ? "hover" : ""
+            hintOnSelection: root.keyboardMoved
             onTapped: { root.current = index; root.accepted(modelData) }
             onActionsRequested: { root.current = index; root.askActions(index, false) }
         }
     }
+    // État vide : un bloc d'une ou deux lignes, centré dans la hauteur d'une ligne de résultat, sur la grille de 4.
+    readonly property bool suggestCommands: items.length === 0 && !query.startsWith(">")
     Label {
+        id: empty
         visible: root.items.length === 0
         x: Theme.edge
-        y: list.y + (list.height - height) / 2
+        y: Theme.snap(list.y + (list.height - height - (root.suggestCommands ? suggestion.height : 0)) / 2)
         tone: "secondary"
         text: "Aucun résultat pour « " + root.query + " »"
         width: root.width - 2 * x
     }
     Label {
-        visible: root.items.length === 0 && !root.query.startsWith(">")
+        id: suggestion
+        visible: root.suggestCommands
         x: Theme.edge
-        y: list.y + list.height / 2 + Theme.space(3)
+        y: empty.y + empty.height
         role: "description"; tone: "secondary"
-        text: "Tapez › pour les commandes"
+        text: "Tapez > pour les commandes"
         width: root.width - 2 * x
     }
     Separator {
@@ -85,7 +92,11 @@ Item {
         id: search
         width: root.width
         y: line.y + line.height
-        onMoved: (d) => root.menu ? root.menu.move(d) : root.current = Math.max(0, Math.min(root.items.length - 1, root.current + d))
+        onMoved: (d) => {
+            if (root.menu) { root.menu.move(d); return }
+            root.keyboardMoved = true
+            root.current = Math.max(0, Math.min(root.items.length - 1, root.current + d))
+        }
         onAccepted: root.menu ? root.menu.activate() : root.items[root.current] && root.accepted(root.items[root.current])
         onEscaped: root.escaped()
         onActionsRequested: if (!root.menu) root.askActions(root.current, true)

@@ -10,6 +10,7 @@ Item {
     property real panelY: 0
     property var item: ({})
     property int current: -1
+    property bool keyboard: false       // sélection venue du clavier : elle seule porte le fond et le filet
     property string forcedHover: ""
     readonly property real panelWidth: Theme.layout.satelliteWidth
     readonly property real panelHeight: content.height
@@ -121,9 +122,9 @@ Item {
                             icon: modelData.icon
                             text: modelData.text
                             danger: !!modelData.danger
-                            selected: index === root.current
+                            selected: index === root.current && root.keyboard
                             forced: root.forcedHover === modelData.text ? "hover" : ""
-                            onEntered: root.current = index      // la souris et le clavier partagent la sélection
+                            onEntered: { root.current = index; root.keyboard = false }   // la souris garde la surface légère du survol
                             onTapped: root.chosen(modelData.text)
                         }
                     }
@@ -134,6 +135,6 @@ Item {
     readonly property int count: repeater.count
     function actionAt(i) { const c = repeater.itemAt(i); return c ? c.action : null }
     // Clavier : ↑ ↓ parcourent les actions (sans boucler), Entrée exécute la sélection.
-    function move(delta) { current = Math.max(0, Math.min(count - 1, current < 0 ? 0 : current + delta)) }
+    function move(delta) { keyboard = true; current = Math.max(0, Math.min(count - 1, current < 0 ? 0 : current + delta)) }
     function activate() { const a = actionAt(current); if (a) chosen(a.text) }
 }
