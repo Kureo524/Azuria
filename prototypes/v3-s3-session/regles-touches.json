@@ -1,0 +1,14 @@
+{
+  "default": "full",
+  "fullscreen": "shortcut_only",
+  "apps": [
+    { "exe": "mstsc.exe", "mode": "off" },
+    { "exe": "vlc.exe", "mode": "full" }
+  ],
+  "games": [
+    { "exe": "RiotClientServices.exe", "mode": "shortcut_only", "while_running": true },
+    { "exe": "LeagueClient.exe", "mode": "shortcut_only", "while_running": true },
+    { "exe": "League of Legends.exe", "mode": "off", "while_running": true },
+    { "exe": "VALORANT-Win64-Shipping.exe", "mode": "off", "while_running": true }
+  ]
+}

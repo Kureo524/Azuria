@@ -1,0 +1,43 @@
+name: V3 S3
+
+# Recuperation de la session et touche Windows sur une machine jetable : ici on peut tuer l'Explorateur.
+on:
+  pull_request:
+    paths: ["prototypes/v3-s3-session/**", ".github/workflows/v3-s3.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  session:
+    name: Session recovery
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: prototypes/v3-s3-session
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Recovery with Explorer restart
+        shell: pwsh
+        run: |
+          Get-Process explorer -ErrorAction SilentlyContinue | Format-Table Id, StartTime
+          # Pas de tube : l'Explorateur relance ne doit pas pouvoir retenir la sortie.
+          $p = Start-Process ./target/release/recovery.exe '--auto 40 --explorer' -PassThru -RedirectStandardOutput recovery-ci.json -RedirectStandardError recovery-ci.log
+          $null = $p.Handle
+          $done = $p.WaitForExit(420000)
+          Get-Content recovery-ci.log, recovery-ci.json
+          if (-not $done -or $p.ExitCode) { throw "recovery failed" }
+      - name: Windows key
+        if: always()
+        shell: pwsh
+        run: |
+          ./target/release/winkey.exe --auto | Tee-Object winkey-ci.json
+          if ($LASTEXITCODE) { throw "winkey failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s3-results
+          path: prototypes/v3-s3-session/*-ci.*
