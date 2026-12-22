@@ -2,13 +2,13 @@ import QtQuick
 import QtQuick.Shapes
 
 // Fond de démonstration dessiné pour l'occasion (ni image tierce, ni fond du produit). Sombre et clair : les surfaces
-// doivent rester lisibles sur les deux.
+// doivent rester lisibles sur les deux. Le haut du ciel sombre reste plus clair que le cadre, pour qu'on le juge.
 Item {
     id: root
     property bool light: false
     readonly property var c: light
         ? { sky: ["#C9D4DF", "#DDE3E8", "#EFEDE8"], far: "#B3C0CC", mid: "#94A5B4", near: "#75899A", moon: "#FBFAF6", mist: "#E6EBEF" }
-        : { sky: ["#1B2530", "#2E3D4C", "#57646F"], far: "#37485A", mid: "#30414F", near: "#3A4C5B", moon: "#C9CFD3", mist: "#6B7B89" }
+        : { sky: ["#2A3644", "#334352", "#57646F"], far: "#37485A", mid: "#30414F", near: "#3A4C5B", moon: "#C9CFD3", mist: "#6B7B89" }
 
     Rectangle {
         anchors.fill: parent
