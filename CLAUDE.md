@@ -1,18 +1,23 @@
 # Azuria
 
-Dépôt public `Kureo524/Azuria`. Langue de travail : français (commits, PR, docs).
+Dépôt public `Kureo524/Azuria`. Langue de travail : français (docs, descriptions de PR) ; pour la V3, commits et titres de PR en anglais.
 
-**Refonte en cours** (décidée le 1er décembre 2026) : Azuria est réécrit en C++/Qt pour retrouver le feeling de
-Caelestia. Avant de commencer, lire, dans cet ordre :
-1. `docs/contexte.md` : les décisions et l'état actuel ;
-2. `docs/plan-refonte.md` : le plan par phases, à suivre ;
-3. `docs/techno.md` et `docs/da.md`, selon la tâche.
+**Azuria V3** (lancée le 18 décembre 2026) : la préproduction de `Documentation/Azuria_V3_Preproduction/` est la
+référence artistique et fonctionnelle principale. Le jalon M0 (audit, spikes, choix de stack) est en cours ; **pas de
+refonte de production avant l'ADR de stack validé par le propriétaire**. Avant de commencer, lire, dans cet ordre :
+1. `Documentation/Azuria_V3_Preproduction/README.md`, puis `START_CLAUDE.md` et les documents qu'il cite ;
+2. `Documentation/M0/RAPPORT_M0.md` : l'état du jalon M0 et les décisions déjà prises ;
+3. `docs/contexte.md`, `docs/techno.md`, `docs/plan-refonte.md` : l'histoire de la V2 (C++/Qt), utile comme source
+   d'apprentissage, mais ce n'est plus le plan.
+
+Les anciennes itérations sont archivées par les tags `archive/v1-csharp`, `archive/v2-qt` et `archive/v2-qt-bar`.
 
 ## Cap du projet
 
-Azuria est un **environnement de bureau pour Windows 11** qui donne **le feeling de Caelestia** (Arch + Hyprland)
-à une machine qui reste un vrai Windows. Il doit être utilisable tous les jours, et **ne jamais faire ramer le
-PC** : le budget de performance du plan (§0.3) est un critère d'acceptation.
+Azuria est un **environnement de bureau pour Windows 11** qui apporte le plaisir quotidien et la fluidité d'un bureau
+façon Arch + Hyprland à une machine qui reste un vrai Windows. Caelestia est une **référence d'ergonomie**, pas une
+identité à reproduire (décision du 18 décembre 2026). Il doit être utilisable tous les jours, et **ne jamais faire ramer le
+PC** : le budget de `Documentation/Azuria_V3_Preproduction/04_Technical/PERFORMANCE_BUDGET.md` est un critère d’acceptation.
 
 Décision du propriétaire (11 novembre 2026) : **la priorité n° 1 est que Riot Vanguard fonctionne** (League of
 Legends). Vanguard n'existe pas sous Linux, donc la base est Windows et Azuria est une surcouche, pas une
@@ -44,6 +49,8 @@ code** : Azuria garde le choix de sa licence.
 ## Git et pull requests
 
 Les règles complètes sont dans `docs/git.md`, importées ci-dessous. Elles s'appliquent dès le premier commit.
+**Pour la V3, les messages de commit et les titres de PR sont simples et en anglais** (`Add monitor-aware frame`,
+`Fix launcher focus`), sans mention d'agent ni co-auteur ; les descriptions de PR restent en français.
 
 @docs/git.md
 
@@ -53,6 +60,6 @@ branche, ruleset), donner la commande `gh` au propriétaire au lieu de contourne
 
 ## Direction artistique
 
-Toute interface suit `docs/da.md` (DA « Material You ») : la lire avant de toucher à l'UI et passer sa checklist
-(§11) avant de livrer. Le §10 liste ce qui reste à prouver sur Windows. Pour le flou (mode transparent, en
-option), partir de `docs/flou-windows.md`.
+Toute interface suit la charte V3 : `Documentation/Azuria_V3_Preproduction/02_ArtDirection/` (`ART_DIRECTION.md`,
+`DESIGN_SYSTEM.md`, `DESIGN_TOKENS.json`) et l'index des références. La DA « Material You » (`docs/da.md`) est
+abandonnée : elle ne sert plus que d'archive de la V2. Pour le flou, `docs/flou-windows.md` reste une source utile.

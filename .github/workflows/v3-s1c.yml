@@ -1,0 +1,108 @@
+name: V3 S1-c
+
+# Spike hybride Rust + Qt Quick (prototypes/v3-s1c-hybride/CRITERES.md) : E6 (coeur seul), E7 (autre machine), E10.
+on:
+  pull_request:
+    paths: ["prototypes/v3-s1c-hybride/**", "prototypes/v3-s1b-scene/**", ".github/workflows/v3-s1c.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: prototypes/v3-s1c-hybride
+
+jobs:
+  core:
+    name: Core without Qt
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: No Qt on this machine
+        shell: pwsh
+        run: if (Get-Command qmake, windeployqt -ErrorAction SilentlyContinue) { throw 'Qt present' }
+      - run: cargo test --locked -p s1c-core
+      - name: Core dependency graph has neither Qt nor Windows
+        shell: pwsh
+        run: |
+          $tree = cargo tree --locked -p s1c-core -e normal,build --prefix none
+          $tree
+          if ($tree -match '(?i)qt|cxx|^windows') { throw 'forbidden dependency' }
+      - run: cargo clippy --locked -p s1c-core -p s1c-platform --all-targets -- -D warnings
+      - run: cargo fmt -p s1c-core -p s1c-platform --check
+
+  package:
+    name: Package
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.10.3"
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Debug build
+        shell: cmd
+        run: |
+          set QT_ROOT=%QT_ROOT_DIR%
+          build.cmd
+      - name: Release packages
+        shell: pwsh
+        run: |
+          ./package.ps1 -QtRoot $env:QT_ROOT_DIR
+          ./package.ps1 -QtRoot $env:QT_ROOT_DIR -SelfTest
+          Copy-Item smoke.ps1, quit.ps1 dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s1c-packages
+          path: prototypes/v3-s1c-hybride/dist/
+          if-no-files-found: error
+
+  run:
+    name: Run on another machine
+    needs: package
+    runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: .
+        shell: powershell
+    steps:
+      # Pas de clone : seulement le paquet. Le chemin est reduit a Windows : ni Rust, ni Qt, ni Visual Studio.
+      - uses: actions/download-artifact@v4
+        with:
+          name: s1c-packages
+      - name: Self-test (E1 to E5)
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:QT_FORCE_STDERR_LOGGING = '1'
+          if (Get-Command cargo, qmake, cl -ErrorAction SilentlyContinue) { throw 'build tools reachable' }
+          $p = Start-Process hybrid-selftest\s1c-hybrid.exe '--selftest selftest.json' -PassThru -RedirectStandardError selftest.log
+          $null = $p.Handle
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Get-Content selftest.log; throw 'timeout' }
+          Get-Content selftest.log, selftest.json -Encoding UTF8 -ErrorAction SilentlyContinue
+          if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
+      - name: Async result in the shipped binary
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Get-Content hybrid\versions.txt
+          $p = Start-Process hybrid\s1c-hybrid.exe '--async-check async.txt' -PassThru -Wait
+          if ($p.ExitCode -or (Get-Content async.txt) -ne '8') { throw "async check failed" }
+      - name: Quit while a search is running (E4)
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          powershell -ExecutionPolicy Bypass -File quit.ps1 -Exe hybrid\s1c-hybrid.exe -Out quit.json
+          exit $LASTEXITCODE
+      - name: End-to-end smoke test
+        if: always()
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          powershell -ExecutionPolicy Bypass -File smoke.ps1 -Exe hybrid\s1c-hybrid.exe -Out smoke.json -Capture smoke.png
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s1c-run
+          path: |
+            *.json
+            *.log
+            *.png
