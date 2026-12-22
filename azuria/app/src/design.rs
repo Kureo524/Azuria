@@ -30,7 +30,12 @@ fn run_with_timeout(child: &mut Command, timeout: Duration) -> Result<String, St
     loop {
         match process.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(format!("{:.1} s", start.elapsed().as_secs_f64())),
-            Ok(Some(status)) => return Err(format!("code de sortie {status}")),
+            Ok(Some(status)) => {
+                return Err(match status.code() {
+                    Some(code) => format!("code de sortie {code}"),
+                    None => "arrêté sans code de sortie".to_owned(),
+                });
+            }
             Ok(None) if start.elapsed() > timeout => {
                 let _ = process.kill();
                 let _ = process.wait();
@@ -123,6 +128,17 @@ pub fn render(out: &str, options: &Options) -> i32 {
     }
     let mut report = Report::new();
     tokens.check_rules(&mut report);
+    // Des jetons hors charte ne valent pas un rendu : refus immédiat, avant tout processus Qt. Pour regarder quand même
+    // une variante hors règles, `--scene --tokens` l'affiche.
+    let rules_ok = report.passed();
+    // Le dossier ne garde que ce rendu : les sous-dossiers d'échelle d'un rendu précédent sont effacés, même ceux des
+    // échelles non demandées. Rien d'autre n'y est touché.
+    for (scale, _) in SCALES {
+        let _ = std::fs::remove_dir_all(out.join(format!("{}x", scale.replace('.', "_"))));
+    }
+    if !rules_ok {
+        return finish(&out, &report);
+    }
     let default: Vec<String> = SCALES.iter().map(|(s, _)| (*s).to_owned()).collect();
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("azuria.exe"));
     for scale in options.scales.as_ref().unwrap_or(&default) {
@@ -150,6 +166,11 @@ pub fn render(out: &str, options: &Options) -> i32 {
         }
         report.check(format!("{scale}x · rendu terminé"), outcome.is_ok(), outcome.unwrap_or_else(|e| e));
     }
+    finish(&out, &report)
+}
+
+/// Affiche les échecs, écrit le rapport commun et rend le code de sortie.
+fn finish(out: &Path, report: &Report) -> i32 {
     let failed: Vec<_> = report.checks().iter().filter(|c| !c.ok).collect();
     for c in &failed {
         eprintln!("KO {} ({})", c.name, c.detail);

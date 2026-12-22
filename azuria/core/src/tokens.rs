@@ -96,7 +96,7 @@ const CONTRASTS: &[(&str, &str, &str, f64)] = &[
     ("filet de sélection / fond sélectionné", "color.state.focusRing", "color.state.selected", 3.0),
 ];
 
-/// Longueurs qui doivent tomber sur la grille de 4 DIP.
+/// Longueurs qui doivent tomber sur la grille de 4 DIP, en plus de toute l'échelle `space.*`.
 const GRID: &[&str] = &[
     "control.entryHeight",
     "control.entryIcon",
@@ -175,18 +175,25 @@ impl Tokens {
             let (detail, ok) = match (self.color(text), self.color(background)) {
                 (Some(a), Some(b)) => {
                     let ratio = contrast(a, b);
-                    (format!("{ratio:.2} ≥ {min}"), ratio >= min)
+                    (format!("{ratio:.2}:1, minimum {min}:1"), ratio >= min)
                 }
                 _ => (format!("couleur illisible : {text} ou {background}"), false),
             };
             report.check(format!("contraste {name}"), ok, detail);
         }
 
+        let spacing: Vec<String> = match self.get("space") {
+            Some(Value::Object(steps)) => steps.keys().map(|k| format!("space.{k}")).collect(),
+            _ => vec!["space".to_owned()],
+        };
         let off: Vec<String> = GRID
             .iter()
-            .filter_map(|&p| match self.number(p) {
+            .map(|&p| p.to_owned())
+            .chain(spacing)
+            .filter_map(|p| match self.number(&p) {
                 Some(v) if v % 4.0 == 0.0 => None,
-                v => Some(format!("{p} = {v:?}")),
+                Some(v) => Some(format!("{p} = {v}")),
+                None => Some(format!("{p} absent ou non numérique")),
             })
             .collect();
         report.check("grille de 4 DIP", off.is_empty(), off.join(", "));

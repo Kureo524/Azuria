@@ -52,7 +52,16 @@ fn a_low_contrast_text_is_refused() {
 #[test]
 fn a_length_off_the_grid_is_refused() {
     let failed = failures(&shipped_with("control.entryHeight", Value::from(54)));
-    assert!(failed.iter().any(|f| f.contains("grille de 4 DIP") && f.contains("control.entryHeight = Some(54.0)")));
+    assert!(
+        failed.iter().any(|f| f.contains("grille de 4 DIP") && f.contains("control.entryHeight = 54")),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn a_spacing_step_off_the_grid_is_refused() {
+    let failed = failures(&shipped_with("space.2", Value::from(7)));
+    assert!(failed.iter().any(|f| f.contains("grille de 4 DIP") && f.contains("space.2 = 7")), "{failed:?}");
 }
 
 #[test]
