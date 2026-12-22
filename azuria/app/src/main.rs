@@ -5,6 +5,7 @@
 //!   azuria.exe --version                écrit la version sur la sortie standard
 //!   azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport ; code 0 si tout est bon
 //!   azuria.exe --scene | --render ...   scène et planche du design system (voir design.rs)
+//!   azuria.exe --bridge-test sortie.json   autotest du pont, E1 à E5 (version de test seulement : `--features selftest`)
 //!
 //! Sous-système Windows : pas de console. La sortie standard n'est visible que redirigée (`> fichier`).
 //! Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport non écrit), 2 arguments invalides,
@@ -36,6 +37,8 @@ fn run(args: Vec<String>) -> i32 {
         ["--scene", rest @ ..] => with_options(rest, design::scene),
         ["--render", out, rest @ ..] if !out.starts_with("--") => with_options(rest, |o| design::render(out, o)),
         ["--render-one", out, scale, rest @ ..] => with_options(rest, |o| design::render_one(out, scale, o)),
+        #[cfg(feature = "selftest")]
+        ["--bridge-test", out] => bridge_test(out),
         _ => {
             eprintln!("{USAGE}");
             2
@@ -100,6 +103,37 @@ fn selftest(out: &str) -> i32 {
         return 1;
     }
     azuria_bridge::run(&mut report);
+    if !write_report(out, &report) {
+        return 1;
+    }
+    i32::from(!report.passed())
+}
+
+/// Autotest du pont (version de test). Même discipline que `selftest` : alertes de Qt visibles, rapport provisoire en
+/// échec écrit avant Qt (le testeur de modèle arrête le processus à la première incohérence).
+#[cfg(feature = "selftest")]
+fn bridge_test(out: &str) -> i32 {
+    if let Err(code) = env::set_for_native_libraries("QT_FORCE_STDERR_LOGGING", "1") {
+        eprintln!("azuria: QT_FORCE_STDERR_LOGGING non posé (erreur {code}) : les alertes de Qt resteront muettes");
+    }
+    let mut provisional = Report::new();
+    provisional.check("autotest du pont terminé", false, "arrêt pendant l'autotest (testeur de modèle, panique, Qt)");
+    if !write_report(out, &provisional) {
+        return 1;
+    }
+    let started = std::time::Instant::now();
+    let mut report = Report::new();
+    azuria_bridge::bridge_test(&mut report);
+    let failed: Vec<_> = report.checks().iter().filter(|c| !c.ok).collect();
+    for c in &failed {
+        eprintln!("KO {} ({})", c.name, c.detail);
+    }
+    eprintln!(
+        "{} contrôles, {} en échec, {:.1} s",
+        report.checks().len(),
+        failed.len(),
+        started.elapsed().as_secs_f64()
+    );
     if !write_report(out, &report) {
         return 1;
     }
