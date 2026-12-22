@@ -6,6 +6,8 @@ Item {
     id: root
     property bool strong: false
     property string label: ""
+    property bool forcedHover: false    // planche : survol simulé
+    readonly property alias hint: hint
     property bool away: false           // les points sont partis former le satellite : plus d'infobulle
     readonly property real dot: 3
     readonly property real step: 6
@@ -35,5 +37,5 @@ Item {
         }
     }
     HoverHandler { id: hover }
-    Hint { target: root; text: "Actions"; show: hover.hovered && root.visible && !root.away }
+    Hint { id: hint; target: root; text: "Actions"; show: (hover.hovered || root.forcedHover) && root.visible && !root.away }
 }

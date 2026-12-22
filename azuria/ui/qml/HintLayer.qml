@@ -6,7 +6,8 @@ Item {
     id: layer
     property var owner: null
     property real inset: 0                      // épaisseur du cadre : l'infobulle ne passe jamais dessous
-    readonly property bool shown: owner !== null && owner.text.length > 0 && owner.target !== null
+    property bool allowed: true                 // faux pendant la fermeture du launcher : aucune bulle ne revient
+    readonly property bool shown: allowed && owner !== null && owner.text.length > 0 && owner.target !== null
     readonly property string text: shown ? owner.text : ""
     readonly property alias bubble: bubble
 

@@ -136,7 +136,7 @@ Window {
         onChosen: win.satIndex = -1
     }
     Gallery { anchors.fill: parent; visible: win.gallery }
-    HintLayer { id: hintLayer; anchors.fill: parent; inset: win.gallery ? 0 : frame.t }
+    HintLayer { id: hintLayer; anchors.fill: parent; inset: win.gallery ? 0 : frame.t; allowed: win.isOpen || win.gallery }
 
     // Repères : les axes du design system, pour juger les alignements à l'œil.
     Repeater {
@@ -281,6 +281,24 @@ Window {
         isOpen = false
         toggle()
         add("réouverture sur le premier résultat", isOpen && launcher.current === 0, launcher.current)
+
+        // Infobulles : jamais sur des points partis former le satellite, jamais après la fermeture du launcher, et sur la
+        // sélection seulement après un geste au clavier.
+        launcher.list.forceLayout()
+        const f = launcher.list.itemAtIndex(0)
+        add("pas d'infobulle de sélection sans geste", !launcher.keyboardMoved && !f.hintOnSelection, launcher.keyboardMoved)
+        f.dots.forcedHover = true
+        add("infobulle « Actions » au survol des points", hintLayer.shown && hintLayer.text === "Actions", hintLayer.text)
+        launcher.askActions(0, false)
+        add("pas d'infobulle sur des points partis", !hintLayer.shown, hintLayer.text)
+        satIndex = -1
+        add("infobulle revenue quand le menu se ferme", hintLayer.shown, hintLayer.text)
+        isOpen = false
+        add("aucune infobulle après la fermeture du launcher", !hintLayer.shown, hintLayer.text)
+        f.dots.forcedHover = false
+        toggle()
+        launcher.search.moved(1)
+        add("un geste au clavier autorise l'infobulle de sélection", launcher.keyboardMoved && launcher.list.itemAtIndex(1).hintOnSelection, launcher.keyboardMoved)
         return out
     }
 
