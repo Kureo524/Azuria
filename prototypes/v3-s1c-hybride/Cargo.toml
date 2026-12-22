@@ -1,0 +1,8 @@
+[workspace]
+resolver = "3"
+members = ["core", "platform", "app"]
+
+[profile.release]
+# Le déroulement de pile est indispensable : chaque frontière rattrape les paniques (app/src/guard.rs).
+panic = "unwind"
+debug = "line-tables-only"

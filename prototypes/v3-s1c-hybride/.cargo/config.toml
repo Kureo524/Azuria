@@ -1,0 +1,4 @@
+# CXX-Qt 0.10 compile le C++ produit par qmlcachegen sans /utf-8 : sous MSVC, « Résultats » devenait « RÃ©sultats ».
+# CMake et Qt ajoutent ce drapeau d'eux-mêmes. Contournement : le passer à tout le C++ de la construction.
+[env]
+CXXFLAGS_x86_64_pc_windows_msvc = "/utf-8"
