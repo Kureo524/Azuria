@@ -15,5 +15,5 @@ cd /d "%~dp0"
 cargo build --locked -p azuria-app %* || exit /b 1
 if not exist "%~dp0target" mkdir "%~dp0target"
 rem WindowsSDKVersion finit par une barre oblique inverse : on la retire.
-echo MSVC %VCToolsVersion%, SDK %WindowsSDKVersion:~0,-1%, Qt %QTV% > "%~dp0target\versions.txt"
+> "%~dp0target\versions.txt" echo MSVC %VCToolsVersion%, SDK %WindowsSDKVersion:~0,-1%, Qt %QTV%
 rustc --version >> "%~dp0target\versions.txt"
