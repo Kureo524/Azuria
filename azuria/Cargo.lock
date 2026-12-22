@@ -29,6 +29,7 @@ name = "azuria-bridge"
 version = "0.1.0"
 dependencies = [
  "azuria-core",
+ "azuria-platform",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
