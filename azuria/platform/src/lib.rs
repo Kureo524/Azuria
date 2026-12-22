@@ -1,0 +1,7 @@
+//! Couche Windows d'Azuria.
+//!
+//! Règle d'architecture (ADR-0001, §4) : ce crate ne connaît pas Qt. Il n'injecte rien dans un autre processus et ne
+//! charge aucun pilote (règles Vanguard, `CLAUDE.md`).
+
+pub mod dpi;
+pub mod instance;
