@@ -124,3 +124,22 @@ Une release = un jalon que le propriétaire a validé. Rien ne part sur `main` s
   donner la commande au propriétaire.
 - Lancer les tests et le lint avant d'ouvrir la PR, et remplir « Vérifié » / « Non vérifié » honnêtement.
 - Déployer un serveur seulement avec l'accord du propriétaire, et après la release.
+
+## 7. Données personnelles et secrets
+
+Le dépôt est public : ce qui est poussé une fois y reste, même corrigé au commit suivant.
+
+- Aucun chemin absolu propre à une machine : chemin relatif, variable d'environnement, ou `local.env` (copié de
+  `local.env.example`, ignoré par Git).
+- `tools/privacy/check.py` examine fichiers, noms, métadonnées des images, messages et tags, avant chaque commit et
+  chaque push. À activer **une fois par clone**, et à relancer quand le script change :
+  ```sh
+  python tools/privacy/check.py install
+  ```
+- L'identité des auteurs de commits (nom complet, adresse mail) n'est pas contrôlée : le propriétaire l'accepte dans
+  l'historique public (décision du 22 décembre 2026).
+- Ses propres termes à bloquer (nom complet, ancien pseudo…) vont, un par ligne, dans le fichier `privacy-terms` du
+  dossier que donne `git rev-parse --git-common-dir`. Ils ne sortent jamais de la machine.
+- La CI (`Privacy`) refait le contrôle, sans ces termes et **après** la publication : elle signale, elle n'empêche pas.
+  Ne jamais contourner les crochets (`--no-verify`).
+- Si une donnée est déjà publique, le dire au propriétaire. Ne pas réécrire l'historique sans son accord.

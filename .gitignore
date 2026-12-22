@@ -11,3 +11,7 @@ aqtinstall.log
 
 # Références visuelles (médias de tiers, voyagent par le dépôt privé) : jamais dans le dépôt public.
 References/
+
+# Propre à chaque machine : jamais publié (tools/privacy).
+local.env
+__pycache__/
