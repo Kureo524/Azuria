@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "status": "DS-01 ; les blocs « role », « stroke », « shadow », « radius.fillet » et « layout » sont des ajouts proposés",
+  "unit": "DIP",
+  "color": {
+    "surface": { "obsidian": "#14181E", "graphite": "#20262E", "slate": "#2B343E", "steel": "#394550" },
+    "text": { "primary": "#DFE5EB", "secondary": "#A3AFBC", "tertiary": "#788694", "disabled": "#505B66", "secondaryOnSelected": "#AFBBC8" },
+    "accent": { "primary": "#9DB6CC", "iris": "#ABA5C4", "mist": "#9CBDBE", "silver": "#C5CED8" },
+    "semantic": { "success": "#8DAE9C", "warning": "#C4AE83", "danger": "#C38E94", "info": "#92ADC7", "dangerOnSelected": "#DFA9AF" },
+    "state": { "hover": "#2A323C", "pressed": "#303A45", "selected": "#34414D", "source": "#2D3742", "focus": "#9DB6CC" }
+  },
+  "role": { "frame": "#20262E", "panel": "#20262E", "floating": "#1A1F26", "iconTileOpacity": 0.08 },
+  "stroke": { "hairline": "#394550", "width": 1 },
+  "shadow": { "color": "#000000", "opacity": 0.22, "blur": 16, "offset": 4 },
+  "space": { "1": 4, "2": 8, "3": 12, "4": 16, "5": 20, "6": 24, "8": 32, "12": 48 },
+  "radius": { "detail": 4, "control": 6, "panel": 16, "window": 16, "fillet": 36 },
+  "frame": { "thickness": 6, "windowGap": 8 },
+  "type": {
+    "family": "Inter",
+    "panelTitle": { "size": 16, "weight": 500, "line": 24 },
+    "entryTitle": { "size": 14, "weight": 500, "line": 20 },
+    "body": { "size": 14, "weight": 400, "line": 20 },
+    "description": { "size": 12, "weight": 400, "line": 16 },
+    "heading": { "size": 12, "weight": 500, "line": 16 },
+    "secondary": { "size": 11, "weight": 400, "line": 16 }
+  },
+  "control": {
+    "entryHeight": 52, "entryIcon": 32, "iconTextGap": 12, "entryGap": 4,
+    "actionHeight": 40, "actionGap": 4, "actionIcon": 16, "searchHeight": 64, "searchIcon": 18, "minHit": 32
+  },
+  "layout": { "launcherWidth": 560, "satelliteWidth": 304, "satelliteGap": 24, "satelliteMargin": 32, "satellitePadding": 20, "panelInset": 12, "slotInset": 12, "visibleRows": 5 },
+  "motionMs": { "hover": 90, "selection": 120, "contextMenu": 220, "panel": 250 },
+  "motion": { "panelStiffness": 700, "satelliteStiffness": 620, "reduced": false }
+}
