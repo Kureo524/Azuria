@@ -27,6 +27,10 @@ Window {
     property int satIndex: -1
     property var satItem: ({})
     property point satFrom: Qt.point(0, 0)
+    property int acceptedCount: 0       // résultats lancés : contrôlé par la planche
+    readonly property alias hints: hintLayer
+    // Le satellite n'existe qu'avec le launcher, et pour le résultat sélectionné.
+    onIsOpenChanged: if (!isOpen) satIndex = -1
 
     readonly property var catalog: [
         { name: "Rider", description: "Environnement de développement", icon: "RD", tint: "iris", favorite: true },
@@ -59,12 +63,19 @@ Window {
         return at.filter(m => m.i === 0).concat(at.filter(m => m.i > 0)).map(m => m.e)
     }
 
-    function toggle() { satIndex = -1; isOpen = !isOpen; if (isOpen) launcher.searchInput.forceActiveFocus() }
+    function toggle() {
+        satIndex = -1
+        isOpen = !isOpen
+        if (isOpen) {
+            launcher.current = 0        // Entrée lance le premier résultat, pas celui de la dernière fois
+            launcher.searchInput.forceActiveFocus()
+        }
+    }
     function goBack() { if (satIndex >= 0) satIndex = -1; else isOpen = false }
-    function openActions(index, from) {
+    function openActions(index, from, keyboard) {
         satItem = launcher.items[index]
         satFrom = from
-        satellite.current = -1
+        satellite.current = keyboard ? 0 : -1   // au clavier, la première action est sélectionnée et visible
         satIndex = index
     }
 
@@ -97,13 +108,16 @@ Window {
         opacity: Math.min(1, openSpring.value * 1.4)
         items: win.find(query)
         onQueryChanged: { current = 0; win.satIndex = -1 }
-        actionsIndex: satSpring.value > 0.001 ? shownIndex : -1
+        // Une autre sélection dans le launcher ferme le satellite : il ne montre jamais un autre résultat que le sélectionné.
+        onCurrentChanged: if (win.satIndex >= 0 && current !== win.satIndex) win.satIndex = -1
+        actionsIndex: win.satIndex >= 0 ? shownIndex : -1
+        menu: win.satIndex >= 0 ? satellite : null
         property int shownIndex: -1
-        onActionsRequested: (index, from) => {
+        onActionsRequested: (index, from, keyboard) => {
             shownIndex = index
-            win.openActions(index, reveal.mapToItem(win.contentItem, from.x, from.y))
+            win.openActions(index, reveal.mapToItem(win.contentItem, from.x, from.y), keyboard)
         }
-        onAccepted: if (!win.rendering) win.isOpen = false
+        onAccepted: { win.acceptedCount++; if (!win.rendering) win.isOpen = false }
         onEscaped: win.goBack()
     }
     Satellite {
@@ -119,6 +133,7 @@ Window {
         onChosen: win.satIndex = -1
     }
     Gallery { anchors.fill: parent; visible: win.gallery }
+    HintLayer { id: hintLayer; anchors.fill: parent; inset: win.gallery ? 0 : frame.t }
 
     // Repères : les axes du design system, pour juger les alignements à l'œil.
     Repeater {
@@ -158,6 +173,7 @@ Window {
         { name: "2-recherche", query: "ne", current: 1, hover: "NetworkManager.uasset" },
         { name: "3-commandes", query: ">" },
         { name: "4-satellite", sat: 0, hoverAction: "Ouvrir l’emplacement" },
+        { name: "4b-satellite-clavier", sat: 2, keyboard: true },
         { name: "5-satellite-clair", sat: 0, light: true },
         { name: "6a-naissance", sat: 1, progress: 0.2 },
         { name: "6b-naissance", sat: 1, progress: 0.4 },
@@ -179,13 +195,13 @@ Window {
         if (p.sat !== undefined) {
             launcher.current = p.sat
             launcher.list.forceLayout()
-            launcher.askActions(p.sat)
+            launcher.askActions(p.sat, !!p.keyboard)
         }
         satSpring.value = p.progress || (p.sat !== undefined ? 1 : 0)
     }
 
     property var results: ({})
-    Timer { id: boot; interval: 600; onTriggered: win.next(0) }     // laisse la fenêtre apparaître et se poser
+    Timer { id: boot; interval: 600; onTriggered: { win.results["0-comportement"] = win.behaviour(); win.next(0) } }     // laisse la fenêtre apparaître et se poser
     function next(i) { settle.index = i; pose(poses[i]); settle.restart() }
     Timer { id: settle; property int index: 0; interval: 120; onTriggered: win.shoot(index) }   // mise en page des vues
     Timer { interval: 90000; running: win.rendering; onTriggered: { console.error("planche : délai dépassé"); Qt.quit() } }
@@ -213,6 +229,43 @@ Window {
         })     // taille logique : Qt applique lui-même l'échelle de l'écran, l'image est en pixels physiques
     }
 
+
+    // Comportement au clavier et à la souris, joué sur la scène elle-même avant les poses (revue design du 22 décembre
+    // 2026 : satellite inutilisable au clavier, satellite resté seul, clic sur ••• qui lançait aussi le résultat).
+    function behaviour() {
+        const out = []
+        const add = (name, ok, detail) => out.push({ name: name, ok: !!ok, detail: String(detail) })
+        pose({})
+        launcher.current = 2
+        launcher.askActions(2, true)
+        add("menu au clavier : première action sélectionnée", satIndex === 2 && satellite.current === 0, satIndex + " / " + satellite.current)
+        launcher.search.moved(1)
+        add("↓ parcourt le menu, pas le launcher", satellite.current === 1 && launcher.current === 2, satellite.current + " / " + launcher.current)
+        const before = acceptedCount
+        launcher.search.accepted()
+        add("Entrée exécute l'action et ferme le menu", satIndex === -1 && acceptedCount === before && isOpen, satIndex + " / " + (acceptedCount - before))
+        launcher.askActions(2, true)
+        launcher.current = 3
+        add("une autre sélection ferme le menu", satIndex === -1, satIndex)
+        launcher.askActions(1, false)
+        add("menu à la souris : aucune action imposée", satIndex === 1 && satellite.current === -1, satellite.current)
+        isOpen = false
+        add("le menu ne survit pas au launcher", satIndex === -1, satIndex)
+        isOpen = true
+        launcher.list.forceLayout()
+        const e = launcher.list.itemAtIndex(0), clicks = acceptedCount
+        e.click(e.dots.mapToItem(e, e.dots.width / 2, e.dots.height / 2))
+        add("clic sur ••• : le menu, sans lancer le résultat", satIndex === 0 && acceptedCount === clicks, satIndex + " / " + (acceptedCount - clicks))
+        satIndex = -1
+        e.click(Qt.point(Theme.space(4), e.height / 2))
+        add("clic sur la ligne : le résultat seul", satIndex === -1 && acceptedCount === clicks + 1, acceptedCount - clicks)
+        launcher.current = 3
+        isOpen = false
+        toggle()
+        add("réouverture sur le premier résultat", isOpen && launcher.current === 0, launcher.current)
+        return out
+    }
+
     // Points à retrouver dans l'image, en DIP : `min` est la part de pixels proches de la couleur attendue.
     function probes() {
         if (gallery) return []
@@ -226,6 +279,12 @@ Window {
             p.push({ name: "panneau", x: f.panelLeft + 4, y: f.panelTop + f.h / 2, w: 6, h: 20, color: Theme.role.panel, min: 0.98 })
             const l = launcher.search.loupe, o = l.mapToItem(win.contentItem, 0, 0)
             p.push({ name: "loupe dessinée", x: o.x, y: o.y, w: l.width, h: l.height, color: l.color, min: 0.03 })
+            // Le filet de sélection tel qu'il est dessiné, pas seulement le jeton : bord gauche de la ligne sélectionnée.
+            const e = launcher.list.itemAtIndex(launcher.current)
+            if (e && e.chosen) {
+                const at = e.mapToItem(win.contentItem, 0, e.height / 2)
+                p.push({ name: "filet de sélection", x: at.x, y: at.y - 8, w: 1 / Theme.dpr, h: 16, color: Theme.color.state.focusRing, min: 0.5 })
+            }
         }
         if (satIndex >= 0 && satSpring.value === 1)
             p.push({ name: "satellite", x: satellite.panelX + 4, y: satellite.panelY + 60, w: 3, h: 30, color: Theme.role.floating, min: 0.95 })
@@ -239,6 +298,11 @@ Window {
         const near = (a, b) => Math.abs(a - b) <= 0.5
         const px = (item, x) => item.mapToItem(reveal, x, 0).x
         add("police Inter chargée", Theme.fontsReady, Theme.regular.status + " / " + Theme.medium.status)
+        if (gallery) {
+            const b = hintLayer.bubble
+            add("infobulle : nom long en entier", hintLayer.shown && hintLayer.text.startsWith("NetworkManager.SynchronizationContext.Tests.Integration.cs"), hintLayer.text)
+            add("infobulle dans l'écran", b.x >= 0 && b.y >= 0 && b.x + b.width <= win.width && b.y + b.height <= win.height, [b.x, b.y, b.width, b.height])
+        }
         if (gallery || openSpring.value < 1) return out
 
         const e = launcher.list.itemAtIndex(launcher.current)
@@ -265,6 +329,7 @@ Window {
             add("satellite dans l'écran", s.panelX + s.panelWidth <= win.width - frame.t - Theme.space(2) && s.panelY >= frame.t && s.panelY + s.panelHeight <= win.height - frame.t - Theme.layout.satelliteMargin + 0.5, [s.panelX, s.panelY, s.panelWidth, s.panelHeight])
             add("satellite séparé du launcher", s.panelX - frame.panelRight >= Theme.space(3), s.panelX - frame.panelRight)
             add("contenu du satellite dans sa surface", near(s.content.height, s.panelHeight) && s.content.x === 0 && s.content.y === 0, "")
+            if (satIndex === 2) add("action sélectionnée au clavier et visible", s.current === 0 && s.actionAt(0).chosen, s.current)
             for (let i = 0; i < s.count; ++i) {
                 const a = s.actionAt(i)
                 add("libellé entier : " + a.text, !a.labelItem.truncated, "")
