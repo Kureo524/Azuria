@@ -18,11 +18,12 @@ azuria/
   app/        azuria-app       exécutable azuria.exe : arguments, verrou d'instance, cycle de vie.
 ```
 
-Règles (ADR-0001, §4), vérifiées par `deps.py` en CI :
+Règles (ADR-0001, §4), vérifiées par `deps.py` et le job Linux en CI :
 
 1. `core` ne connaît ni Qt ni Windows ; `platform` ne connaît pas Qt.
 2. Seul `bridge` dépend de `cxx`, `cxx-qt`, `cxx-qt-lib`, `cxx-qt-build`. Le pont ne décide rien : il traduit.
-3. Toute entrée appelée par Qt passe par `bridge::guard::guard`. L'état d'abord, les signaux ensuite.
+3. Toute méthode invocable par Qt passe par `bridge::guard::guard` (détail : `bridge/README.md`). L'état d'abord, les
+   signaux ensuite.
 4. Aucun pilote, aucune injection dans un autre processus, rien qui dessine dans un jeu (`CLAUDE.md`).
 
 ## Versions imposées
@@ -45,8 +46,8 @@ Copier `local.env.example` (racine du dépôt) en `local.env` et y mettre `QT_RO
 |---|---|
 | `build.cmd` (`--release`) | compile `azuria.exe` dans `target\debug` (ou `release`) |
 | `powershell -ExecutionPolicy Bypass -File package.ps1` | paquet autonome dans `dist\azuria`, avec `LICENCES.md` |
-| `python deps.py` | vérifie les frontières entre crates |
-| `python licences.py dist\azuria` | inventaire des licences ; échoue sur une licence ou un fichier inconnu |
+| `python deps.py` | vérifie les frontières entre crates (liste blanche des dépendances du cœur) |
+| `python licences.py dist\azuria --crt <runtime MSVC> --out LICENCES.md` | inventaire des licences (appelé par `package.ps1`) ; échoue sur une licence, un module Qt ou un fichier inconnu |
 | `cargo test --locked -p azuria-core -p azuria-platform` | tests sans Qt |
 
 Pour `cargo test --workspace` ou `cargo clippy --workspace` (le pont compile du C++) : lancer depuis une invite
@@ -70,9 +71,12 @@ l'interface à travers le pont. Un rapport vide n'est pas un succès.
 
 | Job | Machine | Ce qu'il prouve |
 |---|---|---|
+| Azuria core on Linux | Ubuntu | le cœur compile et passe ses tests hors de Windows |
 | Azuria core without Qt | Windows Server 2025, sans Qt | frontières, tests et lint du cœur et de la plateforme |
 | Azuria package | Windows Server 2022, Qt 6.10.3 | tests et lint de tout l'espace de travail, paquet Release, inventaire des licences |
-| Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal |
+| Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal, `LICENCES.md` lisible |
+
+Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir devenir des checks requis.
 
 ## Limites du socle
 
