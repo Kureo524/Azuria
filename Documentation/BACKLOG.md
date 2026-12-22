@@ -9,7 +9,7 @@ pas. Elle se ferme avec une preuve archivée, citée ici.
 | R2 | Azuria et son gardien tués ensemble : le bureau Windows n'est rendu qu'au lancement suivant | M1 | un moyen indépendant des deux rend la barre sans lancer Azuria, y compris à l'ouverture de session |
 | R3 | Fluidité réellement affichée : cadence, régularité, écrans de fréquences différentes | M1 | PresentMon lancé ponctuellement en administrateur, scénarios et seuils écrits avant la mesure |
 | R4 | Animation du satellite : origine figée pendant la fermeture, changement de ligne à mi-course, mouvement réduit en cours d'animation, découpe dans les coins arrondis, durées des jetons sans effet | M1, panneaux | corrigé dans les composants de production, un contrôle par point, relu |
-| R5 | Scène DS-01 jugée par le propriétaire, avec une retouche demandée par lui | M1 | son accord |
+| R5 | Scène DS-01 jugée par le propriétaire, avec une retouche demandée par lui | M1 | **fermée le 22 décembre 2026** : scène validée en l'état, sans retouche demandée (PR #41 ; `ownerDecisions` de `azuria/ui/tokens.json`) |
 | R6 | Touche Windows seule : option, désactivée par défaut | M1 | League of Legends et Valorant joués avec Vanguard actif ; le défaut reste une décision du propriétaire |
 | R7 | Essais de session : verrouillage, UAC, veille, deux écrans | M1 | journaux archivés |
 | R8 | Nouveau PC à 16 Go, Windows 11 | fin de M1 | mesures refaites dessus |
