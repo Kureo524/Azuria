@@ -155,10 +155,16 @@ Window {
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
     Component.onCompleted: {
+        DesignSystem.loaded()
         if (rendering) {
-            // Un seul pixel sur l'écran, dans le coin : Qt ne dessine pas toutes les formes d'une fenêtre jamais exposée.
-            x = Screen.virtualX + Screen.width - 1
-            y = Screen.virtualY + Screen.height - 1
+            // Un seul pixel visible, dans le coin bas droit de l'écran le plus à droite : Qt ne dessine pas toutes les
+            // formes d'une fenêtre jamais exposée, et aucun autre écran ne se trouve à droite pour montrer la planche.
+            const screens = Qt.application.screens
+            let corner = screens[0]
+            for (const sc of screens)
+                if (sc.virtualX + sc.width > corner.virtualX + corner.width) corner = sc
+            x = corner.virtualX + corner.width - 1
+            y = corner.virtualY + corner.height - 1
             show()
             boot.start()
         } else {
@@ -208,14 +214,14 @@ Window {
 
     function shoot(i) {
         const p = poses[i], file = DesignSystem.outDir + "/" + p.name + ".png", s = Theme.dpr
-        contentItem.grabToImage(function (grab) {
+        const started = contentItem.grabToImage(function (grab) {
             let checks
             try {
                 const saved = grab.saveToFile(file)
                 // Zones en pixels de l'image.
                 const zones = probes().map(z => ({ name: z.name, x: z.x * s, y: z.y * s, w: Math.max(1, z.w * s), h: Math.max(1, z.h * s), color: String(z.color), min: z.min }))
                 checks = [{ name: "image écrite", ok: saved, detail: p.name + ".png" }]
-                    .concat(check(), saved ? JSON.parse(DesignSystem.probe(file, JSON.stringify({ width: Math.round(width * s), height: Math.round(height * s), zones: zones }))) : [])
+                    .concat(reached(p), check(), saved ? JSON.parse(DesignSystem.probe(file, JSON.stringify({ width: Math.round(width * s), height: Math.round(height * s), zones: zones }))) : [])
             } catch (e) {
                 checks = [{ name: "pose jouée", ok: false, detail: String(e) }]
             }
@@ -227,6 +233,11 @@ Window {
                 Qt.quit()
             }
         })     // taille logique : Qt applique lui-même l'échelle de l'écran, l'image est en pixels physiques
+        if (!started) {     // pas de capture possible : échec immédiat, pas d'attente du minuteur de garde
+            results[p.name] = [{ name: "capture lancée", ok: false, detail: "grabToImage a refusé" }]
+            if (i + 1 < poses.length) next(i + 1)
+            else { DesignSystem.finish(JSON.stringify(results)); Qt.quit() }
+        }
     }
 
 
@@ -263,6 +274,25 @@ Window {
         isOpen = false
         toggle()
         add("réouverture sur le premier résultat", isOpen && launcher.current === 0, launcher.current)
+        return out
+    }
+
+
+    // La pose a-t-elle atteint l'état demandé ? Sans condition : une pose ratée (satellite qui ne s'ouvre pas, requête
+    // ignorée) échoue ici, au lieu de rendre une image fausse dont les contrôles conditionnels se taisent.
+    function reached(p) {
+        const out = []
+        const add = (name, ok, detail) => out.push({ name: "état atteint : " + name, ok: !!ok, detail: String(detail) })
+        add("recherche", launcher.query === (p.query || ""), "« " + launcher.query + " »")
+        add("planche des états", gallery === !!p.gallery, gallery)
+        add("ouverture du launcher", openSpring.value === (p.open || 1), openSpring.value)
+        if (p.sat !== undefined) {
+            add("satellite du résultat " + p.sat, satIndex === p.sat, satIndex)
+            add("ouverture du satellite", satSpring.value === (p.progress || 1), satSpring.value)
+        } else {
+            add("aucun satellite", satIndex === -1 && satSpring.value === 0, satIndex + " / " + satSpring.value)
+        }
+        add("fond " + (p.light ? "clair" : "sombre"), wall.light === !!p.light, wall.light)
         return out
     }
 
@@ -306,6 +336,7 @@ Window {
         if (gallery || openSpring.value < 1) return out
 
         const e = launcher.list.itemAtIndex(launcher.current)
+        if (launcher.items.length > 0) add("résultat courant affiché", !!e, launcher.current)
         if (e) {
             const axis = px(e.iconItem, e.iconItem.width / 2), text = px(e.titleItem, 0)
             const loupe = px(launcher.search.loupe, launcher.search.loupe.width / 2), input = px(launcher.searchInput, 0)
@@ -316,8 +347,9 @@ Window {
             add("trois points alignés sur le bord droit", near(last, frame.panelWidth - Theme.edge), last)
         }
         // Les noms du catalogue tiennent dans le launcher : seul un nom hors norme (planche des états) peut être coupé.
-        for (let i = 0; i < launcher.list.count; ++i) {
+        for (let i = 0; i < launcher.rows; ++i) {        // les lignes visibles existent toutes
             const r = launcher.list.itemAtIndex(i)
+            if (launcher.items.length > 0) add("ligne " + (i + 1) + " affichée", !!r, i)
             if (r) add("texte entier : " + r.item.name, !r.titleItem.truncated && !r.descriptionItem.truncated, r.item.description)
         }
         add("panneau dans l'écran", frame.panelTop >= frame.t + Theme.space(4), frame.panelTop)
