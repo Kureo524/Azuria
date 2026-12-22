@@ -115,7 +115,7 @@ Pour installer Qt :
 
 ```sh
 pip install aqtinstall
-aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -m qtshadertools qtimageformats -O C:\Qt
+aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -m qtshadertools qtimageformats -O <dossier de Qt>
 ```
 
 - **Pourquoi Qt 6.10 et pas 6.8** : les correctifs open source de la 6.8 s'arrêtent à 6.8.3, et `aqt` ne
