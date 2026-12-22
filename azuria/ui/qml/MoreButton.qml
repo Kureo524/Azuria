@@ -1,6 +1,7 @@
 import QtQuick
 
-// Trois points d'un résultat. Petit dessin, zone cliquable confortable.
+// Trois points d'un résultat. Petit dessin, zone cliquable confortable. Le clic est reçu par le résultat (Slot.route) :
+// ce bouton n'a pas de gestionnaire de clic à lui, pour qu'un clic ne lance jamais aussi le résultat.
 Item {
     id: root
     property bool strong: false
@@ -8,6 +9,7 @@ Item {
     readonly property real dot: 3
     readonly property real step: 6
     readonly property real drawnWidth: dot + 2 * step
+    readonly property bool hovered: hover.hovered
     signal tapped()
 
     width: Theme.control.minHit; height: Theme.control.minHit
@@ -32,5 +34,5 @@ Item {
         }
     }
     HoverHandler { id: hover }
-    TapHandler { onTapped: root.tapped() }
+    Hint { target: root; text: "Actions"; show: hover.hovered && root.visible }
 }

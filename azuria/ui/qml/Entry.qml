@@ -1,6 +1,7 @@
 import QtQuick
 
 // Résultat : icône, nom, description juste dessous, trois points alignés à droite. Pas de colonne de type.
+// Un nom coupé (ellipse) se lit en entier dans une infobulle, au survol comme à la sélection clavier.
 Slot {
     id: root
     property var item: ({})
@@ -10,6 +11,7 @@ Slot {
     readonly property alias titleItem: title
     readonly property alias descriptionItem: description
     readonly property alias iconItem: icon
+    readonly property alias hint: hint
     signal actionsRequested()
 
     height: Theme.control.entryHeight
@@ -18,6 +20,14 @@ Slot {
     Accessible.description: item.description || ""
     Accessible.selectable: true
     Accessible.selected: chosen
+
+    // Un clic sur les trois points ouvre les actions, et seulement elles.
+    route: (point) => {
+        const p = more.mapFromItem(root, point.x, point.y)
+        if (!more.contains(p)) return false
+        root.actionsRequested()
+        return true
+    }
 
     AppIcon {
         id: icon
@@ -42,6 +52,12 @@ Slot {
         label: root.item.name || ""
         strong: root.chosen || root.hovered
         opacity: root.actionsOut ? 0 : 1
-        onTapped: root.actionsRequested()
+        onTapped: root.actionsRequested()       // lecteur d'écran
+    }
+    Hint {
+        id: hint
+        target: title
+        text: [root.item.name || "", root.item.description || ""].filter(t => t).join("\n")
+        show: root.visible && (title.truncated || description.truncated) && (root.hovered || root.chosen) && !more.hovered
     }
 }

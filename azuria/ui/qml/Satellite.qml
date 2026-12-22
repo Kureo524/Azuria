@@ -22,6 +22,8 @@ Item {
     readonly property real head: ease(Math.min(1, progress / 0.5))
     readonly property real tail: ease(Math.max(0, Math.min(1, (progress - 0.14) / 0.5)))
     readonly property real grow: ease(Math.max(0, (progress - 0.3) / 0.7))
+    // La largeur arrive avant la hauteur : la surface est déjà à sa largeur quand le texte apparaît, jamais coupé.
+    readonly property real widen: ease(Math.max(0, Math.min(1, (progress - 0.3) / 0.45)))
     function ease(k) { return k * k * (3 - 2 * k) }
     function mix(a, b, k) { return a + (b - a) * k }
 
@@ -33,8 +35,8 @@ Item {
         id: surface
         readonly property real pill: 14                 // épaisseur de la goutte qui porte les points
         readonly property real cy: root.mix(root.from.y, root.panelY + root.panelHeight / 2, root.grow)   // reste à hauteur du résultat, puis s'ouvre
-        readonly property real leftEdge: root.mix(root.mix(root.from.x - 13, root.panelX, root.tail), root.panelX, root.grow)
-        readonly property real rightEdge: root.mix(root.mix(root.from.x + 13, root.panelX + 34, root.head), root.panelX + root.panelWidth, root.grow)
+        readonly property real leftEdge: root.mix(root.mix(root.from.x - 13, root.panelX, root.tail), root.panelX, root.widen)
+        readonly property real rightEdge: root.mix(root.mix(root.from.x + 13, root.panelX + 34, root.head), root.panelX + root.panelWidth, root.widen)
         x: leftEdge
         width: rightEdge - leftEdge
         height: root.mix(pill, root.panelHeight, root.grow)
@@ -68,7 +70,8 @@ Item {
             x: 0; y: 0
             width: root.panelWidth
             height: actions.y + actions.height + Theme.space(3)
-            opacity: Math.max(0, Math.min(1, (root.grow - 0.4) / 0.45))
+            // N'apparaît que sur une surface presque finie : aucun libellé coupé pendant la naissance ni le repli.
+            opacity: Math.max(0, Math.min(1, (root.grow - 0.8) / 0.2))
             visible: opacity > 0
 
             AppIcon {
@@ -120,6 +123,7 @@ Item {
                             danger: !!modelData.danger
                             selected: index === root.current
                             forced: root.forcedHover === modelData.text ? "hover" : ""
+                            onEntered: root.current = index      // la souris et le clavier partagent la sélection
                             onTapped: root.chosen(modelData.text)
                         }
                     }
@@ -129,4 +133,7 @@ Item {
     }
     readonly property int count: repeater.count
     function actionAt(i) { const c = repeater.itemAt(i); return c ? c.action : null }
+    // Clavier : ↑ ↓ parcourent les actions (sans boucler), Entrée exécute la sélection.
+    function move(delta) { current = Math.max(0, Math.min(count - 1, current < 0 ? 0 : current + delta)) }
+    function activate() { const a = actionAt(current); if (a) chosen(a.text) }
 }
