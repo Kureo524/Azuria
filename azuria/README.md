@@ -14,7 +14,8 @@ azuria/
   core/       azuria-core      logique pure : ni Qt, ni Windows. Testée sans Qt en CI.
   platform/   azuria-platform  Windows : écrans, fenêtres, session, touches. Ne connaît pas Qt.
   bridge/     azuria-bridge    le pont avec Qt, et rien d'autre. Seul crate à dépendre de cxx et cxx-qt.
-  ui/qml/     interface QML (module « Azuria ») ; recopiée dans bridge/qml/ à la compilation.
+  ui/         interface : tokens.json (jetons DS-01, seule source des valeurs), qml/ (module « Azuria »),
+              fonts/ (Inter) ; qml/ et fonts/ sont recopiés dans bridge/qml/ à la compilation.
   app/        azuria-app       exécutable azuria.exe : arguments, verrou d'instance, cycle de vie.
 ```
 
@@ -59,6 +60,10 @@ Visual Studio (`VsDevCmd.bat -vcvars_ver=14.44`), avec `QMAKE` et `%QT_ROOT%\bin
 azuria.exe                          lance Azuria (socle : charge l'interface et s'arrête)
 azuria.exe --version                écrit « Azuria x.y.z » sur la sortie standard (visible redirigée)
 azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport
+azuria.exe --scene [--window] [--tokens jetons.json]
+                                    scène du design system ; avec --tokens, chaque enregistrement l'actualise
+azuria.exe --render dossier [--tokens jetons.json] [--scales 1,1.25,1.5,3]
+                                    planche : chaque état en PNG à chaque échelle, contrôles dans dossier/checks.json
 ```
 
 Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport impossible à écrire), 2 arguments
@@ -72,8 +77,29 @@ l'interface à travers le pont. Un rapport vide n'est pas un succès.
   voir `platform/src/env.rs`). En lancement normal, elles vont au débogueur, sauf si l'appelant pose la variable.
 - Un rapport provisoire en échec est écrit avant de démarrer Qt : une erreur fatale de Qt laisse un rapport, pas rien.
   Si le rapport ne peut pas être écrit, il part sur la sortie d'erreur.
-- Le socle n'importe que `QtQml` : le paquet ne contient pas encore Qt Quick ni de rendu. Le déploiement du rendu
-  (RHI, Direct3D, machine sans carte graphique) sera prouvé au lot 1.4.
+- Le lancement normal (`Main.qml`) n'importe que `QtQml` ; la scène apporte Qt Quick, Shapes et Effects au paquet.
+
+## Design system (lot 1.3)
+
+Une seule source : `ui/tokens.json`. Aucun composant QML n'écrit de couleur, de rayon, d'espacement ni de durée en dur :
+tout passe par `Theme.qml`, qui lit les jetons servis par le pont (`DesignSystem.tokens`).
+
+| Contrôle | Où | Exemples |
+|---|---|---|
+| Règles de la charte | `core/src/tokens.rs`, testé sous Linux | contrastes WCAG, grille de 4 DIP (dont toute l'échelle `space`), cibles ≥ 32 DIP, jetons manquants ou mal typés ; un jeton hors règle arrête `--render` avant Qt |
+| État atteint par chaque pose | `Scene.qml`, `reached()` | recherche, satellite ouvert, fond, sans condition : une pose ratée échoue |
+| Comportement | `Scene.qml`, `behaviour()` | menu au clavier, ↓ et Entrée dans le menu, fermeture avec le launcher, clic sur ••• |
+| Mise en page de chaque état | `Scene.qml`, `check()` | axes communs, textes entiers, lignes affichées, satellite dans l'écran, infobulle, police |
+| Pixels réellement dessinés | `Scene.qml`, `probes()`, mesurés en Rust | cadre, jonction sans couture, congés, panneau, loupe, filet de sélection, taille de l'image |
+
+**Retoucher** : `azuria.exe --scene --window --tokens ui\tokens.json`, modifier le fichier, enregistrer : la scène se met
+à jour. Un fichier invalide garde les valeurs précédentes et affiche la raison. Puis
+`azuria.exe --render planche --tokens ui\tokens.json` rend 13 états à 100, 125, 150 et 300 % (environ 1 600 contrôles, 20 s). Chaque échelle tourne dans son propre
+processus, avec un délai de 180 s. Les sous-dossiers d'échelle et le rapport d'un rendu précédent sont effacés
+avant chaque rendu : le dossier ne montre que la dernière planche.
+
+Touches de la scène : Ctrl+Espace ouvre ou ferme le launcher ; ↑ ↓, frappe, `>` ; Menu ou Maj+F10 : actions ; F2 fond
+clair ; F3 planche des états ; F4 repères ; Ctrl+Q quitte.
 
 ## CI (`.github/workflows/azuria.yml`)
 
@@ -82,7 +108,7 @@ l'interface à travers le pont. Un rapport vide n'est pas un succès.
 | Azuria core on Linux | Ubuntu | le cœur compile et passe ses tests hors de Windows |
 | Azuria core without Qt | Windows Server 2025, sans Qt | frontières, tests et lint du cœur et de la plateforme |
 | Azuria package | Windows Server 2022, Qt 6.10.3 | tests et lint de tout l'espace de travail, paquet Release, inventaire des licences |
-| Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal, `LICENCES.md` lisible |
+| Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal, planche du design system (artefact `azuria-render`), `LICENCES.md` lisible |
 
 Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir devenir des checks requis.
 
@@ -90,4 +116,11 @@ Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir dev
 
 - « Autre machine » est un Windows Server sans carte graphique, pas un second PC sous Windows 11.
 - Le lancement normal ne fait encore rien de visible : il charge l'interface et rend la main.
+- La planche est rendue par Qt à chaque échelle, pas vue sur un écran physique à cette échelle. En CI, sans carte
+  graphique, Direct3D passe par le rendu logiciel de Windows.
+- La scène active l'anticrénelage ×8 pour toutes ses fenêtres : 410 Mo de mémoire privée en fenêtre 1536 × 864, au-delà
+  du budget de repos (180 Mo). Acceptable pour un outil de jugement, pas pour le produit : le cadre du lot 1.4 se
+  mesurera avec et sans (`layer.samples` sur la seule forme, ou rendu sans MSAA).
+- Les valeurs qui s'écartent de la charte sont listées dans `ui/tokens.json` (`pendingOwnerDecisions`), en attente
+  de l'accord du propriétaire.
 - La licence du dépôt n'est pas choisie (réserve R12) : `LICENCES.md` le rappelle.

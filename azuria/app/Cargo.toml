@@ -13,6 +13,7 @@ path = "src/main.rs"
 azuria-core = { path = "../core" }
 azuria-platform = { path = "../platform" }
 azuria-bridge = { path = "../bridge" }
+serde_json = "1.0.157"
 
 [lints]
 workspace = true

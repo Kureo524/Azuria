@@ -21,6 +21,7 @@ dependencies = [
  "azuria-bridge",
  "azuria-core",
  "azuria-platform",
+ "serde_json",
 ]
 
 [[package]]
@@ -32,6 +33,7 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "serde_json",
 ]
 
 [[package]]

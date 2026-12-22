@@ -29,6 +29,7 @@ if (-not $crt) { throw 'runtime MSVC 14.44 introuvable' }
 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll' |
     ForEach-Object { Copy-Item (Join-Path $crt.FullName $_) $dist }
 Copy-Item (Join-Path $here 'target\versions.txt') $dist
+Copy-Item (Join-Path $here 'ui\fonts\Inter-LICENSE.txt') $dist     # police intégrée à l'exécutable (OFL)
 
 # Inventaire des licences, à partir de Cargo.lock et du dossier livré. Une licence ou un module inconnu arrête tout.
 # Le script écrit lui-même LICENCES.md en UTF-8 : rien ne passe par la page de code de la console.

@@ -24,19 +24,25 @@ ALLOWED = {"MIT", "Apache-2.0", "Zlib", "Unlicense", "Unicode-3.0", "BSD-3-Claus
 # Qt SVG). Rien d'autre n'est accepté sans examen.
 QT_LGPL_DLLS = {
     "Qt6Core.dll", "Qt6Gui.dll", "Qt6Network.dll", "Qt6OpenGL.dll", "Qt6Qml.dll", "Qt6QmlMeta.dll",
-    "Qt6QmlModels.dll", "Qt6QmlWorkerScript.dll", "Qt6Quick.dll", "Qt6Svg.dll",
+    "Qt6QmlModels.dll", "Qt6QmlWorkerScript.dll", "Qt6Quick.dll", "Qt6QuickEffects.dll", "Qt6QuickShapes.dll",
+    "Qt6Svg.dll",
 }
 QT_LGPL_DIRS = {
     # plugins de Qt GUI, Qt Network et Qt SVG
     "generic", "iconengines", "imageformats", "networkinformation", "platforms", "tls",
     # modules QML de Qt Qml
     "qml/QML", "qml/QtQml", "qml/QtQml/Models", "qml/QtQml/WorkerScript",
+    # modules QML de Qt Quick, Qt Quick Shapes et Qt Quick Effects (qtdeclarative, LGPL-3.0 au choix, vérifié le
+    # 22 décembre 2026 sur les en-têtes SPDX de Qt 6.10.3)
+    "qml/QtQuick", "qml/QtQuick/Effects", "qml/QtQuick/Shapes", "qml/QtQuick/Window",
 }
 MSVC_RUNTIME = {"msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "vcruntime140.dll", "vcruntime140_1.dll"}
 OWN_FILES = {
     "azuria.exe": ("Azuria", "à décider (réserve R12)", "exécutable", "crates ci-dessus"),
     "versions.txt": ("Versions de construction", "propre au projet", "fichier", "aucune"),
     "LICENCES.md": ("Ce fichier", "propre au projet", "fichier", "aucune"),
+    "Inter-LICENSE.txt": ("Police Inter, intégrée à azuria.exe", "SIL OFL 1.1", "ressource de l'exécutable",
+                          "licence livrée à côté, police non vendue seule"),
 }
 MSVC_ROW = ("Runtime Microsoft Visual C++ 14.44", "redistribuable Microsoft", "DLL", "fichiers inchangés, à côté de l'application")
 QT_ROW = ("Qt 6.10.3", "LGPL-3.0", "DLL et plugins, **liaison dynamique**",
