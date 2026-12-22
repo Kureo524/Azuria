@@ -61,11 +61,19 @@ azuria.exe --version                écrit « Azuria x.y.z » sur la sortie stan
 azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport
 ```
 
-Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec, 2 arguments invalides, 3 déjà lancé dans la session.
+Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport impossible à écrire), 2 arguments
+invalides, 3 déjà lancé dans la session.
 
 L'autotest vérifie, dans le binaire livré : la mise à l'échelle Per-Monitor V2 déclarée par le manifeste, le verrou
 d'instance (premier lancement accepté, second refusé), le moteur QML, le chargement de `Main.qml` et la version lue par
 l'interface à travers le pont. Un rapport vide n'est pas un succès.
+
+- Pendant l'autotest, les alertes de Qt partent sur la sortie d'erreur (`QT_FORCE_STDERR_LOGGING`, posée par l'UCRT :
+  voir `platform/src/env.rs`). En lancement normal, elles vont au débogueur, sauf si l'appelant pose la variable.
+- Un rapport provisoire en échec est écrit avant de démarrer Qt : une erreur fatale de Qt laisse un rapport, pas rien.
+  Si le rapport ne peut pas être écrit, il part sur la sortie d'erreur.
+- Le socle n'importe que `QtQml` : le paquet ne contient pas encore Qt Quick ni de rendu. Le déploiement du rendu
+  (RHI, Direct3D, machine sans carte graphique) sera prouvé au lot 1.4.
 
 ## CI (`.github/workflows/azuria.yml`)
 
