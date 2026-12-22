@@ -1,0 +1,20 @@
+# Azuria V3 : espace de travail Rust. Arbre et règles : README.md ; décisions : Documentation/ADR/0001-stack-interface.md.
+[workspace]
+resolver = "3"
+members = ["core", "platform", "bridge", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+# Le déroulement de pile est indispensable : les frontières avec Qt rattrapent les paniques (bridge).
+panic = "unwind"
+debug = "line-tables-only"

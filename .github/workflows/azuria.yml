@@ -1,0 +1,132 @@
+name: Azuria
+
+# Production V3 (azuria/). Lot 1.1 du plan M1 : le cœur se teste sans Qt et hors de Windows, le paquet se construit avec
+# des versions imposées, et il tourne sur une autre machine qui n'a ni Rust, ni Qt, ni Visual Studio.
+#
+# Pas de filtre de chemins : ces jobs doivent pouvoir devenir des checks requis sur dev et main sans bloquer les PR qui ne
+# touchent pas azuria/. Les actions sont épinglées par SHA (commentaire : la version correspondante).
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: azuria
+
+jobs:
+  core-linux:
+    name: Azuria core on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # La preuve la plus directe que le cœur ne dépend pas de Windows : il compile et passe ses tests sous Linux.
+      - run: cargo test --locked -p azuria-core
+
+  core:
+    name: Azuria core without Qt
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: No Qt on this machine
+        shell: pwsh
+        run: if (Get-Command qmake, windeployqt -ErrorAction SilentlyContinue) { throw 'Qt present' }
+      - name: Workspace boundaries (ADR-0001)
+        run: python deps.py
+      - run: cargo test --locked -p azuria-core -p azuria-platform
+      - run: cargo clippy --locked -p azuria-core -p azuria-platform --all-targets -- -D warnings
+      - run: cargo fmt --all --check
+
+  package:
+    name: Azuria package
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: "6.10.3"
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Tests and lint of the whole workspace
+        shell: cmd
+        run: |
+          call ..\tools\env.cmd || exit /b 1
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 -vcvars_ver=14.44 -winsdk=10.0.26100.0 >nul || exit /b 1
+          set "QMAKE=%QT_ROOT%\bin\qmake.exe"
+          set "PATH=%QT_ROOT%\bin;%PATH%"
+          cargo test --locked --workspace || exit /b 1
+          cargo clippy --locked --workspace --all-targets -- -D warnings || exit /b 1
+        env:
+          QT_ROOT: ${{ env.QT_ROOT_DIR }}
+      - name: Release package and licence inventory
+        shell: pwsh
+        run: ./package.ps1 -QtRoot $env:QT_ROOT_DIR
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: azuria
+          path: azuria/dist/azuria/
+          if-no-files-found: error
+
+  run:
+    name: Azuria on another machine
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+        shell: powershell
+    env:
+      # Sous-système Windows : sans cette variable, les alertes de Qt partent au débogueur et un échec serait muet.
+      QT_FORCE_STDERR_LOGGING: "1"
+    steps:
+      # Pas de clone : seulement le paquet. Le chemin est réduit à Windows : ni Rust, ni Qt, ni Visual Studio.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: azuria
+          path: azuria
+      - name: Self-test of the shipped package
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          if (Get-Command cargo, qmake, cl -ErrorAction SilentlyContinue) { throw 'build tools reachable' }
+          Get-Content azuria\versions.txt
+          $p = Start-Process azuria\azuria.exe '--selftest selftest.json' -PassThru -RedirectStandardError selftest.log
+          $null = $p.Handle
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); Get-Content selftest.log; throw 'timeout' }
+          Get-Content selftest.log, selftest.json -Encoding UTF8 -ErrorAction SilentlyContinue
+          if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
+          $report = Get-Content selftest.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          if (-not $report.passed -or $report.checks.Count -lt 6) { throw 'self-test report incomplete or failed' }
+      - name: Version
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $p = Start-Process azuria\azuria.exe '--version' -PassThru -Wait -RedirectStandardOutput version.txt
+          $version = Get-Content version.txt
+          $version
+          if ($p.ExitCode -or $version -notmatch '^Azuria \d+\.\d+\.\d+$') { throw 'version check failed' }
+      - name: Normal launch returns cleanly
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $p = Start-Process azuria\azuria.exe -PassThru -RedirectStandardError launch.log
+          $null = $p.Handle
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'timeout' }
+          Get-Content launch.log -ErrorAction SilentlyContinue
+          if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
+      - name: Licence inventory is shipped and readable
+        run: |
+          $text = Get-Content azuria\LICENCES.md -Raw -Encoding UTF8
+          if ($text -notmatch 'Licences du paquet d.Azuria' -or $text -match 'Ã') { throw 'LICENCES.md missing or badly encoded' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: azuria-run
+          path: |
+            *.json
+            *.log
+            *.txt

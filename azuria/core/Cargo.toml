@@ -1,0 +1,12 @@
+[package]
+name = "azuria-core"
+description = "Logique pure d'Azuria : ni Qt, ni Windows."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = "1.0.157"
+
+[lints]
+workspace = true

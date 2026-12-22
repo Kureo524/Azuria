@@ -1,0 +1,4 @@
+target/
+dist/
+bridge/qml/
+.qmlls.ini

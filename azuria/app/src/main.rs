@@ -1,0 +1,139 @@
+//! Azuria, environnement de bureau pour Windows 11.
+//!
+//!   azuria.exe                          lance Azuria (le socle charge l'interface et s'arrête : rien à afficher avant
+//!                                       le cadre, lot 1.4)
+//!   azuria.exe --version                écrit la version sur la sortie standard
+//!   azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport ; code 0 si tout est bon
+//!
+//! Sous-système Windows : pas de console. La sortie standard n'est visible que redirigée (`> fichier`).
+//! Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport non écrit), 2 arguments invalides,
+//! 3 déjà lancé.
+
+#![windows_subsystem = "windows"]
+
+use azuria_core::health::Report;
+use azuria_platform::instance::{APP_LOCK, Acquired, SingleInstance};
+use azuria_platform::{dpi, env, instance};
+
+const USAGE: &str = "usage : azuria.exe [--version | --selftest sortie.json]";
+
+fn main() {
+    std::process::exit(run(std::env::args().skip(1).collect()));
+}
+
+fn run(args: Vec<String>) -> i32 {
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [] => launch(),
+        ["--version"] => {
+            println!("{} {}", azuria_core::NAME, azuria_core::version());
+            0
+        }
+        ["--selftest", out] => selftest(out),
+        _ => {
+            eprintln!("{USAGE}");
+            2
+        }
+    }
+}
+
+fn launch() -> i32 {
+    let _lock = match SingleInstance::acquire(APP_LOCK) {
+        Ok(Acquired::First(lock)) => lock,
+        Ok(Acquired::AlreadyRunning) => {
+            eprintln!("azuria: déjà lancé dans cette session");
+            return 3;
+        }
+        Err(error) => {
+            eprintln!("azuria: verrou d'instance impossible : {error}");
+            return 1;
+        }
+    };
+    let mut report = Report::new();
+    let code = azuria_bridge::run(&mut report);
+    if code != 0 {
+        eprintln!("{}", report.to_json());
+    }
+    code
+}
+
+/// Contrôle le programme tel qu'il est livré : manifeste, verrou, Qt, module QML, pont. Le rapport est écrit même en
+/// cas d'échec, pour être lu par la CI ; si Qt s'arrête sur une erreur fatale, un rapport provisoire en échec reste.
+fn selftest(out: &str) -> i32 {
+    // Sous-système Windows : sans cette variable, Qt envoie ses alertes (erreurs QML comprises) au débogueur, et un échec
+    // serait muet. Posée par l'UCRT, que Qt lit (voir azuria_platform::env), avant tout appel à Qt.
+    if let Err(code) = env::set_for_native_libraries("QT_FORCE_STDERR_LOGGING", "1") {
+        eprintln!("azuria: QT_FORCE_STDERR_LOGGING non posé (erreur {code}) : les alertes de Qt resteront muettes");
+    }
+    let mut report = Report::new();
+    // Contrôle fait avant la création de QGuiApplication : il voit le manifeste, pas un réglage posé par Qt.
+    let per_monitor = dpi::is_per_monitor_v2();
+    let observed = if per_monitor {
+        "Per-Monitor V2 actif avant Qt"
+    } else {
+        "Per-Monitor V2 absent : manifeste non pris en compte"
+    };
+    report.check("mise à l'échelle Per-Monitor V2", per_monitor, observed);
+    instance_checks(&mut report);
+
+    // Rapport provisoire : si Qt s'arrête sur une erreur fatale (plugin de plateforme absent, par exemple), c'est lui
+    // qui reste, en échec, au lieu d'aucun rapport.
+    let mut provisional = report.clone();
+    provisional.check("Qt rend la main", false, "arrêt pendant le démarrage de Qt ou le chargement de l'interface");
+    if !write_report(out, &provisional) {
+        return 1;
+    }
+    azuria_bridge::run(&mut report);
+    if !write_report(out, &report) {
+        return 1;
+    }
+    i32::from(!report.passed())
+}
+
+/// Écrit le rapport. En cas d'échec, le rapport part sur la sortie d'erreur pour ne pas être perdu ; le chemin n'est pas
+/// répété (il peut contenir le nom de l'utilisateur).
+fn write_report(out: &str, report: &Report) -> bool {
+    match std::fs::write(out, report.to_json()) {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!("azuria: rapport impossible à écrire : {error}");
+            eprintln!("{}", report.to_json());
+            false
+        }
+    }
+}
+
+/// Résultat d'une prise de verrou, en clair.
+fn describe(result: &instance::Result<Acquired>) -> String {
+    match result {
+        Ok(Acquired::First(_)) => "verrou pris".into(),
+        Ok(Acquired::AlreadyRunning) => "déjà pris : lancement refusé".into(),
+        Err(error) => format!("erreur Windows : {error}"),
+    }
+}
+
+/// Le verrou d'instance, sur un nom propre à ce contrôle : une vraie session Azuria ouverte ne le fausse pas.
+fn instance_checks(report: &mut Report) {
+    let name = format!("Azuria.SelfTest.{}", std::process::id());
+    let first = SingleInstance::acquire(&name);
+    let first_ok = matches!(first, Ok(Acquired::First(_)));
+    report.check("verrou d'instance : premier lancement", first_ok, describe(&first));
+    let second = SingleInstance::acquire(&name);
+    let refused = matches!(second, Ok(Acquired::AlreadyRunning));
+    report.check("verrou d'instance : second lancement refusé", refused, describe(&second));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run;
+
+    #[test]
+    fn unknown_arguments_are_refused() {
+        assert_eq!(run(vec!["--nope".into()]), 2);
+        assert_eq!(run(vec!["--selftest".into()]), 2);
+    }
+
+    #[test]
+    fn version_succeeds() {
+        assert_eq!(run(vec!["--version".into()]), 0);
+    }
+}

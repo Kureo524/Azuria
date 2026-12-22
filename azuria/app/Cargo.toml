@@ -1,0 +1,18 @@
+[package]
+name = "azuria-app"
+description = "Exécutable d'Azuria : arguments, verrou d'instance, cycle de vie."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "azuria"
+path = "src/main.rs"
+
+[dependencies]
+azuria-core = { path = "../core" }
+azuria-platform = { path = "../platform" }
+azuria-bridge = { path = "../bridge" }
+
+[lints]
+workspace = true
