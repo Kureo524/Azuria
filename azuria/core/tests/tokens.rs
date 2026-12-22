@@ -82,6 +82,25 @@ fn incomplete_or_foreign_files_are_refused_with_a_reason() {
 #[test]
 fn the_text_is_kept_as_read() {
     let tokens = Tokens::parse(SHIPPED).unwrap();
-    assert_eq!(tokens.text(), SHIPPED);
+    assert_eq!(tokens.text(), SHIPPED.strip_prefix('\u{feff}').unwrap_or(SHIPPED));
     assert_eq!(tokens.get("control.entryHeight"), Some(&Value::from(52)));
+}
+
+#[test]
+fn a_byte_order_mark_is_accepted() {
+    let with_bom = format!("\u{feff}{SHIPPED}");
+    let tokens = Tokens::parse(&with_bom).unwrap();
+    assert_eq!(tokens.get("control.entryHeight"), Some(&Value::from(52)));
+}
+
+#[test]
+fn values_of_the_wrong_type_are_refused() {
+    let mut root: Value = serde_json::from_str(SHIPPED).unwrap();
+    root["radius"]["panel"] = Value::from("16");
+    root["motion"]["reduced"] = Value::from(0);
+    root["role"]["panel"] = Value::from(32);
+    let error = Tokens::parse(&root.to_string()).unwrap_err();
+    assert!(error.contains("radius.panel (nombre attendu)"), "{error}");
+    assert!(error.contains("motion.reduced (booléen attendu)"), "{error}");
+    assert!(error.contains("role.panel (texte attendu)"), "{error}");
 }

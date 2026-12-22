@@ -121,6 +121,8 @@ pub struct Tokens {
 impl Tokens {
     /// Lit des jetons. Refuse un JSON invalide, un schéma inconnu ou un chemin manquant, avec un message en clair.
     pub fn parse(text: &str) -> Result<Self, String> {
+        // PowerShell 5.1 écrit l'UTF-8 avec une marque d'ordre (BOM) : elle n'est pas du JSON.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let value: Value = serde_json::from_str(text).map_err(|e| format!("JSON invalide : {e}"))?;
         match value.get("schemaVersion").and_then(Value::as_u64) {
             Some(1) => {}
@@ -129,6 +131,22 @@ impl Tokens {
         let missing: Vec<&str> = REQUIRED.iter().copied().filter(|p| lookup(&value, p).is_none()).collect();
         if !missing.is_empty() {
             return Err(format!("jetons manquants : {}", missing.join(", ")));
+        }
+        // Un nombre écrit en texte passerait jusqu'au QML, où `36 + "16"` donne « 3616 ».
+        let mistyped: Vec<String> = REQUIRED
+            .iter()
+            .filter_map(|&p| {
+                let v = lookup(&value, p)?;
+                let (ok, kind) = match kind(p) {
+                    Kind::Number => (v.is_number(), "nombre"),
+                    Kind::Text => (v.is_string(), "texte"),
+                    Kind::Flag => (v.is_boolean(), "booléen"),
+                };
+                (!ok).then(|| format!("{p} ({kind} attendu)"))
+            })
+            .collect();
+        if !mistyped.is_empty() {
+            return Err(format!("jetons de mauvais type : {}", mistyped.join(", ")));
         }
         Ok(Self { text: text.to_owned(), value })
     }
@@ -196,6 +214,24 @@ impl Tokens {
             .filter(|p| self.color(p).is_none())
             .collect();
         report.check("couleurs au format #RRGGBB", unreadable.is_empty(), unreadable.join(", "));
+    }
+}
+
+enum Kind {
+    Number,
+    Text,
+    Flag,
+}
+
+/// Type attendu d'un chemin requis : les couleurs et la police sont du texte, `motion.reduced` un booléen, le reste des
+/// nombres.
+fn kind(path: &str) -> Kind {
+    if path == "motion.reduced" {
+        Kind::Flag
+    } else if path.starts_with("color.") || OTHER_COLOURS.contains(&path) || path == "type.family" {
+        Kind::Text
+    } else {
+        Kind::Number
     }
 }
 
