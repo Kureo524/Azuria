@@ -129,7 +129,7 @@ jobs:
           $report = Get-Content render\checks.json -Raw -Encoding UTF8 | ConvertFrom-Json
           $images = (Get-ChildItem render -Recurse -Filter *.png).Count
           "$($report.checks.Count) checks, $images images"
-          if (-not $report.passed -or $report.checks.Count -lt 800 -or $images -ne 48) { throw 'plate incomplete or failed' }
+          if (-not $report.passed -or $report.checks.Count -lt 1500 -or $images -ne 52) { throw 'plate incomplete or failed' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

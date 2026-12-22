@@ -87,12 +87,15 @@ tout passe par `Theme.qml`, qui lit les jetons servis par le pont (`DesignSystem
 | Contrôle | Où | Exemples |
 |---|---|---|
 | Règles de la charte | `core/src/tokens.rs`, testé sous Linux | contrastes WCAG, grille de 4 DIP, cibles ≥ 32 DIP, jetons manquants |
-| Mise en page de chaque état | `Scene.qml`, `check()` | axes communs, textes entiers, panneau et satellite dans l'écran, police chargée |
-| Pixels réellement dessinés | `Scene.qml`, `probes()`, mesurés en Rust | cadre, jonction sans couture, congés, panneau, loupe, taille de l'image |
+| État atteint par chaque pose | `Scene.qml`, `reached()` | recherche, satellite ouvert, fond, sans condition : une pose ratée échoue |
+| Comportement | `Scene.qml`, `behaviour()` | menu au clavier, ↓ et Entrée dans le menu, fermeture avec le launcher, clic sur ••• |
+| Mise en page de chaque état | `Scene.qml`, `check()` | axes communs, textes entiers, lignes affichées, satellite dans l'écran, infobulle, police |
+| Pixels réellement dessinés | `Scene.qml`, `probes()`, mesurés en Rust | cadre, jonction sans couture, congés, panneau, loupe, filet de sélection, taille de l'image |
 
 **Retoucher** : `azuria.exe --scene --window --tokens ui\tokens.json`, modifier le fichier, enregistrer : la scène se met
 à jour. Un fichier invalide garde les valeurs précédentes et affiche la raison. Puis
-`azuria.exe --render planche --tokens ui\tokens.json` rend 12 états à 100, 125, 150 et 300 % (environ 950 contrôles, 20 s).
+`azuria.exe --render planche --tokens ui\tokens.json` rend 13 états à 100, 125, 150 et 300 % (environ 1 600 contrôles, 20 s). Chaque échelle tourne dans son propre
+processus, avec un délai de 180 s ; un ancien rapport est effacé avant chaque rendu.
 
 Touches de la scène : Ctrl+Espace ouvre ou ferme le launcher ; ↑ ↓, frappe, `>` ; Menu ou Maj+F10 : actions ; F2 fond
 clair ; F3 planche des états ; F4 repères ; Ctrl+Q quitte.
@@ -114,4 +117,9 @@ Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir dev
 - Le lancement normal ne fait encore rien de visible : il charge l'interface et rend la main.
 - La planche est rendue par Qt à chaque échelle, pas vue sur un écran physique à cette échelle. En CI, sans carte
   graphique, Direct3D passe par le rendu logiciel de Windows.
+- La scène active l'anticrénelage ×8 pour toutes ses fenêtres : 410 Mo de mémoire privée en fenêtre 1536 × 864, au-delà
+  du budget de repos (180 Mo). Acceptable pour un outil de jugement, pas pour le produit : le cadre du lot 1.4 se
+  mesurera avec et sans (`layer.samples` sur la seule forme, ou rendu sans MSAA).
+- Les valeurs qui s'écartent de la charte sont listées dans `ui/tokens.json` (`pendingOwnerDecisions`), en attente
+  de l'accord du propriétaire.
 - La licence du dépôt n'est pas choisie (réserve R12) : `LICENCES.md` le rappelle.
