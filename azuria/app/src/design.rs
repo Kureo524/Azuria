@@ -13,11 +13,34 @@ use azuria_platform::env;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// Échelles rendues par défaut, et taille de la scène à chacune, en DIP (l'écran fait la même taille en pixels que
 /// l'écran courant de cette échelle : 1920 × 1080 à 100 %, 1920 × 1080 à 125 %, etc.).
 const SCALES: &[(&str, (i32, i32))] =
     &[("1", (1920, 1080)), ("1.25", (1536, 864)), ("1.5", (1280, 720)), ("3", (1280, 720))];
+
+/// Délai d'une échelle : une planche prend une dizaine de secondes, même sans carte graphique.
+const CHILD_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Lance le fils et l'attend au plus `timeout`, puis le tue. `Ok` seulement s'il a rendu 0 à temps.
+fn run_with_timeout(child: &mut Command, timeout: Duration) -> Result<String, String> {
+    let mut process = child.spawn().map_err(|e| format!("lancement impossible : {e}"))?;
+    let start = Instant::now();
+    loop {
+        match process.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(format!("{:.1} s", start.elapsed().as_secs_f64())),
+            Ok(Some(status)) => return Err(format!("code de sortie {status}")),
+            Ok(None) if start.elapsed() > timeout => {
+                let _ = process.kill();
+                let _ = process.wait();
+                return Err(format!("délai de {} s dépassé, processus arrêté", timeout.as_secs()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => return Err(format!("attente impossible : {e}")),
+        }
+    }
+}
 
 /// Options lues après `--scene` ou `--render dossier`.
 #[derive(Debug, Default, PartialEq)]
@@ -109,8 +132,11 @@ pub fn render(out: &str, options: &Options) -> i32 {
         if let Some(path) = &options.tokens {
             child.arg("--tokens").arg(path);
         }
-        let status = child.status();
-        let checks = std::fs::read_to_string(dir.join("checks.json")).ok();
+        // Un ancien rapport ne doit jamais passer pour celui de ce rendu.
+        let report_file = dir.join("checks.json");
+        let _ = std::fs::remove_file(&report_file);
+        let outcome = run_with_timeout(&mut child, CHILD_TIMEOUT);
+        let checks = std::fs::read_to_string(&report_file).ok();
         match checks.as_deref().map(serde_json::from_str::<Value>) {
             Some(Ok(value)) => {
                 for c in value["checks"].as_array().into_iter().flatten() {
@@ -119,9 +145,10 @@ pub fn render(out: &str, options: &Options) -> i32 {
                 }
             }
             _ => {
-                report.check(format!("{scale}x · rendu"), false, format!("aucun rapport ({status:?})"));
+                report.check(format!("{scale}x · rapport"), false, "aucun rapport lisible");
             }
         }
+        report.check(format!("{scale}x · rendu terminé"), outcome.is_ok(), outcome.unwrap_or_else(|e| e));
     }
     let failed: Vec<_> = report.checks().iter().filter(|c| !c.ok).collect();
     for c in &failed {
