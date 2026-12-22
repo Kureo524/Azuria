@@ -1,5 +1,11 @@
 # Organisation Claude Code × Codex
 
+> **Mise à jour du 22 décembre 2026** : le propriétaire a abandonné Codex. La revue indépendante est faite par trois
+> relectures séparées de l'implémentation : technique (code, tests, Windows, performance), recette (le critère du lot
+> joué sur la machine, mesures, captures) et design (charte DS-01, micro-design, motion, ergonomie), ce dernier étant le
+> critère le plus important. Partout où ce document dit « Codex », lire « ces trois relectures ». Le reste de la méthode
+> (preuves, sévérités, GO / NO GO, aucune complaisance) est inchangé.
+
 ## Responsabilités
 Kureo524 décide du produit et de la DA. Claude Code est lead d'implémentation, organise le code, effectue recherche, prototypes, tests, mesures et documentation. Codex intervient en revue indépendante (architecture, compatibilité Windows, revues de code, critique artistique, évaluation perf et qualité). Les avis sont argumentés avec des preuves. La connaissance d'une autre IA ne remplace jamais un test réel. Ne pas approuver une feature par complaisance.
 

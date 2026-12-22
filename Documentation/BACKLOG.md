@@ -27,3 +27,10 @@ réécrit ; il contient encore :
 - un nom de session Windows, dans un commit de la PR #31 et un de la PR #34. Les fusionner telles quelles les ferait entrer
   dans `dev` : des branches neuves, au même contenu final, les remplacent ;
 - une adresse mail réelle et un nom complet, comme auteur de commits antérieurs à la V3.
+
+Suite, le 22 décembre 2026 :
+
+- la #31 et la #34 ont été fermées et leurs branches supprimées ; les PR #37 et #38, propres, les remplacent ;
+- **décision du propriétaire** : son nom complet et son adresse mail comme auteur de commits, de pushs et de PR ne posent
+  pas de problème. `tools/privacy/check.py` ne contrôle plus l'identité des auteurs ; il refuse toujours les secrets, les
+  chemins de dossier personnel et les termes personnels dans les fichiers et les messages.
