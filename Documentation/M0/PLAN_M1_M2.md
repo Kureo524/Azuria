@@ -6,7 +6,9 @@
 ## Règles communes
 
 - Une PR par lot, depuis `dev` à jour, jamais empilée. Commits et titres simples, en anglais, sans mention d'agent.
-- Chaque lot est livré avec ses tests et ses preuves, et passe une revue Codex.
+- Chaque lot est livré avec ses tests et ses preuves, et passe trois relectures indépendantes : technique, recette et,
+  s'il touche l'interface, design (charte, micro-design, ergonomie). Elles remplacent la revue Codex depuis le
+  22 décembre 2026.
 - Les spikes ne sont **pas** recopiés tels quels : leur logique pure et leurs tests sont repris, le reste est réécrit.
 - Le code de production vit dans `azuria/`. Les dossiers V1 et V2 restent en place jusqu'à la fin de M1.
 
@@ -45,7 +47,7 @@ préparent dès le début : ils dépendent du matériel et du propriétaire.
 | Mémoire, tous processus d'Azuria | < 180 Mio au repos ; sur une heure, médiane des 10 dernières minutes comparée à celle des 10 premières, tolérance **à fixer avant l'essai** |
 | Jeux | League of Legends et Valorant se lancent et se jouent, Vanguard actif |
 | Fluidité affichée | mesurée par présentation réelle (PresentMon ou ETW), par écran ; scénarios, percentiles et seuils **à fixer avant l'essai** |
-| Validation | Codex GO, et le propriétaire sur son écran |
+| Validation | GO des relectures technique, recette et design, et le propriétaire sur son écran |
 
 **Point dur connu** : la surveillance des règles de touches coûte jusqu'à 0,5 % d'un cœur dans le spike, donc cinq fois le
 budget. À résoudre en 1.6 : lister les processus moins souvent, et réagir aux événements.
