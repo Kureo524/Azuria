@@ -131,12 +131,13 @@ Le dépôt est public : ce qui est poussé une fois y reste, même corrigé au c
 
 - Aucun chemin absolu propre à une machine : chemin relatif, variable d'environnement, ou `local.env` (copié de
   `local.env.example`, ignoré par Git).
-- `tools/privacy/check.py` examine fichiers, noms, métadonnées des images, messages, tags et auteurs, avant chaque
-  commit et chaque push. À activer **une fois par clone**, et à relancer quand le script change :
+- `tools/privacy/check.py` examine fichiers, noms, métadonnées des images, messages et tags, avant chaque commit et
+  chaque push. À activer **une fois par clone**, et à relancer quand le script change :
   ```sh
   python tools/privacy/check.py install
-  git config user.email "<identifiant>+<pseudo>@users.noreply.github.com"
   ```
+- L'identité des auteurs de commits (nom complet, adresse mail) n'est pas contrôlée : le propriétaire l'accepte dans
+  l'historique public (décision du 22 décembre 2026).
 - Ses propres termes à bloquer (nom complet, ancien pseudo…) vont, un par ligne, dans le fichier `privacy-terms` du
   dossier que donne `git rev-parse --git-common-dir`. Ils ne sortent jamais de la machine.
 - La CI (`Privacy`) refait le contrôle, sans ces termes et **après** la publication : elle signale, elle n'empêche pas.
