@@ -121,6 +121,6 @@ Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir dev
 - La scène active l'anticrénelage ×8 pour toutes ses fenêtres : 410 Mo de mémoire privée en fenêtre 1536 × 864, au-delà
   du budget de repos (180 Mo). Acceptable pour un outil de jugement, pas pour le produit : le cadre du lot 1.4 se
   mesurera avec et sans (`layer.samples` sur la seule forme, ou rendu sans MSAA).
-- Les valeurs qui s'écartent de la charte sont listées dans `ui/tokens.json` (`pendingOwnerDecisions`), en attente
-  de l'accord du propriétaire.
+- Les valeurs qui s'écartent de la charte sont listées dans `ui/tokens.json` (`ownerDecisions`) : le propriétaire a
+  validé la scène en l'état le 22 décembre 2026, elles font référence.
 - La licence du dépôt n'est pas choisie (réserve R12) : `LICENCES.md` le rappelle.
