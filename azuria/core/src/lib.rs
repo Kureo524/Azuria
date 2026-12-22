@@ -1,0 +1,14 @@
+//! Cœur d'Azuria : logique pure, testable sans Qt ni Windows.
+//!
+//! Règle d'architecture (ADR-0001, §4) : ce crate ne dépend ni de Qt ni de Windows. La CI le vérifie sur une machine
+//! sans Qt, à partir de son graphe de dépendances.
+
+pub mod health;
+
+/// Nom affiché du produit.
+pub const NAME: &str = "Azuria";
+
+/// Version du produit, la même pour tous les crates de l'espace de travail.
+pub fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
