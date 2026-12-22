@@ -77,7 +77,7 @@ jobs:
     name: Azuria on another machine
     needs: package
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: .
@@ -118,6 +118,24 @@ jobs:
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'timeout' }
           Get-Content launch.log -ErrorAction SilentlyContinue
           if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
+      - name: Design system plate (every state, four scales, checks)
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $p = Start-Process azuria\azuria.exe '--render render' -PassThru -RedirectStandardError render.log
+          $null = $p.Handle
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); Get-Content render.log; throw 'timeout' }
+          Get-Content render.log -Encoding UTF8
+          if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
+          $report = Get-Content render\checks.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          $images = (Get-ChildItem render -Recurse -Filter *.png).Count
+          "$($report.checks.Count) checks, $images images"
+          if (-not $report.passed -or $report.checks.Count -lt 800 -or $images -ne 48) { throw 'plate incomplete or failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: azuria-render
+          path: render/
+          if-no-files-found: warn
       - name: Licence inventory is shipped and readable
         run: |
           $text = Get-Content azuria\LICENCES.md -Raw -Encoding UTF8
