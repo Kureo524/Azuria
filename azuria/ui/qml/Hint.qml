@@ -7,6 +7,7 @@ QtObject {
     property Item target: null
     property string text: ""
     property bool show: false
+    property bool below: false          // préférer le dessous de la cible (planche des états)
     readonly property Timer delay: Timer { interval: 600; onTriggered: root.publish(true) }
 
     function publish(on) {

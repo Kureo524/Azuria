@@ -12,6 +12,8 @@ Slot {
     readonly property alias descriptionItem: description
     readonly property alias iconItem: icon
     readonly property alias hint: hint
+    property bool hintBelow: false          // infobulle sous la ligne (planche : ne cache pas la ligne du dessus)
+    property bool hintOnSelection: false    // l'infobulle suit la sélection seulement après un vrai geste au clavier
     signal actionsRequested()
 
     height: Theme.control.entryHeight
@@ -56,8 +58,9 @@ Slot {
     }
     Hint {
         id: hint
-        target: title
+        target: root
+        below: root.hintBelow
         text: [root.item.name || "", root.item.description || ""].filter(t => t).join("\n")
-        show: root.visible && (title.truncated || description.truncated) && (root.hovered || root.chosen) && !more.hovered
+        show: root.visible && (title.truncated || description.truncated) && (root.hovered || (root.chosen && root.hintOnSelection)) && !more.hovered
     }
 }

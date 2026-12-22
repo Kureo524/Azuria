@@ -21,10 +21,12 @@ Item {
         width: Math.min(label.implicitWidth, 480) + 2 * Theme.space(3)
         height: label.height + 2 * Theme.space(2)
         readonly property point anchor: layer.shown ? layer.owner.target.mapToItem(layer, layer.owner.target.width / 2, 0) : Qt.point(0, 0)
-        readonly property real below: layer.shown ? anchor.y + layer.owner.target.height + Theme.space(2) : 0
+        readonly property real below: layer.shown ? anchor.y + layer.owner.target.height + Theme.space(1) : 0
         readonly property real gap: layer.inset + Theme.space(2)
         x: Theme.snap(Math.max(gap, Math.min(layer.width - gap - width, anchor.x - width / 2)))
-        y: Theme.snap(anchor.y - Theme.space(2) - height >= gap ? anchor.y - Theme.space(2) - height : below)
+        // Au-dessus de la ligne avec un écart de 4 DIP ; dessous s'il n'y a pas la place, ou si la cible le demande.
+        readonly property real above: anchor.y - Theme.space(1) - height
+        y: Theme.snap(above >= gap && !(layer.shown && layer.owner.below) ? above : below)
 
         Label {
             id: label
@@ -33,7 +35,9 @@ Item {
             role: "description"
             wrapMode: Text.Wrap
             elide: Text.ElideNone
-            height: implicitHeight
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.type.description.line      // 16 DIP par ligne : l'infobulle tombe sur la grille
+            height: lineCount * lineHeight
             text: layer.text
         }
     }
