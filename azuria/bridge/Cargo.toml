@@ -7,10 +7,16 @@ publish.workspace = true
 
 [dependencies]
 azuria-core = { path = "../core" }
+azuria-platform = { path = "../platform", optional = true }
 cxx = "1.0"
 cxx-qt = "=0.10.0"
 cxx-qt-lib = { version = "=0.10.0", features = ["qt_gui", "qt_qml"] }
 serde_json = "1.0.157"
+
+[features]
+# Autotest du pont (`azuria.exe --bridge-test`) : sonde, pannes provoquées, testeur de modèle de Qt (Qt6Test). Jamais
+# dans le paquet livré.
+selftest = ["dep:azuria-platform"]
 
 [build-dependencies]
 cxx-qt-build = "=0.10.0"
