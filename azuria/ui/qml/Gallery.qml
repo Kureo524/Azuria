@@ -23,8 +23,8 @@ Rectangle {
             }
             Row {
                 spacing: Theme.space(4)
-                Label { width: 112; height: Theme.control.entryHeight; role: "description"; tone: "secondary"; text: "Nom trop long" }
-                Entry { width: 420; forced: "none"; item: ({ name: "NetworkManager.SynchronizationContext.Tests.Integration.cs", description: "Script C# dans Projets / Azuria / Serveur / Réseau / Synchronisation", icon: "VS" }) }
+                Label { width: 112; height: Theme.control.entryHeight; role: "description"; tone: "secondary"; text: "Survol, nom long" }
+                Entry { width: 420; forced: "hover"; item: ({ name: "NetworkManager.SynchronizationContext.Tests.Integration.cs", description: "Script C# dans Projets / Azuria / Serveur / Réseau / Synchronisation", icon: "VS" }) }
             }
         }
         Column {
