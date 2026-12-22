@@ -27,7 +27,15 @@ use std::sync::Mutex;
 /// Ce que le QML a signalé en dernier : la version lue par l'interface. `None` tant que rien n'est chargé.
 static READY: Mutex<Option<String>> = Mutex::new(None);
 
-/// Version lue par le QML, si le QML s'est chargé et a appelé `ready`.
+/// Oublie tout signal précédent : appelé avant chaque chargement, pour qu'un ancien `ready` ne passe pas pour le nouveau.
+pub(crate) fn forget_ready() {
+    if let Ok(mut ready) = READY.lock() {
+        *ready = None;
+    }
+}
+
+/// Version lue par le QML, si le QML s'est chargé et a appelé `ready` depuis le dernier `forget_ready`. Un verrou
+/// empoisonné donne `None` : un échec, jamais un faux succès.
 pub(crate) fn seen_by_qml() -> Option<String> {
     READY.lock().map(|r| r.clone()).unwrap_or(None)
 }
@@ -44,8 +52,8 @@ impl Default for AppBridgeRust {
 
 impl qobject::AppBridge {
     fn ready(&self, seen_version: &QString) {
-        let seen = seen_version.to_string();
         crate::guard::guard("AppBridge.ready", || {
+            let seen = seen_version.to_string();
             if let Ok(mut ready) = READY.lock() {
                 *ready = Some(seen);
             }

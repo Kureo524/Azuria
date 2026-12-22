@@ -15,7 +15,10 @@ Entrée de l'interface : `qrc:/qt/qml/Azuria/qml/Main.qml`.
 ## Règles
 
 - Le pont traduit, il ne décide rien : un appel QML devient une commande du cœur, un état du cœur devient des propriétés.
-- Toute entrée appelée par Qt passe par `guard::guard` : une panique ne traverse jamais la frontière.
+- Toute méthode invocable (`#[qinvokable]`) et tout rappel appelé par Qt passent par `guard::guard`, corps entier
+  compris : une panique y est rattrapée. Le constructeur (`Default`) et les accesseurs de propriétés générés par CXX-Qt
+  n'y passent pas : ils doivent rester sans panique possible. Une panique là arrêterait le processus (cxx), sans
+  comportement indéfini.
 - Le cœur n'expose jamais de type Qt (`QString`, `QVariant`…).
 - Tout le C++ et tout l'`unsafe` du pont restent dans ce crate.
 

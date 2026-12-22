@@ -35,6 +35,7 @@ pub fn run(report: &mut Report) -> i32 {
         return 1;
     };
     report.check("moteur QML", true, "créé");
+    app_bridge::forget_ready();
     engine_ref.load(&QUrl::from(MAIN_QML));
 
     // `load` est synchrone pour une ressource compilée : `Main.qml` a déjà appelé `AppBridge.ready` s'il s'est chargé.
