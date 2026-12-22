@@ -92,7 +92,8 @@ const CONTRASTS: &[(&str, &str, &str, f64)] = &[
     ("texte secondaire / source du satellite", "color.text.secondary", "color.state.source", 4.5),
     ("action sensible / sélection", "color.semantic.dangerOnSelected", "color.state.selected", 4.5),
     ("action sensible / satellite", "color.semantic.danger", "role.floating", 4.5),
-    ("filet de sélection / panneau", "color.state.focus", "role.panel", 3.0),
+    ("filet de sélection / panneau", "color.state.focusRing", "role.panel", 3.0),
+    ("filet de sélection / fond sélectionné", "color.state.focusRing", "color.state.selected", 3.0),
 ];
 
 /// Longueurs qui doivent tomber sur la grille de 4 DIP.
