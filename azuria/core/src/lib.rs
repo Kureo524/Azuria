@@ -4,6 +4,7 @@
 //! sans Qt, à partir de son graphe de dépendances.
 
 pub mod health;
+pub mod tokens;
 
 /// Nom affiché du produit.
 pub const NAME: &str = "Azuria";
