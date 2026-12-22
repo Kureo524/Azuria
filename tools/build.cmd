@@ -1,10 +1,11 @@
 @echo off
 rem Compile Azuria (Release), lance les tests, puis déploie l'exe et les DLL Qt dans out\deploy.
-rem Prérequis : Visual Studio 2022 Build Tools (C++), Qt 6.10 msvc2022_64 (QT_DIR, par défaut C:\Qt\6.10.3\msvc2022_64).
+rem Prérequis : Visual Studio 2022 Build Tools (C++), Qt 6.10 msvc2022_64 (QT_ROOT, voir local.env.example).
 rem Usage : tools\build.cmd [--sans-tests]
 setlocal
-if "%QT_DIR%"=="" set "QT_DIR=C:\Qt\6.10.3\msvc2022_64"
-call "%ProgramFiles(x86)%\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+call "%~dp0env.cmd" || exit /b 1
+set "QT_DIR=%QT_ROOT%"
+call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 cd /d "%~dp0.."
 cmake -S . -B out\build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="%QT_DIR%" || exit /b 1
 cmake --build out\build || exit /b 1

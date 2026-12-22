@@ -1,0 +1,222 @@
+﻿[
+    {
+        "run":  "hybrid-1",
+        "start":  "2026-12-19T17:35:19",
+        "seconds":  271,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-1",
+        "start":  "2026-12-19T17:39:53",
+        "seconds":  267,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-2",
+        "start":  "2026-12-19T17:44:24",
+        "seconds":  267,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-2",
+        "start":  "2026-12-19T17:48:54",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  true,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-3",
+        "start":  "2026-12-19T17:53:27",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  true,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-3",
+        "start":  "2026-12-19T17:58:00",
+        "seconds":  267,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-4",
+        "start":  "2026-12-19T18:02:30",
+        "seconds":  267,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-4",
+        "start":  "2026-12-19T18:07:01",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-5",
+        "start":  "2026-12-19T18:11:34",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-5",
+        "start":  "2026-12-19T18:16:07",
+        "seconds":  267,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-6",
+        "start":  "2026-12-19T18:20:37",
+        "seconds":  268,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-6",
+        "start":  "2026-12-19T18:25:08",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-7",
+        "start":  "2026-12-19T18:29:41",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-7",
+        "start":  "2026-12-19T18:34:14",
+        "seconds":  267,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-8",
+        "start":  "2026-12-19T18:38:45",
+        "seconds":  267,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-8",
+        "start":  "2026-12-19T18:43:15",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-9",
+        "start":  "2026-12-19T18:47:48",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-9",
+        "start":  "2026-12-19T18:52:21",
+        "seconds":  267,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "cpp-10",
+        "start":  "2026-12-19T18:56:52",
+        "seconds":  267,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    },
+    {
+        "run":  "hybrid-10",
+        "start":  "2026-12-19T19:01:22",
+        "seconds":  270,
+        "exit":  0,
+        "userActive":  false,
+        "power":  "2",
+        "otherCpuPercentOfCore":  [
+
+                                  ]
+    }
+]

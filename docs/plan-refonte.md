@@ -117,7 +117,7 @@ d'écrire le shell.
 **Outillage**, à installer avec l'accord du propriétaire :
 1. Visual Studio 2022 Build Tools, charge de travail « Desktop development with C++ » et SDK Windows 11, par
    winget.
-2. Python, puis `aqtinstall` et Qt 6.10.3 `win64_msvc2022_64`, avec `qtshadertools`, dans `C:\Qt`.
+2. Python, puis `aqtinstall` et Qt 6.10.3 `win64_msvc2022_64`, avec `qtshadertools`, dans le dossier de son choix (`QT_ROOT`, voir `local.env.example`).
 3. Noter les chemins dans la mémoire du projet. Comme `dotnet` avant lui, ils peuvent être hors PATH.
 
 **Prototype** `prototypes/qt-tiroirs/` (CMake, exe autonome). Il doit montrer cinq choses.
