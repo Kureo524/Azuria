@@ -58,8 +58,19 @@ fn launch() -> i32 {
 /// Contrôle le programme tel qu'il est livré : manifeste, verrou, Qt, module QML, pont. Le rapport est écrit même en
 /// cas d'échec, pour être lu par la CI.
 fn selftest(out: &str) -> i32 {
+    // Sous-système Windows : sans cette variable, Qt envoie ses alertes (erreurs QML comprises) au débogueur, et un échec
+    // en CI serait muet. Posée avant tout appel à Qt.
+    // SAFETY: un seul fil existe à ce stade (avant Qt et avant tout fil lancé par nous) : aucune lecture concurrente.
+    unsafe { std::env::set_var("QT_FORCE_STDERR_LOGGING", "1") };
     let mut report = Report::new();
-    report.check("mise à l'échelle Per-Monitor V2", dpi::is_per_monitor_v2(), "déclarée par le manifeste");
+    // Contrôle fait avant la création de QGuiApplication : il voit le manifeste, pas un réglage posé par Qt.
+    let per_monitor = dpi::is_per_monitor_v2();
+    let observed = if per_monitor {
+        "Per-Monitor V2 actif avant Qt"
+    } else {
+        "Per-Monitor V2 absent : manifeste non pris en compte"
+    };
+    report.check("mise à l'échelle Per-Monitor V2", per_monitor, observed);
     instance_checks(&mut report);
     azuria_bridge::run(&mut report);
     if let Err(error) = std::fs::write(out, report.to_json()) {
