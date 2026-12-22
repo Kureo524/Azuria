@@ -4,6 +4,7 @@
 //!                                       le cadre, lot 1.4)
 //!   azuria.exe --version                écrit la version sur la sortie standard
 //!   azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport ; code 0 si tout est bon
+//!   azuria.exe --scene | --render ...   scène et planche du design system (voir design.rs)
 //!
 //! Sous-système Windows : pas de console. La sortie standard n'est visible que redirigée (`> fichier`).
 //! Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport non écrit), 2 arguments invalides,
@@ -15,7 +16,10 @@ use azuria_core::health::Report;
 use azuria_platform::instance::{APP_LOCK, Acquired, SingleInstance};
 use azuria_platform::{dpi, env, instance};
 
-const USAGE: &str = "usage : azuria.exe [--version | --selftest sortie.json]";
+mod design;
+
+const USAGE: &str = "usage : azuria.exe [--version | --selftest sortie.json | --scene [--window] [--tokens jetons.json] \
+                     | --render dossier [--tokens jetons.json] [--scales 1,1.25,1.5,3]]";
 
 fn main() {
     std::process::exit(run(std::env::args().skip(1).collect()));
@@ -29,7 +33,20 @@ fn run(args: Vec<String>) -> i32 {
             0
         }
         ["--selftest", out] => selftest(out),
+        ["--scene", rest @ ..] => with_options(rest, design::scene),
+        ["--render", out, rest @ ..] if !out.starts_with("--") => with_options(rest, |o| design::render(out, o)),
+        ["--render-one", out, scale, rest @ ..] => with_options(rest, |o| design::render_one(out, scale, o)),
         _ => {
+            eprintln!("{USAGE}");
+            2
+        }
+    }
+}
+
+fn with_options(rest: &[&str], command: impl FnOnce(&design::Options) -> i32) -> i32 {
+    match design::options(rest) {
+        Some(options) => command(&options),
+        None => {
             eprintln!("{USAGE}");
             2
         }
@@ -130,6 +147,9 @@ mod tests {
     fn unknown_arguments_are_refused() {
         assert_eq!(run(vec!["--nope".into()]), 2);
         assert_eq!(run(vec!["--selftest".into()]), 2);
+        assert_eq!(run(vec!["--render".into()]), 2);
+        assert_eq!(run(vec!["--render".into(), "--window".into()]), 2);
+        assert_eq!(run(vec!["--scene".into(), "--tokens".into()]), 2);
     }
 
     #[test]
