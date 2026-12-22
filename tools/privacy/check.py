@@ -6,7 +6,8 @@
     staged, message FICHIER, push ADRESSE             appelés par les crochets
 
 Sont examinés : le contenu des fichiers, leurs noms, les métadonnées des PNG, les chaînes des binaires, les messages, les
-tags, et l'identité des auteurs. Un commit est jugé sur **chaque** version qu'il publie : corriger un fichier au commit
+tags. L'identité des auteurs (nom, adresse mail) n'est pas contrôlée : le propriétaire l'accepte dans l'historique public
+(décision du 22 décembre 2026). Un commit est jugé sur **chaque** version qu'il publie : corriger un fichier au commit
 suivant ne suffit pas.
 
 Les termes propres à une personne (nom de session, nom complet) ne peuvent pas être écrits ici. Ils vont, un par ligne, dans
@@ -38,7 +39,6 @@ SECRET = {"jeton GitHub", "clé d'API", "clé privée", "mot de passe en clair"}
 CONFIG_FILE = re.compile(r"(?:\.(?:env|ini|json|ya?ml|toml|cfg|conf|properties)|(?:^|/)[^/]*\.env\.[^/]+)$", re.I)
 CONFIG_SECRET = re.compile(r"""(?i)(?<![A-Za-z])(?:password|passwd|mot_de_passe|secret|api_?key)["']?\s*[:=]\s*["']?(?![$<{%*])[^\s"',]{8,}""")
 FORBIDDEN_FILES = re.compile(r"(?:^|/)(?:\.env(?!\.example)[^/]*|local\.env|CLAUDE\.local\.md|[^/]+\.(?:pfx|snk|pem|key|kdbx|user))$|^_prive/|(?:^|/)(?:id_rsa|id_ed25519)$", re.I)
-NOREPLY = re.compile(r"@users\.noreply\.github\.com$|^noreply@github\.com$", re.I)
 OK_MARK = re.compile(r"privacy: ok \(\S[^)]{3,}\)")
 COMMON_WORDS = {"runneradmin", "runner", "user", "users", "admin", "administrator", "root", "test", "tests", "build", "data", "code", "home", "public", "default", "windows"}
 
@@ -143,14 +143,6 @@ class Report:
             shown, path = content[oid][0]
             self.text(shown, to_text(data), any(CONFIG_FILE.search(p) for _, p in content[oid]))
 
-    def identity(self, where, name, mail, role):
-        if not NOREPLY.search(mail):
-            self.found.append(f"{where} : adresse mail réelle comme {role} (utiliser l'adresse noreply de GitHub)")
-        self.text(f"{where} (nom de {role})", name)
-
-
-IDENT = re.compile(r"^(?:\w+ )?(.*?) ?<([^>]*)>")
-
 
 def blobs(objects):
     """Contenu de nombreux objets en un seul appel à git."""
@@ -168,8 +160,6 @@ def check_commits(report, spec):
     log = git("log", "--format=%H%x00%h%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x01", *spec).decode("utf-8", "replace")
     for entry in filter(str.strip, log.split("\x01")):
         full, short, an, ae, cn, ce, body = entry.strip("\n").split("\0")
-        report.identity(short, an, ae, "auteur")
-        report.identity(short, cn, ce, "commiteur")
         report.text(f"{short} (message)", body)
         changed = git("diff-tree", "-r", "-m", "--root", "--no-commit-id", "--no-renames", "--diff-filter=AMT", "-z", full)
         changed = changed.decode("utf-8", "replace").split("\0")
@@ -189,8 +179,6 @@ def check_push(report, remote, lines):
         report.text("nom de branche ou de tag", target)
         while git("cat-file", "-t", oid).strip() == b"tag":  # un tag annoté porte un auteur et un message
             header, _, message = git("cat-file", "tag", oid).decode("utf-8", "replace").partition("\n\n")
-            tagger = next((h for h in header.splitlines() if h.startswith("tagger ")), "")
-            report.identity("tag", *IDENT.match(tagger).groups(), "auteur") if tagger else None
             report.text("tag (en-tête)", "\n".join(h for h in header.splitlines() if not h.startswith("tagger ")))  # dont son nom d'origine
             report.text("tag (message)", message)
             oid = header.split()[1]
@@ -229,8 +217,6 @@ def main(args):
         # ADDED, MODIFIED... lus dans l'index : mode et objet, sans passer par le dossier de travail.
         raw = git("diff", "--cached", "--raw", "--no-renames", "--diff-filter=AMT", "--abbrev=64", "-z").decode("utf-8", "replace").split("\0")
         report.files("", [(m.split()[1], m.split()[3], p) for m, p in zip(raw[::2], raw[1::2])])
-        for variable, role in (("GIT_AUTHOR_IDENT", "auteur"), ("GIT_COMMITTER_IDENT", "commiteur")):
-            report.identity("prochain commit", *re.match(r"(.*?) ?<([^>]*)>", git("var", variable).decode("utf-8", "replace")).groups(), role)
     elif mode == "message":
         with open(args[1], encoding="utf-8", errors="replace") as f:
             report.text("message de commit", "".join(line for line in f if not line.startswith("#")))

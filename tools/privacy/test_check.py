@@ -118,11 +118,10 @@ class Guard(unittest.TestCase):
         self.assertFalse(self.staged(b"MZ\0\0" + WINDOWS.encode() + b"\0", "a.bin"))
         self.assertFalse(self.staged(b"MZ\0\0" + WINDOWS.encode("utf-16-le") + b"\0", "a.bin"))
 
-    def test_identity(self):
-        self.identity("Testeur", REAL_MAIL)
-        self.assertFalse(self.staged("x"))
-        self.identity(USER.upper(), NOREPLY)
-        self.assertFalse(self.staged("x"))
+    def test_author_identity_is_accepted(self):  # décision du 22 décembre 2026
+        for name, mail in (("Testeur", REAL_MAIL), (USER.upper(), NOREPLY)):
+            self.identity(name, mail)
+            self.assertTrue(self.staged("x"))
 
     def test_message(self):
         self.write("msg", "Add thing\n\nvu dans " + WINDOWS)
@@ -156,7 +155,7 @@ class Guard(unittest.TestCase):
 
     def test_annotated_tag(self):
         self.remote("origin", "HEAD")
-        for message, mail, fine in (("v1", NOREPLY, True), ("vu par " + USER, NOREPLY, False), ("v1", REAL_MAIL, False)):
+        for message, mail, fine in (("v1", NOREPLY, True), ("vu par " + USER, NOREPLY, False), ("v1", REAL_MAIL, True)):
             self.identity("Testeur", mail)
             self.git("tag", "-f", "-a", "v1", "-m", message)
             oid = self.git("rev-parse", "v1")

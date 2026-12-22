@@ -1,3 +1,6 @@
+> **Archive (18 décembre 2026)** : cette DA « Material You » est abandonnée. La référence est la charte V3,
+> `Documentation/Azuria_V3_Preproduction/02_ArtDirection/`.
+
 # Direction artistique « Material You »
 
 > DA d'Azuria depuis le 1er décembre 2026. Elle remplace la DA « Encre », qui reste lisible dans l'historique git.
