@@ -1,0 +1,18 @@
+Window "Azuria S1-b launcher (Qt Quick)" {Value,Window}
+  List "Résultats" {Invoke,Selection,Value}
+    ListItem "Neverness to Everness" {Invoke,Value,SelectionItem}
+      Button "Actions pour Neverness to Everness" {Invoke,Value}
+    ListItem "NetworkManager.cs" {Invoke,Value,SelectionItem} [selected]
+      Button "Actions pour NetworkManager.cs" {Invoke,Value}
+    ListItem "NetworkManager.cpp" {Invoke,Value,SelectionItem}
+      Button "Actions pour NetworkManager.cpp" {Invoke,Value}
+    ListItem "NetworkManager.uasset" {Invoke,Value,SelectionItem}
+      Button "Actions pour NetworkManager.uasset" {Invoke,Value}
+    ListItem "NetworkManager.blend" {Invoke,Value,SelectionItem}
+      Button "Actions pour NetworkManager.blend" {Invoke,Value}
+  Edit "Rechercher" {Invoke,Value,Text}
+  Menu "Actions pour NetworkManager.cs" {Invoke,Value}
+    MenuItem "Ouvrir" {Invoke,Value}
+    MenuItem "Exécuter en administrateur" {Invoke,Value}
+    MenuItem "Ouvrir l'emplacement" {Invoke,Value}
+    MenuItem "Ajouter aux favoris" {Invoke,Value}
