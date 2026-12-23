@@ -123,10 +123,11 @@ cargo build --release --features selftest -p azuria-app --target-dir target-self
 target-selftest\release\azuria.exe --bridge-test rapport.json      (Qt dans le PATH : il faut Qt6Test.dll)
 ```
 
-60 contrôles, environ 15 s : deux sens et liaisons (E1), 441 transitions de liste sous `QAbstractItemModelTester`
+67 contrôles, environ 25 s : deux sens et liaisons (E1), 441 transitions de liste sous `QAbstractItemModelTester`
 (E2), 100 demandes dans le désordre, annulations, réentrance QML, fil de l'interface jamais bloqué plus de 50 ms (E3),
-3 000 objets détruits avant, pendant et après la mise en file d'un résultat, handles, GDI, USER et mémoire stables,
-arrêt pendant une recherche (E4), paniques provoquées dans une commande, une tâche et une réception (E5). Les pannes
+9 000 objets détruits avant, pendant et après la mise en file d'un résultat, handles, GDI, USER et mémoire stables,
+arrêt pendant une recherche (E4), paniques provoquées à chaque entrée du modèle, au milieu
+d'une commande, dans une tâche, une réception et une commande différée (E5). Les pannes
 (`bridge/src/faults.rs`) et la sonde (`bridge/src/probe.rs`) n'existent que dans la version de test : aucun texte tapé
 ne peut en déclencher une. La fenêtre de l'autotest ne montre qu'un pixel, dans le coin de l'écran le plus à droite.
 
@@ -137,7 +138,7 @@ ne peut en déclencher une. La fenêtre de l'autotest ne montre qu'un pixel, dan
 | Azuria core on Linux | Ubuntu | le cœur compile et passe ses tests hors de Windows |
 | Azuria core without Qt | Windows Server 2025, sans Qt | frontières, tests et lint du cœur et de la plateforme |
 | Azuria package | Windows Server 2022, Qt 6.10.3 | tests et lint de tout l'espace de travail (avec et sans `selftest`), paquet Release, inventaire des licences, autotest du pont E1 à E5 en profil Release (artefact `azuria-bridge-test`) |
-| Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal, planche du design system (artefact `azuria-render`), `LICENCES.md` lisible |
+| Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal, aucun code de test dans le paquet, planche du design system (artefact `azuria-render`), `LICENCES.md` lisible |
 
 Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir devenir des checks requis.
 

@@ -20,7 +20,7 @@ contrat pour remplacer CXX-Qt sans toucher au cœur ni au QML (ADR-0001, §4).
 | `LauncherModel` | modèle de liste | `QAbstractListModel` | rôles `name`, `description`, `icon`, `kind`, `favorite` ; lignes changées par insertions et retraits ciblés, jamais par remise à zéro |
 | `LauncherModel` | `query` | propriété `string`, lecture et écriture, notifiée | filtre immédiat ; une recherche en cours est annulée, même si la requête ne change pas |
 | `LauncherModel` | `count`, `selectedRow`, `busy` | propriétés notifiées | nombre de lignes ; ligne sélectionnée (-1 si vide) ; une recherche de fond est en cours |
-| `LauncherModel` | `errorText` | propriété `string`, notifiée | dernière erreur (métier ou panique rattrapée), vide quand tout va bien |
+| `LauncherModel` | `errorText` | propriété `string`, notifiée | dernière erreur (métier ou panique rattrapée) ; effacée dès que `query`, `search` ou `toggleFavorite` aboutit ; « aucun catalogue installé » tant qu'il en manque un |
 | `LauncherModel` | `search(query)` | méthode | recherche de fond ; la dernière demande gagne ; rend sa génération |
 | `LauncherModel` | `published(generation)` | signal | un résultat de recherche vient d'être appliqué |
 | `LauncherModel` | `select(row)`, `toggleFavorite(row)`, `get(row)` | méthodes | sélection ; favori ajouté en fin ou retiré ; rôles d'une ligne par nom |
@@ -33,16 +33,23 @@ planche du design system) ; dans la version de test, `qrc:/qt/qml/Azuria/selftes
 
 - Le pont traduit, il ne décide rien : un appel QML devient une commande du cœur, un état du cœur devient des propriétés.
 - Toute méthode invocable (`#[qinvokable]`), toute écriture de propriété, toute méthode de modèle (`data`,
-  `rowCount`, `roleNames`), tout constructeur et toute fermeture mise dans la file de Qt passent par `guard::guard`,
-  corps entier compris : une panique y est rattrapée, comptée (`guard::caught`) et notée sur la sortie d'erreur. Les
-  accesseurs de propriétés générés par CXX-Qt n'y passent pas : une lecture de champ, sans code à nous.
+  `rowCount`, `roleNames`), tout constructeur qui calcule et toute fermeture mise dans la file de Qt passent par
+  `guard::guard`, corps entier compris : une panique y est rattrapée, comptée (`guard::caught`) et notée sur la sortie
+  d'erreur. N'y passent pas : les accesseurs générés par CXX-Qt, les constructeurs qui ne font que remplir des champs
+  (`AppBridge`, `DesignSystem`) et les méthodes triviales de la sonde de test. Ils doivent rester sans panique possible :
+  une panique là arrêterait le processus.
 - **L'état d'abord, les signaux ensuite** : un appel calcule tout ce qui peut échouer, modifie l'objet par des
   affectations qui ne paniquent pas, puis émet ses signaux. Entre un `begin…Rows` et son `end…Rows`, une seule
-  affectation. Une panique laisse donc l'objet comme avant l'appel, et l'erreur s'affiche dans `errorText`.
+  affectation. Une panique laisse donc les lignes et la requête d'avant l'appel (une recherche en
+  cours peut avoir été annulée), et l'erreur s'affiche dans `errorText`.
 - Un signal peut rendre la main à un gestionnaire QML qui rappelle le modèle : pendant un changement de lignes, la
-  commande est remise dans la file de Qt (`postpone`) ; après chaque signal d'une réception, le jeton est revérifié.
+  commande est remise dans la file de Qt (`postpone`) avec le rang et l'élément choisis à sa réception ; après chaque
+  signal d'une réception, le jeton est revérifié.
 - Un résultat de fond est revérifié dans le fil de Qt juste avant d'être appliqué : périmé, ou destiné à un objet
   détruit (la mise en file échoue), il est jeté. Détruire un modèle n'attend jamais ses tâches.
+- Ne jamais détruire un modèle de façon synchrone depuis un de ses gestionnaires : CXX-Qt tient un verrou pendant
+  l'exécution d'une fermeture mise en file, et le fil de Qt se bloquerait. Le `destroy()` du QML est différé, donc sûr.
+- Les favoris modifiés appartiennent à leur `LauncherModel` : ils ne sont ni partagés entre deux modèles, ni enregistrés.
 - Le cœur n'expose jamais de type Qt (`QString`, `QVariant`…).
 - Tout le C++ et tout l'`unsafe` du pont restent dans ce crate.
 

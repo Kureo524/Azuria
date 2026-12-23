@@ -22,7 +22,7 @@ sys.stderr.reconfigure(encoding="utf-8")
 
 TARGET = "x86_64-pc-windows-msvc"
 BRIDGE_ONLY = {"cxx", "cxx-qt", "cxx-qt-lib", "cxx-qt-build"}
-CORE_ALLOWED = {"serde_json", "serde_core", "itoa", "memchr", "zmij", "unicode-normalization", "tinyvec", "tinyvec_macros"}
+CORE_ALLOWED = {"serde_json", "serde_core", "itoa", "memchr", "zmij", "unicode-normalization", "tinyvec"}
 QT_OR_CXX = re.compile(r"(^|[-_])qt([-_]|$)|^qt|^cxx|qmetaobject|qttypes", re.I)
 
 

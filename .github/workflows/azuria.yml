@@ -88,7 +88,7 @@ jobs:
           if (-not $p.WaitForExit(300000)) { $p.Kill(); Get-Content bridge-test.log; throw 'timeout' }
           Get-Content bridge-test.log
           $report = Get-Content bridge-test.json -Raw | ConvertFrom-Json
-          if ($p.ExitCode -ne 0 -or -not $report.passed -or $report.checks.Count -lt 60) { throw 'bridge self-test incomplete or failed' }
+          if ($p.ExitCode -ne 0 -or -not $report.passed -or $report.checks.Count -lt 67) { throw 'bridge self-test incomplete or failed' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -133,6 +133,20 @@ jobs:
           if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
           $report = Get-Content selftest.json -Raw -Encoding UTF8 | ConvertFrom-Json
           if (-not $report.passed -or $report.checks.Count -lt 6) { throw 'self-test report incomplete or failed' }
+      # Neither the bridge self-test nor its provoked faults may ship.
+      - name: No test code in the shipped package
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $p = Start-Process azuria\azuria.exe '--bridge-test bridge-test.json' -PassThru -RedirectStandardError refused.log
+          $null = $p.Handle
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'timeout' }
+          if ($p.ExitCode -ne 2) { throw "--bridge-test must be refused with code 2, got $($p.ExitCode)" }
+          $bytes = [IO.File]::ReadAllBytes("$PWD\azuria\azuria.exe")
+          $texts = foreach ($name in 'us-ascii', 'utf-16') { [Text.Encoding]::GetEncoding($name).GetString($bytes) }
+          foreach ($word in 'panique provoqu', 'BridgeProbe', 'BridgeTest') {
+            if ($texts | Where-Object { $_.Contains($word) }) { throw "test code in azuria.exe: $word" }
+          }
+          if (Get-ChildItem azuria -Recurse -Filter 'Qt6*Test*.dll') { throw 'Qt Test in the package' }
       - name: Version
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
