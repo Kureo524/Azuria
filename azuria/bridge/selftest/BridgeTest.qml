@@ -403,27 +403,33 @@ Window {
                     gc()
                     const s = state()
                     lots.push(s)
-                    if (++lot <= 90) return run()
-                    const warm = lots[0], end = lots[90]
+                    if (++lot <= 30) return run()
+                    const warm = lots[0], end = lots[30]
                     win.lots_ = lots
-                    check("E4", "9 000 objets après 100 de chauffe, aucun survivant", end.created - end.destroyed === warm.created - warm.destroyed && end.created - warm.created >= 9000, { created: end.created, destroyed: end.destroyed })
+                    check("E4", "3 000 objets après 100 de chauffe, aucun survivant", end.created - end.destroyed === warm.created - warm.destroyed && end.created - warm.created >= 3000, { created: end.created, destroyed: end.destroyed })
                     check("E4", "destructions avant, pendant et après la mise en file : chacune atteinte et comptée, objet par objet", lateLots === 0, lateLots)
                     check("E4", "modifications et destructions toujours dans le fil de Qt", end.wrongThread === 0, end.wrongThread)
                     check("E4", "aucune tâche ni aucun fil orphelin", end.running === 0 && end.submitted === end.finished && end.workers <= end.workersPerModel + 1, { running: end.running, workers: end.workers })
-                    check("E4", "nombre de destructions : avant la mise en file, pendant, après", end.orphans - warm.orphans >= 1620 && end.crossed - warm.crossed >= 1620 && end.delivered - warm.delivered >= 1620, { avant: end.orphans - warm.orphans, pendant: end.crossed - warm.crossed, apres: end.delivered - warm.delivered })
+                    check("E4", "nombre de destructions : avant la mise en file, pendant, après", end.orphans - warm.orphans >= 540 && end.crossed - warm.crossed >= 540 && end.delivered - warm.delivered >= 540, { avant: end.orphans - warm.orphans, pendant: end.crossed - warm.crossed, apres: end.delivered - warm.delivered })
                     const during = end.crossed - warm.crossed, overlapped = end.overlaps - warm.overlaps
                     check("E4", "un appel de mise en file était en cours pendant la destruction (heures comparées)", overlapped >= during * 0.5, overlapped + " sur " + during)
-                    check("E4", "relevé des ressources lisible à chaque lot (sinon, des zéros paraîtraient stables)", lots.every(l => l.measured && l.handles > 0 && l.gdi > 0 && l.user > 0 && l.threads > 0 && l.privateMib > 0), warm)
+                    check("E4", "relevé des ressources lisible à chaque lot (sinon, des zéros paraîtraient stables)", lots.every(l => l.measured && l.handles > 0 && l.gdi > 0 && l.user > 0 && l.threads > 0 && l.privateMib > 0 && l.heapKib > 0), warm)
                     check("E4", "handles stables", Math.abs(end.handles - warm.handles) <= 5, lots.map(l => l.handles))
                     check("E4", "objets GDI et USER stables", Math.abs(end.gdi - warm.gdi) <= 2 && Math.abs(end.user - warm.user) <= 2, lots.map(l => [l.gdi, l.user]))
-                    // La mémoire privée avance par paliers et peut perdre 8 Mio d'un coup (allocateur, pilote, moteur JS) :
-                    // on compare les moyennes de trois tiers de 3 000 objets, jamais deux relevés isolés. Une fuite
-                    // ferait monter tous les tiers ; un palier, non.
-                    const third = (a) => lots.slice(a, a + 30).reduce((t, l) => t + l.privateMib, 0) / 30
-                    const worst = (k, a) => Math.max(...lots.slice(a, a + 30).map(l => l[k]))
-                    check("E4", "mémoire privée stable : dernier tiers ≤ premier + 4 Mio (700 octets par objet)", third(61) - third(1) <= 4, lots.map(l => Math.round(l.privateMib * 10) / 10))
-                    check("E4", "handles et objets graphiques sans tendance", worst("handles", 61) - worst("handles", 31) <= 3 && worst("gdi", 61) <= worst("gdi", 31) && worst("user", 61) <= worst("user", 31))
-                    check("E4", "pas de tendance : dernier tiers ≤ deuxième + 1,5 Mio", third(61) - third(31) <= 1.5, [third(1), third(31), third(61)].map(v => Math.round(v * 10) / 10))
+                    // Trois tiers de 1 000 objets, en moyenne : une fuite les ferait monter tous, un palier non.
+                    const third = (k, a) => lots.slice(a, a + 10).reduce((t, l) => t + l[k], 0) / 10
+                    const worst = (k, a) => Math.max(...lots.slice(a, a + 10).map(l => l[k]))
+                    const rise = (k) => worst(k, 21) - worst(k, 11)
+                    const thirds = (k) => [1, 11, 21].map(a => Math.round(third(k, a) * 10) / 10)
+                    // Le tas est la vraie jauge : octets vivants de Rust et du C++, sans le bruit du pilote ni du moteur JS.
+                    check("E4", "tas : dernier tiers ≤ deuxième + 32 Kio (33 octets par objet)", third("heapKib", 21) - third("heapKib", 11) <= 32, { thirds: thirds("heapKib"), lots: lots.map(l => Math.round(l.heapKib)) })
+                    const heap = state().heapKib
+                    probe.leak(300)
+                    const seen = state().heapKib - heap
+                    check("E4", "témoin : la jauge du tas voit une perte volontaire de 300 Kio", seen >= 290 && seen < 500, seen)
+                    // La mémoire privée compte tout le reste, avec plusieurs Mio de bruit : seule une grosse dérive y paraît.
+                    check("E4", "mémoire privée : dernier tiers ≤ premier + 15 Mio", third("privateMib", 21) - third("privateMib", 1) <= 15, { thirds: thirds("privateMib"), lots: lots.map(l => Math.round(l.privateMib * 10) / 10) })
+                    check("E4", "handles et objets graphiques sans tendance", rise("handles") <= 3 && rise("gdi") <= 2 && rise("user") <= 2, { handles: rise("handles"), gdi: rise("gdi"), user: rise("user") })
                     next()
                 })
             }

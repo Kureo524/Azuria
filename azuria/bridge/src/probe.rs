@@ -76,6 +76,9 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "stopHeartbeat"]
         fn stop_heartbeat(self: &BridgeProbe) -> f64;
+        /// Perd exprès `kib` Kio de tas : la jauge d'E4 doit les voir.
+        #[qinvokable]
+        fn leak(self: &BridgeProbe, kib: i32);
         /// `n` modèles créés puis détruits sur-le-champ : avant, pendant ou après la mise en file d'un résultat.
         #[qinvokable]
         fn cycles(self: &BridgeProbe, n: i32) -> bool;
@@ -124,6 +127,7 @@ impl qobject::BridgeProbe {
             json!({
                 "measured": measured.is_ok(),
                 "handles": r.handles, "gdi": r.gdi, "user": r.user, "threads": r.threads, "privateMib": r.private_mib,
+                "heapKib": r.heap_kib,
                 "submitted": c.submitted, "finished": c.finished, "cancelled": c.cancelled, "running": c.running,
                 "workers": c.threads, "workersPerModel": WORKERS, "peak": c.peak, "disordered": c.disordered,
                 "interrupted": c.interrupted,
@@ -203,6 +207,14 @@ impl qobject::BridgeProbe {
     pub fn stop_heartbeat(&self) -> f64 {
         BEATING.store(false, SeqCst);
         WORST_US.load(SeqCst) as f64 / 1000.0
+    }
+
+    pub fn leak(&self, kib: i32) {
+        let _ = guard("BridgeProbe.leak", || {
+            for _ in 0..kib {
+                std::mem::forget(std::hint::black_box(vec![1u8; 1024]));
+            }
+        });
     }
 
     pub fn cycles(&self, n: i32) -> bool {
