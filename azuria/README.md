@@ -60,6 +60,8 @@ Visual Studio (`VsDevCmd.bat -vcvars_ver=14.44`), avec `QMAKE` et `%QT_ROOT%\bin
 ```
 azuria.exe                          lance Azuria (socle : charge l'interface et s'arrête)
 azuria.exe --version                écrit « Azuria x.y.z » sur la sortie standard (visible redirigée)
+azuria.exe --config fichier.json    charge ce fichier de configuration comme au lancement (il est migré s'il est ancien)
+                                    et écrit les avertissements sur la sortie d'erreur ; code 1 s'il y en a
 azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport
 azuria.exe --scene [--window] [--tokens jetons.json]
                                     scène du design system ; avec --tokens, chaque enregistrement l'actualise
@@ -131,6 +133,28 @@ une tâche, une réception et une commande différée (E5). Le tas compté est c
 allouent ; ni le moteur JavaScript, ni le pilote graphique n'y sont. Les pannes (`bridge/src/faults.rs`) et la sonde
 (`bridge/src/probe.rs`) n'existent que dans la version de test : aucun texte tapé ne peut en déclencher une. La fenêtre
 de l'autotest ne montre qu'un pixel, dans le coin de l'écran le plus à droite.
+
+## Configuration
+
+`%APPDATA%\Azuria\config.json`, lu au lancement. Il n'est créé qu'au premier réglage changé.
+
+```json
+{ "schemaVersion": 1, "keys": { "windowsKey": false } }
+```
+
+| Fichier | Ce que fait Azuria |
+|---|---|
+| absent | réglages par défaut, rien n'est écrit |
+| ancien format | migré, étape par étape ; l'original est gardé (`config.format1.json`) |
+| illisible | réglages par défaut et avertissement ; laissé en place, puis copié (`config.illisible.json`) avant la première écriture |
+| plus récent, ou refusé par Windows | réglages par défaut et avertissement ; jamais modifié |
+| modifié par un autre programme depuis sa lecture | l'enregistrement est refusé |
+| réglage de mauvais type ou inconnu | avertissement ; les autres réglages servent, les clés inconnues sont gardées |
+
+Une copie n'en remplace jamais une autre. L'écriture passe par un fichier temporaire, puis un renommage ; les clés sont
+alors triées. Les réglages des anciennes versions d'Azuria (`settings.json`, `shell.json`, même dossier) ne sont ni lus ni
+modifiés. Nouveau format : ajouter une étape à la fin de `STEPS` (`core/src/config.rs`), avec son test ; une étape
+publiée ne change plus. Les avertissements vont sur la sortie d'erreur tant que l'interface ne peut pas les montrer.
 
 ## CI (`.github/workflows/azuria.yml`)
 

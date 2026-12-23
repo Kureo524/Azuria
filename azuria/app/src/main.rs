@@ -3,6 +3,8 @@
 //!   azuria.exe                          lance Azuria (le socle charge l'interface et s'arrête : rien à afficher avant
 //!                                       le cadre, lot 1.4)
 //!   azuria.exe --version                écrit la version sur la sortie standard
+//!   azuria.exe --config fichier.json    charge ce fichier de configuration comme au lancement (migration comprise) et
+//!                                       écrit les avertissements ; code 1 s'il y en a
 //!   azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport ; code 0 si tout est bon
 //!   azuria.exe --scene | --render ...   scène et planche du design system (voir design.rs)
 //!   azuria.exe --bridge-test sortie.json   autotest du pont, E1 à E5 (version de test seulement : `--features selftest`)
@@ -14,12 +16,13 @@
 #![windows_subsystem = "windows"]
 
 use azuria_core::health::Report;
+use azuria_core::store::{FILE_NAME, Store};
 use azuria_platform::instance::{APP_LOCK, Acquired, SingleInstance};
-use azuria_platform::{dpi, env, instance};
+use azuria_platform::{dpi, env, folders, instance};
 
 mod design;
 
-const USAGE: &str = "usage : azuria.exe [--version | --selftest sortie.json | --scene [--window] [--tokens jetons.json] \
+const USAGE: &str = "usage : azuria.exe [--version | --config fichier.json | --selftest sortie.json | --scene [--window] [--tokens jetons.json] \
                      | --render dossier [--tokens jetons.json] [--scales 1,1.25,1.5,3]]";
 
 fn main() {
@@ -33,6 +36,7 @@ fn run(args: Vec<String>) -> i32 {
             println!("{} {}", azuria_core::NAME, azuria_core::version());
             0
         }
+        ["--config", path] if !path.starts_with("--") => config(path),
         ["--selftest", out] => selftest(out),
         ["--scene", rest @ ..] => with_options(rest, design::scene),
         ["--render", out, rest @ ..] if !out.starts_with("--") => with_options(rest, |o| design::render(out, o)),
@@ -68,12 +72,34 @@ fn launch() -> i32 {
             return 1;
         }
     };
+    // Avant Qt : l'interface lira ces réglages. Rien n'arrête le lancement, un fichier abîmé donne les réglages par défaut.
+    match folders::settings() {
+        Ok(folder) => tell(&Store::load(folder.join(FILE_NAME))),
+        Err(error) => eprintln!("azuria: dossier des réglages introuvable, réglages par défaut : {error}"),
+    }
     let mut report = Report::new();
     let code = azuria_bridge::run(&mut report);
     if code != 0 {
         eprintln!("{}", report.to_json());
     }
     code
+}
+
+/// Charge un fichier de configuration comme au lancement, sans rien lancer d'autre.
+fn config(path: &str) -> i32 {
+    if !std::path::Path::new(path).is_file() {
+        eprintln!("azuria: fichier de configuration introuvable");
+        return 1;
+    }
+    let store = Store::load(path.into());
+    tell(&store);
+    i32::from(!store.notices().is_empty())
+}
+
+fn tell(store: &Store) {
+    for notice in store.notices() {
+        eprintln!("azuria: {notice}");
+    }
 }
 
 /// Contrôle le programme tel qu'il est livré : manifeste, verrou, Qt, module QML, pont. Le rapport est écrit même en
@@ -181,6 +207,7 @@ mod tests {
     fn unknown_arguments_are_refused() {
         assert_eq!(run(vec!["--nope".into()]), 2);
         assert_eq!(run(vec!["--selftest".into()]), 2);
+        assert_eq!(run(vec!["--config".into()]), 2);
         assert_eq!(run(vec!["--render".into()]), 2);
         assert_eq!(run(vec!["--render".into(), "--window".into()]), 2);
         assert_eq!(run(vec!["--scene".into(), "--tokens".into()]), 2);

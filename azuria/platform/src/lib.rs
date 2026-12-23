@@ -5,5 +5,6 @@
 
 pub mod dpi;
 pub mod env;
+pub mod folders;
 pub mod instance;
 pub mod process;
