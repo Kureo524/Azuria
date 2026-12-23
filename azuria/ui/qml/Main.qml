@@ -1,7 +1,7 @@
 // Point d'entrée de l'interface d'Azuria.
 //
-// Le socle (lot 1.1) ne dessine rien : aucune fenêtre, aucune image au repos. Il prouve seulement que le module QML
-// est construit, chargé, et qu'il lit le pont. Le cadre arrive au lot 1.4, les composants au lot 1.3.
+// Aucune fenêtre, aucune image au repos : le cadre est posé par Rust, sans Qt (`app/src/frame.rs`), et le premier panneau
+// arrive au lot 1.7. Ce fichier prouve que le module QML est construit, chargé, et qu'il lit le pont.
 import QtQml
 import Azuria
 

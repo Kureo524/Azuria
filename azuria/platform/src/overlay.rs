@@ -1,0 +1,148 @@
+//! Une image posée au bord de l'écran : fenêtre au-dessus des autres, jamais active, que la souris traverse.
+//!
+//! Windows garde l'image et la compose lui-même : rien n'est dessiné tant qu'elle ne change pas, et Azuria n'utilise ni
+//! carte graphique ni mémoire d'écran pour elle, seulement la surface de l'image.
+
+use crate::desktop;
+use windows::Win32::Foundation::{COLORREF, ERROR_INVALID_PARAMETER, HWND, POINT, RECT, SIZE};
+use windows::Win32::Graphics::Gdi::{
+    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, SelectObject,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, GetWindowRect, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
+    SWP_SHOWWINDOW, SetWindowPos, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+};
+use windows::core::{Error, Result, w};
+
+/// La fenêtre vit tant que la valeur vit. À créer et à détruire sur le fil de [`desktop::run`].
+#[derive(Debug)]
+pub struct Overlay {
+    window: HWND,
+    place: (i32, i32, i32, i32),
+}
+
+impl Overlay {
+    /// Fenêtre encore cachée, en pixels du bureau (gauche, haut, droite, bas). `pixels` : 0xAARRGGBB prémultiplié.
+    pub fn new(place: (i32, i32, i32, i32), pixels: &[u32]) -> Result<Overlay> {
+        let (left, top, right, bottom) = place;
+        let (width, height) = (right - left, bottom - top);
+        if width <= 0 || height <= 0 || pixels.len() != width as usize * height as usize {
+            return Err(Error::from(ERROR_INVALID_PARAMETER));
+        }
+        let class = desktop::class()?;
+        // Couche et transparence à la souris ensemble : les clics vont à la fenêtre du dessous, même d'un autre programme.
+        let style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        // SAFETY: classe enregistrée par `desktop::class`, aucune donnée passée à la fenêtre.
+        let window = unsafe {
+            CreateWindowExW(style, class, w!("Azuria"), WS_POPUP, left, top, width, height, None, None, None, None)
+        }?;
+        let overlay = Overlay { window, place }; // détruite si la suite échoue
+        overlay.fill(width, height, pixels)?;
+        Ok(overlay)
+    }
+
+    fn fill(&self, width: i32, height: i32, pixels: &[u32]) -> Result<()> {
+        let header = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height, // première ligne en haut
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        };
+        let info = BITMAPINFO { bmiHeader: header, ..Default::default() };
+        let mut bits = std::ptr::null_mut();
+        // SAFETY: `info` décrit une image de width × height pixels de 32 bits, soit `pixels.len()` valeurs (vérifié par
+        // `new`) : la copie tient dans `bits`. L'image est retirée du contexte avant d'être détruite.
+        unsafe {
+            let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u32>(), pixels.len());
+            let memory = CreateCompatibleDC(None);
+            let before = SelectObject(memory, bitmap.into());
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+                ..Default::default()
+            };
+            let (at, size) = (POINT { x: self.place.0, y: self.place.1 }, SIZE { cx: width, cy: height });
+            let origin = POINT::default();
+            let done = UpdateLayeredWindow(
+                self.window,
+                None,
+                Some(&at),
+                Some(&size),
+                Some(memory),
+                Some(&origin),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            );
+            SelectObject(memory, before);
+            let _ = DeleteDC(memory);
+            let _ = DeleteObject(bitmap.into());
+            done
+        }
+    }
+
+    /// Où la fenêtre se trouve vraiment, selon Windows.
+    pub fn place(&self) -> Result<(i32, i32, i32, i32)> {
+        let mut r = RECT::default();
+        // SAFETY: fenêtre à nous, rectangle à nous.
+        unsafe { GetWindowRect(self.window, &mut r) }?;
+        Ok((r.left, r.top, r.right, r.bottom))
+    }
+
+    /// Identité de la fenêtre pour Windows.
+    pub fn id(&self) -> isize {
+        self.window.0 as isize
+    }
+
+    /// Montre ou cache la fenêtre, et la remet à sa place : Windows déplace les fenêtres quand un écran part.
+    pub fn show(&self, visible: bool) -> Result<()> {
+        let (left, top, right, bottom) = self.place;
+        let flags = if visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW } | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        // SAFETY: fenêtre à nous, vivante.
+        unsafe { SetWindowPos(self.window, Some(HWND_TOPMOST), left, top, right - left, bottom - top, flags) }
+    }
+}
+
+impl Drop for Overlay {
+    fn drop(&mut self) {
+        // SAFETY: fenêtre à nous, détruite une seule fois.
+        let _ = unsafe { DestroyWindow(self.window) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, IsWindowVisible, WindowFromPoint};
+
+    #[test]
+    fn the_image_is_in_place_never_active_and_lets_the_mouse_through() {
+        let overlay = Overlay::new((0, 0, 40, 4), &[0xFF20_262E; 160]).unwrap();
+        let window = overlay.window;
+        // SAFETY: lectures d'état d'une fenêtre à nous.
+        unsafe {
+            assert!(!IsWindowVisible(window).as_bool(), "cachée à la création");
+            overlay.show(true).unwrap();
+            assert!(IsWindowVisible(window).as_bool());
+            assert_eq!(overlay.place().unwrap(), (0, 0, 40, 4));
+            assert_ne!(WindowFromPoint(POINT { x: 20, y: 2 }), window, "la souris traverse");
+            assert_ne!(GetForegroundWindow(), window);
+            overlay.show(false).unwrap();
+            assert!(!IsWindowVisible(window).as_bool());
+            drop(overlay);
+            assert!(!IsWindow(Some(window)).as_bool());
+        }
+    }
+
+    #[test]
+    fn an_image_of_the_wrong_size_is_refused() {
+        assert!(Overlay::new((0, 0, 40, 4), &[0; 159]).is_err());
+        assert!(Overlay::new((0, 0, 0, 4), &[]).is_err());
+    }
+}

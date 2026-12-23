@@ -161,14 +161,20 @@ jobs:
           set PATH=%SystemRoot%\System32;%SystemRoot%
           start "" /wait cmd /c "start /b /wait azuria\azuria.exe --version > version-cmd.txt"
           findstr /b "Azuria" version-cmd.txt || exit /b 1
-      - name: Normal launch returns cleanly
+      # Le cadre reste jusqu'à `--quit`, qui attend la vraie fin ; ensuite, plus rien à fermer (code 3).
+      - name: Normal launch stays, then quits cleanly
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          function Quit { (Start-Process azuria\azuria.exe '--quit' -PassThru -Wait -RedirectStandardError quit.log).ExitCode }
           $p = Start-Process azuria\azuria.exe -PassThru -RedirectStandardError launch.log
           $null = $p.Handle
-          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'timeout' }
-          Get-Content launch.log -ErrorAction SilentlyContinue
+          if ($p.WaitForExit(10000)) { Get-Content launch.log; throw "stopped by itself, exit code $($p.ExitCode)" }
+          $quit = Quit
+          Get-Content launch.log, quit.log
+          if ($quit -or -not $p.HasExited) { if (-not $p.HasExited) { $p.Kill() }; throw "quit: exit code $quit" }
           if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
+          if ((Get-Item launch.log).Length) { throw 'the launch reported a problem' }
+          if ((Quit) -ne 3) { throw 'an Azuria is still there' }
       - name: Design system plate (every state, four scales, checks)
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"

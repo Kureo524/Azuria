@@ -32,6 +32,10 @@ Ce qui décide : transparence et formes organiques ; saisie, IME et accessibilit
 
 Le propriétaire a retenu Qt Quick : coût raisonnable, boîte à outils utile au développement et à la maintenance.
 
+**Précision du 23 décembre 2026 (lot 1.4)** : le cadre des écrans, une image fixe sans texte ni interaction, est posé par
+Rust dans des fenêtres Windows natives. En Qt Quick, il prenait à lui seul 250 à 400 Mio, au-delà du budget de toute la
+session ; mesures dans `azuria/README.md`, « Cadre ». Tout ce qui s'anime, s'écrit ou se clique reste en Qt Quick.
+
 ## 3. Décision 2 : le cœur
 
 Question du spike S1-c : un cœur Rust relié à Qt Quick est-il raisonnable, ou faut-il du C++ ? Les critères ont été relus
