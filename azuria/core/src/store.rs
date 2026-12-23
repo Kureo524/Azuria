@@ -43,7 +43,11 @@ impl Store {
 
     /// Lit le fichier sans jamais écrire, et rend ce qui ne va pas.
     pub fn check(path: PathBuf) -> Vec<String> {
-        Self::open(path, Config::parse).0.notices
+        Self::check_with(path, Config::parse)
+    }
+
+    fn check_with(path: PathBuf, parse: impl Fn(&str) -> Result<Parsed, ConfigError>) -> Vec<String> {
+        Self::open(path, parse).0.notices
     }
 
     fn load_with(path: PathBuf, parse: impl Fn(&str) -> Result<Parsed, ConfigError>) -> Self {
@@ -232,6 +236,16 @@ mod tests {
 
     const OLD: &str = r#"{"schemaVersion": 1, "winKey": true}"#;
 
+    /// Lit avec une migration d'essai (format 1 vers 2) : aucun ancien format n'a encore été publié.
+    fn parse_two(text: &str) -> Result<Parsed, ConfigError> {
+        fn step(raw: &mut Object) -> Result<(), String> {
+            let win = raw.remove("winKey").ok_or("« winKey » absent")?;
+            raw.insert("keys".into(), serde_json::json!({ "windowsKey": win }));
+            Ok(())
+        }
+        parse_with(text, &[step])
+    }
+
     struct Folder(PathBuf);
 
     impl Folder {
@@ -248,14 +262,8 @@ mod tests {
             fs::read_to_string(self.0.join(name)).unwrap()
         }
 
-        /// Charge avec une migration d'essai (format 1 vers 2) : aucun ancien format n'a encore été publié.
         fn load(&self) -> Store {
-            fn step(raw: &mut Object) -> Result<(), String> {
-                let win = raw.remove("winKey").ok_or("« winKey » absent")?;
-                raw.insert("keys".into(), serde_json::json!({ "windowsKey": win }));
-                Ok(())
-            }
-            Store::load_with(self.0.join(FILE_NAME), |text| parse_with(text, &[step]))
+            Store::load_with(self.0.join(FILE_NAME), parse_two)
         }
     }
 
@@ -277,6 +285,13 @@ mod tests {
         let again = folder.load();
         assert!(again.config.windows_key() && again.notices().is_empty(), "une seule fois : {:?}", again.notices());
         assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_check_does_not_migrate() {
+        let folder = Folder::new("check");
+        assert!(Store::check_with(folder.0.join(FILE_NAME), parse_two).is_empty());
+        assert_eq!((folder.read(FILE_NAME).as_str(), fs::read_dir(&folder.0).unwrap().count()), (OLD, 1));
     }
 
     #[test]

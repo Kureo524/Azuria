@@ -154,6 +154,13 @@ jobs:
           $version = Get-Content version.txt
           $version
           if ($p.ExitCode -or $version -notmatch '^Azuria \d+\.\d+\.\d+$') { throw 'version check failed' }
+      # Dans une console neuve : ici, les sorties sont déjà des tubes, et le défaut cherché ne se verrait pas.
+      - name: Version redirected from a console
+        shell: cmd
+        run: |
+          set PATH=%SystemRoot%\System32;%SystemRoot%
+          start "" /wait cmd /c "start /b /wait azuria\azuria.exe --version > version-cmd.txt"
+          findstr /b "Azuria" version-cmd.txt || exit /b 1
       - name: Normal launch returns cleanly
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"

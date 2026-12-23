@@ -141,7 +141,11 @@ pub(crate) fn parse_with(text: &str, steps: &[Step]) -> Result<Parsed, ConfigErr
     // L'endroit de la faute, pour la corriger ; le message de serde_json est en anglais.
     let place = |e: serde_json::Error| {
         let text = e.to_string();
-        let what = if e.is_data() { text.split(" at line").next().unwrap_or_default() } else { "faute d'écriture" };
+        let what = if e.is_data() {
+            text.rsplit_once(" at line").map_or(text.as_str(), |(what, _)| what)
+        } else {
+            "faute d'écriture (souvent une virgule, un guillemet ou une accolade)"
+        };
         bad(format!("{what}, vers la ligne {}, colonne {}", e.line(), e.column()))
     };
     let Unique(root) = serde_json::from_str(text).map_err(place)?;

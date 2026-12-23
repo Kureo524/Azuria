@@ -71,6 +71,10 @@ azuria.exe --bridge-test sortie.json
                                     autotest du pont, critères E1 à E5 (version de test seulement, voir « Pont »)
 ```
 
+Les commandes répondent dans la console d'où elles sont lancées, ou dans le fichier vers lequel on les redirige (`cmd`). La
+console n'attend pas un programme fenêtré : `start /wait azuria.exe …` pour lire le résultat avant l'invite, et le code
+de sortie. PowerShell 5.1 ne sait pas rediriger sa sortie avec `>` : passer par `cmd`, ou par `Start-Process`.
+
 Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport impossible à écrire), 2 arguments
 invalides, 3 déjà lancé dans la session.
 

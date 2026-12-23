@@ -31,7 +31,8 @@ fn main() {
 }
 
 fn run(args: Vec<String>) -> i32 {
-    if !args.is_empty() {
+    // Ni le lancement normal ni la scène : ils durent, et fermer la console les arrêterait.
+    if args.first().is_some_and(|command| command != "--scene") {
         console::attach();
     }
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
@@ -95,7 +96,7 @@ const SETTINGS: &str = r"%APPDATA%\Azuria\config.json";
 /// Contrôle un fichier de configuration, sans le modifier.
 fn config(path: &str) -> i32 {
     if !std::path::Path::new(path).exists() {
-        eprintln!("azuria: fichier de configuration introuvable");
+        eprintln!("azuria: {path} : fichier introuvable");
         return 1;
     }
     let notices = Store::check(path.into());

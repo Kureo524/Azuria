@@ -197,6 +197,15 @@ fn a_link_is_followed_and_never_replaced() {
 }
 
 #[test]
+fn a_copy_is_named_after_its_file() {
+    let folder = Folder::new("named");
+    let file = folder.0.join("autre.json");
+    fs::write(&file, "abîmé").unwrap();
+    Store::load(file).save().unwrap();
+    assert_eq!(folder.names(), ["autre.illisible.json", "autre.json"]);
+}
+
+#[test]
 fn a_check_never_writes() {
     let folder = Folder::with("check", "abîmé");
     assert_eq!(Store::check(folder.file()).len(), 1);
