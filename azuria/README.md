@@ -11,7 +11,7 @@ n'affiche encore rien. Le cadre arrive au lot 1.4.
 
 ```
 azuria/
-  core/       azuria-core      logique pure : ni Qt, ni Windows. Testée sans Qt en CI.
+  core/       azuria-core      la logique : ni Qt, ni Windows. Testée sans Qt en CI. Seul `store` touche au disque.
   platform/   azuria-platform  Windows : écrans, fenêtres, session, touches. Ne connaît pas Qt.
   bridge/     azuria-bridge    le pont avec Qt, et rien d'autre. Seul crate à dépendre de cxx et cxx-qt.
                                selftest/ : la scène de l'autotest du pont (version de test seulement).
@@ -59,7 +59,9 @@ Visual Studio (`VsDevCmd.bat -vcvars_ver=14.44`), avec `QMAKE` et `%QT_ROOT%\bin
 
 ```
 azuria.exe                          lance Azuria (socle : charge l'interface et s'arrête)
-azuria.exe --version                écrit « Azuria x.y.z » sur la sortie standard (visible redirigée)
+azuria.exe --version                écrit « Azuria x.y.z » sur la sortie standard
+azuria.exe --config fichier.json    contrôle ce fichier de configuration, sans le modifier ; code 1 et la liste des
+                                    défauts s'il y en a
 azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport
 azuria.exe --scene [--window] [--tokens jetons.json]
                                     scène du design system ; avec --tokens, chaque enregistrement l'actualise
@@ -68,6 +70,10 @@ azuria.exe --render dossier [--tokens jetons.json] [--scales 1,1.25,1.5,3]
 azuria.exe --bridge-test sortie.json
                                     autotest du pont, critères E1 à E5 (version de test seulement, voir « Pont »)
 ```
+
+Les commandes répondent dans la console d'où elles sont lancées, ou dans le fichier vers lequel on les redirige (`cmd`). La
+console n'attend pas un programme fenêtré : `start /wait azuria.exe …` pour lire le résultat avant l'invite, et le code
+de sortie. PowerShell 5.1 ne sait pas rediriger sa sortie avec `>` : passer par `cmd`, ou par `Start-Process`.
 
 Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport impossible à écrire), 2 arguments
 invalides, 3 déjà lancé dans la session.
@@ -131,6 +137,29 @@ une tâche, une réception et une commande différée (E5). Le tas compté est c
 allouent ; ni le moteur JavaScript, ni le pilote graphique n'y sont. Les pannes (`bridge/src/faults.rs`) et la sonde
 (`bridge/src/probe.rs`) n'existent que dans la version de test : aucun texte tapé ne peut en déclencher une. La fenêtre
 de l'autotest ne montre qu'un pixel, dans le coin de l'écran le plus à droite.
+
+## Configuration
+
+`%APPDATA%\Azuria\config.json`, lu au lancement. Il n'est créé qu'au premier réglage changé.
+
+```json
+{ "schemaVersion": 1, "keys": { "windowsKey": false } }
+```
+
+| Fichier | Ce que fait Azuria |
+|---|---|
+| absent | réglages par défaut, rien n'est écrit |
+| ancien format | migré, étape par étape ; l'original est gardé (`config.format1.json`), et sans cette copie il n'est pas remplacé |
+| illisible, ou un réglage écrit deux fois | réglages par défaut et avertissement ; laissé en place, puis copié (`config.illisible.json`) avant la première écriture |
+| plus récent, refusé par Windows, ou lien vers un fichier introuvable | réglages par défaut et avertissement ; jamais modifié |
+| modifié par un autre programme depuis sa lecture | l'enregistrement est refusé |
+| réglage de mauvais type ou inconnu | avertissement ; les autres réglages servent, les clés inconnues sont gardées |
+
+Une copie n'en remplace jamais une autre. L'écriture passe par un fichier temporaire, puis un renommage ; les clés sont
+alors triées. Les réglages des anciennes versions d'Azuria (`settings.json`, `shell.json`, même dossier) ne sont ni lus ni
+modifiés. Nouveau format : ajouter une étape à la fin de `STEPS` (`core/src/config.rs`), avec son test ; une étape
+publiée ne change plus. Au lancement, les avertissements vont sur la sortie d'erreur, donc nulle
+part de visible : leur affichage est la réserve R13 (`Documentation/BACKLOG.md`).
 
 ## CI (`.github/workflows/azuria.yml`)
 

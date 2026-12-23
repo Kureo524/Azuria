@@ -17,6 +17,7 @@ pas. Elle se ferme avec une preuve archivée, citée ici.
 | R10 | Glisser depuis l'Explorateur **à la main** : critère de validation de l'Overview | M4, rejoué en M2 | `explorateur-main-reelle.json` archivé, quatre contrôles verts |
 | R11 | Fenêtres : bouton « Fermer » atteignable, mesure après la dernière convergence, fenêtre immobile bien classée | M2 | trois tests |
 | R12 | Licence du dépôt et notices des composants livrés | avant toute release | décision du propriétaire |
+| R13 | Configuration illisible signalée sur la sortie d'erreur seulement : rien à l'écran au lancement normal | M1, lot 1.7 | l'interface montre l'avertissement, relu en design ; `Store` sait recharger un fichier modifié à la main |
 
 ## Confidentialité
 

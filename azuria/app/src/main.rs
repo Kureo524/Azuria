@@ -3,23 +3,27 @@
 //!   azuria.exe                          lance Azuria (le socle charge l'interface et s'arrête : rien à afficher avant
 //!                                       le cadre, lot 1.4)
 //!   azuria.exe --version                écrit la version sur la sortie standard
+//!   azuria.exe --config fichier.json    contrôle ce fichier de configuration, sans le modifier ; code 1 et la liste des
+//!                                       défauts s'il y en a
 //!   azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport ; code 0 si tout est bon
 //!   azuria.exe --scene | --render ...   scène et planche du design system (voir design.rs)
 //!   azuria.exe --bridge-test sortie.json   autotest du pont, E1 à E5 (version de test seulement : `--features selftest`)
 //!
-//! Sous-système Windows : pas de console. La sortie standard n'est visible que redirigée (`> fichier`).
+//! Sous-système Windows : pas de console à soi. Les commandes écrivent dans celle d'où elles sont lancées ; le lancement
+//! normal ne s'y relie pas, car la fermer arrêterait Azuria.
 //! Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport non écrit), 2 arguments invalides,
 //! 3 déjà lancé.
 
 #![windows_subsystem = "windows"]
 
 use azuria_core::health::Report;
+use azuria_core::store::{FILE_NAME, Store};
 use azuria_platform::instance::{APP_LOCK, Acquired, SingleInstance};
-use azuria_platform::{dpi, env, instance};
+use azuria_platform::{console, dpi, env, folders, instance};
 
 mod design;
 
-const USAGE: &str = "usage : azuria.exe [--version | --selftest sortie.json | --scene [--window] [--tokens jetons.json] \
+const USAGE: &str = "usage : azuria.exe [--version | --config fichier.json | --selftest sortie.json | --scene [--window] [--tokens jetons.json] \
                      | --render dossier [--tokens jetons.json] [--scales 1,1.25,1.5,3]]";
 
 fn main() {
@@ -27,12 +31,17 @@ fn main() {
 }
 
 fn run(args: Vec<String>) -> i32 {
+    // Ni le lancement normal ni la scène : ils durent, et fermer la console les arrêterait.
+    if args.first().is_some_and(|command| command != "--scene") {
+        console::attach();
+    }
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => launch(),
         ["--version"] => {
             println!("{} {}", azuria_core::NAME, azuria_core::version());
             0
         }
+        ["--config", path] if !path.starts_with("--") => config(path),
         ["--selftest", out] => selftest(out),
         ["--scene", rest @ ..] => with_options(rest, design::scene),
         ["--render", out, rest @ ..] if !out.starts_with("--") => with_options(rest, |o| design::render(out, o)),
@@ -68,12 +77,40 @@ fn launch() -> i32 {
             return 1;
         }
     };
+    // Avant Qt : l'interface lira ces réglages. Rien n'arrête le lancement, un fichier abîmé donne les réglages par défaut.
+    match folders::settings() {
+        Ok(folder) => tell(SETTINGS, Store::load(folder.join(FILE_NAME)).notices()),
+        Err(error) => eprintln!("azuria: dossier des réglages introuvable, réglages par défaut : {error}"),
+    }
     let mut report = Report::new();
     let code = azuria_bridge::run(&mut report);
     if code != 0 {
         eprintln!("{}", report.to_json());
     }
     code
+}
+
+/// Le fichier lu au lancement, tel qu'on l'écrit dans un message : le vrai chemin contient le nom de l'utilisateur.
+const SETTINGS: &str = r"%APPDATA%\Azuria\config.json";
+
+/// Contrôle un fichier de configuration, sans le modifier.
+fn config(path: &str) -> i32 {
+    if !std::path::Path::new(path).exists() {
+        eprintln!("azuria: {path} : fichier introuvable");
+        return 1;
+    }
+    let notices = Store::check(path.into());
+    tell(path, &notices);
+    if notices.is_empty() {
+        println!("configuration correcte");
+    }
+    i32::from(!notices.is_empty())
+}
+
+fn tell(file: &str, notices: &[String]) {
+    for notice in notices {
+        eprintln!("azuria: {file} : {notice}");
+    }
 }
 
 /// Contrôle le programme tel qu'il est livré : manifeste, verrou, Qt, module QML, pont. Le rapport est écrit même en
@@ -181,6 +218,7 @@ mod tests {
     fn unknown_arguments_are_refused() {
         assert_eq!(run(vec!["--nope".into()]), 2);
         assert_eq!(run(vec!["--selftest".into()]), 2);
+        assert_eq!(run(vec!["--config".into()]), 2);
         assert_eq!(run(vec!["--render".into()]), 2);
         assert_eq!(run(vec!["--render".into(), "--window".into()]), 2);
         assert_eq!(run(vec!["--scene".into(), "--tokens".into()]), 2);
