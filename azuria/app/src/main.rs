@@ -3,13 +3,14 @@
 //!   azuria.exe                          lance Azuria (le socle charge l'interface et s'arrête : rien à afficher avant
 //!                                       le cadre, lot 1.4)
 //!   azuria.exe --version                écrit la version sur la sortie standard
-//!   azuria.exe --config fichier.json    charge ce fichier de configuration comme au lancement (migration comprise) et
-//!                                       écrit les avertissements ; code 1 s'il y en a
+//!   azuria.exe --config fichier.json    contrôle ce fichier de configuration, sans le modifier ; code 1 et la liste des
+//!                                       défauts s'il y en a
 //!   azuria.exe --selftest sortie.json   contrôle le programme livré et écrit le rapport ; code 0 si tout est bon
 //!   azuria.exe --scene | --render ...   scène et planche du design system (voir design.rs)
 //!   azuria.exe --bridge-test sortie.json   autotest du pont, E1 à E5 (version de test seulement : `--features selftest`)
 //!
-//! Sous-système Windows : pas de console. La sortie standard n'est visible que redirigée (`> fichier`).
+//! Sous-système Windows : pas de console à soi. Les commandes écrivent dans celle d'où elles sont lancées ; le lancement
+//! normal ne s'y relie pas, car la fermer arrêterait Azuria.
 //! Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport non écrit), 2 arguments invalides,
 //! 3 déjà lancé.
 
@@ -18,7 +19,7 @@
 use azuria_core::health::Report;
 use azuria_core::store::{FILE_NAME, Store};
 use azuria_platform::instance::{APP_LOCK, Acquired, SingleInstance};
-use azuria_platform::{dpi, env, folders, instance};
+use azuria_platform::{console, dpi, env, folders, instance};
 
 mod design;
 
@@ -30,6 +31,9 @@ fn main() {
 }
 
 fn run(args: Vec<String>) -> i32 {
+    if !args.is_empty() {
+        console::attach();
+    }
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => launch(),
         ["--version"] => {
@@ -74,7 +78,7 @@ fn launch() -> i32 {
     };
     // Avant Qt : l'interface lira ces réglages. Rien n'arrête le lancement, un fichier abîmé donne les réglages par défaut.
     match folders::settings() {
-        Ok(folder) => tell(&Store::load(folder.join(FILE_NAME))),
+        Ok(folder) => tell(SETTINGS, Store::load(folder.join(FILE_NAME)).notices()),
         Err(error) => eprintln!("azuria: dossier des réglages introuvable, réglages par défaut : {error}"),
     }
     let mut report = Report::new();
@@ -85,20 +89,26 @@ fn launch() -> i32 {
     code
 }
 
-/// Charge un fichier de configuration comme au lancement, sans rien lancer d'autre.
+/// Le fichier lu au lancement, tel qu'on l'écrit dans un message : le vrai chemin contient le nom de l'utilisateur.
+const SETTINGS: &str = r"%APPDATA%\Azuria\config.json";
+
+/// Contrôle un fichier de configuration, sans le modifier.
 fn config(path: &str) -> i32 {
-    if !std::path::Path::new(path).is_file() {
+    if !std::path::Path::new(path).exists() {
         eprintln!("azuria: fichier de configuration introuvable");
         return 1;
     }
-    let store = Store::load(path.into());
-    tell(&store);
-    i32::from(!store.notices().is_empty())
+    let notices = Store::check(path.into());
+    tell(path, &notices);
+    if notices.is_empty() {
+        println!("configuration correcte");
+    }
+    i32::from(!notices.is_empty())
 }
 
-fn tell(store: &Store) {
-    for notice in store.notices() {
-        eprintln!("azuria: {notice}");
+fn tell(file: &str, notices: &[String]) {
+    for notice in notices {
+        eprintln!("azuria: {file} : {notice}");
     }
 }
 
