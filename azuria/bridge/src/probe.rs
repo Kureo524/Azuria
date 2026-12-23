@@ -304,9 +304,15 @@ fn cycles(n: i32) -> bool {
             }
             3 => {
                 launcher::STORM.store(0, SeqCst);
+                launcher::STRIKING.store(false, SeqCst);
                 faults::arm(Fault::Storm, true);
                 search(model.pin_mut(), "ne");
                 reached &= soon(|| launcher::STORM.load(SeqCst) > 20);
+                // Sur une machine chargée, ce fil revient tard et la rafale dort entre deux appels : on la relance d'abord.
+                // Et on l'attend sans rendre la main, sinon elle se rendort avant la destruction.
+                launcher::STRIKING.store(true, SeqCst);
+                let seen = launcher::STORM.load(SeqCst);
+                reached &= wait(|| launcher::STORM.load(SeqCst) > seen + 2, std::hint::spin_loop);
                 let start = Instant::now();
                 drop(model);
                 let end = Instant::now();
@@ -334,12 +340,16 @@ fn cycles(n: i32) -> bool {
 
 /// Attend une condition, 2 s au plus : aucun essai ne peut bloquer l'autotest.
 fn soon(condition: impl Fn() -> bool) -> bool {
+    wait(condition, std::thread::yield_now)
+}
+
+fn wait(condition: impl Fn() -> bool, pause: fn()) -> bool {
     let deadline = Instant::now() + Duration::from_secs(2);
     while !condition() {
         if Instant::now() > deadline {
             return false;
         }
-        std::thread::yield_now();
+        pause();
     }
     true
 }

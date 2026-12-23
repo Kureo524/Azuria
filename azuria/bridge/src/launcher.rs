@@ -21,7 +21,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap, QMapPair_QString_QVariant, QModelIndex, QString, QVariant,
 };
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
@@ -165,6 +165,8 @@ static CROSSED: AtomicUsize = AtomicUsize::new(0); // rafales de mise en file co
 pub(crate) static HOLDING: AtomicUsize = AtomicUsize::new(0);
 /// Autotest : mises en file acceptées par la rafale en cours (`Fault::Storm`).
 pub(crate) static STORM: AtomicUsize = AtomicUsize::new(0);
+/// Autotest : la destruction arrive, la rafale en cours ne doit plus dormir entre deux appels.
+pub(crate) static STRIKING: AtomicBool = AtomicBool::new(false);
 /// Autotest : plus longue rafale.
 pub(crate) static LONGEST_STORM: AtomicUsize = AtomicUsize::new(0);
 /// Autotest : entrée et sortie des derniers appels de mise en file de la rafale, pour les comparer à la destruction.
@@ -455,7 +457,11 @@ impl qobject::LauncherModel {
             let publish = move |token: Token, outcome: Outcome<(String, Vec<usize>)>| {
                 if faults::BUILT && hold {
                     HOLDING.fetch_add(1, SeqCst);
-                    std::thread::sleep(Duration::from_millis(5));
+                    // Le jeton périme quand l'état Rust est détruit, après la fermeture de la file : pas de délai à deviner.
+                    let limit = Instant::now() + Duration::from_secs(1);
+                    while !token.is_stale() && Instant::now() < limit {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
                 }
                 if faults::BUILT && storm {
                     flood(&qt);
@@ -616,6 +622,7 @@ impl qobject::LauncherModel {
 /// accepte, puis refuse : la destruction a croisé la mise en file elle-même.
 fn flood(qt: &cxx_qt::CxxQtThread<qobject::LauncherModel>) {
     let (mut accepted, mut calls) = (0, std::collections::VecDeque::with_capacity(64));
+    let mut unpaced = 100; // mises en file sans pause : assez pour croiser la destruction, sans remplir la mémoire
     while accepted < 1_000_000 {
         let enter = Instant::now();
         let ok = qt.queue(|_| {}).is_ok();
@@ -629,7 +636,10 @@ fn flood(qt: &cxx_qt::CxxQtThread<qobject::LauncherModel>) {
         }
         accepted += 1;
         STORM.store(accepted, SeqCst);
-        if accepted > 100 {
+        if STRIKING.swap(false, SeqCst) {
+            unpaced = accepted + 1000;
+        }
+        if accepted > unpaced {
             // Le fil de Qt a pris du retard : on n'empile pas, sinon la mesure de mémoire verrait la file.
             std::thread::sleep(Duration::from_millis(1));
         }

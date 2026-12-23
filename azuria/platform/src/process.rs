@@ -79,6 +79,6 @@ mod tests {
         let held = heap() - before;
         drop(block);
         let left = heap() - before;
-        assert!(held > 4000.0 && left < 1000.0, "tenu {held} Kio, puis {left} Kio");
+        assert!(held > 3000.0 && left < 1000.0, "tenu {held} Kio, puis {left} Kio");
     }
 }

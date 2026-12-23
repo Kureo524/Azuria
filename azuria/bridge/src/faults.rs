@@ -17,7 +17,7 @@ pub enum Fault {
     PanicInTask = 2,
     /// Le résultat de la prochaine tâche panique à sa réception, dans le fil de Qt.
     PanicOnReceive = 4,
-    /// La prochaine tâche attend un peu avant de se mettre dans la file : l'objet peut être détruit juste avant.
+    /// La prochaine tâche attend la destruction de l'objet (1 s au plus) avant de se mettre dans la file.
     HoldBeforeQueue = 8,
     /// La prochaine tâche se met dans la file sans s'arrêter : l'objet est détruit pendant une mise en file.
     Storm = 16,
