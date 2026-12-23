@@ -2,3 +2,6 @@ target/
 dist/
 bridge/qml/
 .qmlls.ini
+target-selftest/
+bridge-test.json
+bridge-test.log

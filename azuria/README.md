@@ -14,6 +14,7 @@ azuria/
   core/       azuria-core      logique pure : ni Qt, ni Windows. Testée sans Qt en CI.
   platform/   azuria-platform  Windows : écrans, fenêtres, session, touches. Ne connaît pas Qt.
   bridge/     azuria-bridge    le pont avec Qt, et rien d'autre. Seul crate à dépendre de cxx et cxx-qt.
+                               selftest/ : la scène de l'autotest du pont (version de test seulement).
   ui/         interface : tokens.json (jetons DS-01, seule source des valeurs), qml/ (module « Azuria »),
               fonts/ (Inter) ; qml/ et fonts/ sont recopiés dans bridge/qml/ à la compilation.
   app/        azuria-app       exécutable azuria.exe : arguments, verrou d'instance, cycle de vie.
@@ -64,6 +65,8 @@ azuria.exe --scene [--window] [--tokens jetons.json]
                                     scène du design system ; avec --tokens, chaque enregistrement l'actualise
 azuria.exe --render dossier [--tokens jetons.json] [--scales 1,1.25,1.5,3]
                                     planche : chaque état en PNG à chaque échelle, contrôles dans dossier/checks.json
+azuria.exe --bridge-test sortie.json
+                                    autotest du pont, critères E1 à E5 (version de test seulement, voir « Pont »)
 ```
 
 Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport impossible à écrire), 2 arguments
@@ -101,14 +104,42 @@ avant chaque rendu : le dossier ne montre que la dernière planche.
 Touches de la scène : Ctrl+Espace ouvre ou ferme le launcher ; ↑ ↓, frappe, `>` ; Menu ou Maj+F10 : actions ; F2 fond
 clair ; F3 planche des états ; F4 repères ; Ctrl+Q quitte.
 
+## Pont (lot 1.2)
+
+Le pont traduit, il ne décide rien : le catalogue, le filtre sans casse ni accents, la sélection qui suit son élément,
+les étapes d'une transition et les tâches de fond (la dernière demande gagne) sont dans le cœur (`catalog`, `results`,
+`listdiff`, `tasks`), testés sans Qt. `LauncherModel` (`bridge/src/launcher.rs`) les montre au QML : modifications
+ciblées des lignes, recherche asynchrone, erreurs visibles dans `errorText`. Le contrat est dans `bridge/README.md`.
+
+Deux règles, appliquées partout et éprouvées par l'autotest :
+
+- tout ce que Qt appelle passe par `guard`, qui rattrape et compte les paniques (`bridge/src/guard.rs`) ;
+- l'état d'abord, les signaux ensuite : tout ce qui peut échouer est calculé avant la première modification.
+
+L'autotest rejoue les critères E1 à E5 du spike S1-c sur ce code, dans un vrai moteur QML et en profil Release :
+
+```
+cargo build --release --features selftest -p azuria-app --target-dir target-selftest
+target-selftest\release\azuria.exe --bridge-test rapport.json      (Qt dans le PATH : il faut Qt6Test.dll)
+```
+
+74 contrôles, environ 15 s : deux sens et liaisons (E1), 441 transitions de liste sous `QAbstractItemModelTester`
+(E2), 100 demandes dans le désordre, annulations, réentrance QML, fil de l'interface jamais bloqué plus de 50 ms (E3),
+3 000 objets détruits avant, pendant et après la mise en file d'un résultat, handles, GDI, USER et octets vivants du tas
+stables, arrêt pendant une recherche (E4), paniques provoquées à chaque entrée du modèle, au milieu d'une commande, dans
+une tâche, une réception et une commande différée (E5). Le tas compté est celui du processus, où Rust et le C++ de Qt
+allouent ; ni le moteur JavaScript, ni le pilote graphique n'y sont. Les pannes (`bridge/src/faults.rs`) et la sonde
+(`bridge/src/probe.rs`) n'existent que dans la version de test : aucun texte tapé ne peut en déclencher une. La fenêtre
+de l'autotest ne montre qu'un pixel, dans le coin de l'écran le plus à droite.
+
 ## CI (`.github/workflows/azuria.yml`)
 
 | Job | Machine | Ce qu'il prouve |
 |---|---|---|
 | Azuria core on Linux | Ubuntu | le cœur compile et passe ses tests hors de Windows |
 | Azuria core without Qt | Windows Server 2025, sans Qt | frontières, tests et lint du cœur et de la plateforme |
-| Azuria package | Windows Server 2022, Qt 6.10.3 | tests et lint de tout l'espace de travail, paquet Release, inventaire des licences |
-| Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal, planche du design system (artefact `azuria-render`), `LICENCES.md` lisible |
+| Azuria package | Windows Server 2022, Qt 6.10.3 | tests et lint de tout l'espace de travail (avec et sans `selftest`), paquet Release, inventaire des licences, autotest du pont E1 à E5 en profil Release (artefact `azuria-bridge-test`) |
+| Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal, aucun code de test dans le paquet, planche du design system (artefact `azuria-render`), `LICENCES.md` lisible |
 
 Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir devenir des checks requis.
 

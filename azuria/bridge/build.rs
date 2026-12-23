@@ -44,10 +44,22 @@ fn main() {
     let fonts: Vec<String> =
         mirror("../ui/fonts", "qml/fonts", "ttf").iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
 
-    CxxQtBuilder::new_qml_module(QmlModule::new("Azuria").qml_files(qml))
+    // Autotest du pont : sa scène, sa sonde et le module Qt Test n'entrent que dans la version de test.
+    let selftest = std::env::var_os("CARGO_FEATURE_SELFTEST").is_some();
+    let mut qml = qml;
+    let mut files = vec!["src/app_bridge.rs", "src/design.rs", "src/launcher.rs", "src/surface.rs"];
+    if selftest {
+        println!("cargo::rerun-if-changed=selftest");
+        qml.push(QmlFile::from("selftest/BridgeTest.qml"));
+        files.push("src/probe.rs");
+    }
+    let mut builder = CxxQtBuilder::new_qml_module(QmlModule::new("Azuria").qml_files(qml))
         .qt_module("Quick")
         .include_dir("include")
         .qrc_resources(fonts)
-        .files(["src/app_bridge.rs", "src/design.rs", "src/surface.rs"])
-        .build();
+        .files(files);
+    if selftest {
+        builder = builder.qt_module("Test");
+    }
+    builder.build();
 }

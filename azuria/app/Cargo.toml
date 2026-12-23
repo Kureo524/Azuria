@@ -15,5 +15,9 @@ azuria-platform = { path = "../platform" }
 azuria-bridge = { path = "../bridge" }
 serde_json = "1.0.157"
 
+[features]
+# Version de test : ajoute `--bridge-test`, l'autotest du pont (voir bridge/Cargo.toml). Jamais dans le paquet.
+selftest = ["azuria-bridge/selftest"]
+
 [lints]
 workspace = true

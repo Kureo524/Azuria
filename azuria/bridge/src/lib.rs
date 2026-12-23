@@ -4,11 +4,16 @@
 //! ici. La CI refuse ces dépendances ailleurs (ADR-0001, §4). Le cœur n'expose jamais de type Qt.
 //!
 //! Trois entrées : `run` (le socle : charge l'interface et rend la main), `scene` (la scène du design system, interactive)
-//! et `render` (la planche : chaque état rendu en image, avec ses contrôles).
+//! et `render` (la planche : chaque état rendu en image, avec ses contrôles). Avec la fonctionnalité `selftest`, une
+//! quatrième : `bridge_test`, l'autotest du pont (critères E1 à E5).
 
 mod app_bridge;
 mod design;
+mod faults;
 pub mod guard;
+pub mod launcher;
+#[cfg(feature = "selftest")]
+mod probe;
 mod surface;
 
 use azuria_core::health::Report;
@@ -142,4 +147,67 @@ pub fn render(tokens: &Tokens, out: &Path, size: (i32, i32), report: &mut Report
             report.check(format!("{pose} : {name}"), c["ok"].as_bool().unwrap_or(false), detail);
         }
     }
+}
+
+/// Scène de l'autotest du pont, compilée seulement avec la fonctionnalité `selftest`.
+#[cfg(feature = "selftest")]
+const BRIDGE_TEST_QML: &str = "qrc:/qt/qml/Azuria/selftest/BridgeTest.qml";
+
+/// Autotest du pont (critères E1 à E5 de S1-c, sur le code de production) : le catalogue de démonstration, un vrai
+/// moteur QML, des pannes provoquées à chaque frontière. Complète `report` avec les contrôles du QML, puis vérifie
+/// qu'aucun fil ni aucune tâche ne reste après l'arrêt, une recherche longue étant en cours au moment de quitter.
+#[cfg(feature = "selftest")]
+pub fn bridge_test(report: &mut Report) {
+    use azuria_core::catalog::Catalog;
+    use std::sync::atomic::Ordering::SeqCst;
+    match Catalog::parse(probe::DEMO_CATALOG) {
+        Ok(catalog) => {
+            report.check("catalogue de démonstration", launcher::install_catalog(catalog), "240 entrées");
+        }
+        Err(e) => {
+            report.check("catalogue de démonstration", false, e.to_string());
+            return;
+        }
+    }
+    let mut qt = start(0);
+    let Some(engine) = qt.engine.as_mut() else {
+        report.check("moteur QML", false, "pointeur nul");
+        return;
+    };
+    engine.load(&QUrl::from(BRIDGE_TEST_QML));
+    if !probe::STARTED.load(SeqCst) {
+        report.check("scène de l'autotest chargée", false, format!("{BRIDGE_TEST_QML} (voir la sortie d'erreur)"));
+        return;
+    }
+    report.check("scène de l'autotest chargée", true, BRIDGE_TEST_QML);
+    if let Some(app) = qt.app.as_mut() {
+        app.exec();
+    }
+    let text = probe::REPORT.lock().ok().and_then(|mut r| r.take());
+    match text.as_deref().map(serde_json::from_str::<Value>) {
+        Some(Ok(value)) => {
+            for c in value["checks"].as_array().into_iter().flatten() {
+                let name = format!("{} · {}", c["id"].as_str().unwrap_or("?"), c["name"].as_str().unwrap_or("?"));
+                let detail = match &c["detail"] {
+                    Value::String(s) => s.clone(),
+                    Value::Null => String::new(),
+                    other => other.to_string(),
+                };
+                report.check(name, c["ok"].as_bool().unwrap_or(false), detail);
+            }
+        }
+        _ => {
+            report.check("autotest du pont terminé", false, "aucun rapport du QML (voir la sortie d'erreur)");
+        }
+    }
+    // Arrêt complet : le moteur et ses modèles sont détruits pendant une recherche longue ; plus rien ne doit tourner.
+    let start = std::time::Instant::now();
+    drop(qt);
+    let idle = azuria_core::tasks::wait_idle(std::time::Duration::from_secs(2));
+    let c = azuria_core::tasks::counters();
+    report.check(
+        "E4 · arrêt pendant une recherche : aucun fil ni aucune tâche restant",
+        idle && c.running == 0 && c.submitted == c.finished,
+        format!("{} ms, {} fils, {} tâches en cours", start.elapsed().as_millis(), c.threads, c.running),
+    );
 }

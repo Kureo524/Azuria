@@ -52,7 +52,7 @@ impl Default for AppBridgeRust {
 
 impl qobject::AppBridge {
     fn ready(&self, seen_version: &QString) {
-        crate::guard::guard("AppBridge.ready", || {
+        let _ = crate::guard::guard("AppBridge.ready", || {
             let seen = seen_version.to_string();
             if let Ok(mut ready) = READY.lock() {
                 *ready = Some(seen);

@@ -2,8 +2,13 @@
 //!
 //! Règle d'architecture (ADR-0001, §4) : ce crate ne dépend ni de Qt ni de Windows. La CI le vérifie sur une machine
 //! sans Qt, à partir de son graphe de dépendances.
+#![forbid(unsafe_code)]
 
+pub mod catalog;
 pub mod health;
+pub mod listdiff;
+pub mod results;
+pub mod tasks;
 pub mod tokens;
 
 /// Nom affiché du produit.

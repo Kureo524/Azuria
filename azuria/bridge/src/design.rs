@@ -116,7 +116,7 @@ impl Default for DesignSystemRust {
 
 impl cxx_qt::Initialize for qobject::DesignSystem {
     fn initialize(self: Pin<&mut Self>) {
-        crate::guard::guard("DesignSystem.initialize", move || start_watch(self));
+        let _ = crate::guard::guard("DesignSystem.initialize", move || start_watch(self));
     }
 }
 
@@ -143,7 +143,7 @@ fn start_watch(object: Pin<&mut qobject::DesignSystem>) {
                     Err(e) => Err(format!("{} : {e}", path.display())),
                 };
                 let queued = thread.queue(move |mut object| {
-                    crate::guard::guard("DesignSystem.reload", || match update {
+                    let _ = crate::guard::guard("DesignSystem.reload", || match update {
                         Ok(text) => {
                             object.as_mut().rust_mut().error = QString::default();
                             object.as_mut().rust_mut().tokens = QString::from(text.as_str());
@@ -170,12 +170,12 @@ fn start_watch(object: Pin<&mut qobject::DesignSystem>) {
 impl qobject::DesignSystem {
     fn probe(&self, image: &QString, probes: &QString) -> QString {
         let result = crate::guard::guard("DesignSystem.probe", || probe(&image.to_string(), &probes.to_string()));
-        let value = result.unwrap_or_else(|| json!([{"name": "pixels", "ok": false, "detail": "panique dans probe"}]));
+        let value = result.unwrap_or_else(|e| json!([{"name": "pixels", "ok": false, "detail": e}]));
         QString::from(value.to_string().as_str())
     }
 
     fn loaded(&self) {
-        crate::guard::guard("DesignSystem.loaded", || {
+        let _ = crate::guard::guard("DesignSystem.loaded", || {
             if let Ok(mut loaded) = LOADED.lock() {
                 *loaded = true;
             }
@@ -183,7 +183,7 @@ impl qobject::DesignSystem {
     }
 
     fn finish(&self, checks: &QString) {
-        crate::guard::guard("DesignSystem.finish", || {
+        let _ = crate::guard::guard("DesignSystem.finish", || {
             if let Ok(mut done) = FINISHED.lock() {
                 *done = Some(checks.to_string());
             }

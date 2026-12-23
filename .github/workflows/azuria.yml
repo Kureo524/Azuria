@@ -62,11 +62,41 @@ jobs:
           set "PATH=%QT_ROOT%\bin;%PATH%"
           cargo test --locked --workspace || exit /b 1
           cargo clippy --locked --workspace --all-targets -- -D warnings || exit /b 1
+          cargo clippy --locked --workspace --all-targets --features azuria-app/selftest -- -D warnings || exit /b 1
         env:
           QT_ROOT: ${{ env.QT_ROOT_DIR }}
       - name: Release package and licence inventory
         shell: pwsh
         run: ./package.ps1 -QtRoot $env:QT_ROOT_DIR
+      # Test build, in its own target folder so that it never reaches the package: probe, provoked faults, Qt Test.
+      - name: Bridge self-test build (release profile)
+        shell: cmd
+        run: |
+          call ..\tools\env.cmd || exit /b 1
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 -vcvars_ver=14.44 -winsdk=10.0.26100.0 >nul || exit /b 1
+          set "QMAKE=%QT_ROOT%\bin\qmake.exe"
+          set "PATH=%QT_ROOT%\bin;%PATH%"
+          cargo build --locked --release --features selftest -p azuria-app --target-dir target-selftest || exit /b 1
+        env:
+          QT_ROOT: ${{ env.QT_ROOT_DIR }}
+      - name: Bridge self-test (E1 to E5)
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$env:PATH"
+          $p = Start-Process target-selftest\release\azuria.exe '--bridge-test bridge-test.json' -PassThru -RedirectStandardError bridge-test.log
+          $null = $p.Handle
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); Get-Content bridge-test.log; throw 'timeout' }
+          Get-Content bridge-test.log
+          $report = Get-Content bridge-test.json -Raw | ConvertFrom-Json
+          if ($p.ExitCode -ne 0 -or -not $report.passed -or $report.checks.Count -lt 74) { throw 'bridge self-test incomplete or failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: azuria-bridge-test
+          path: |
+            azuria/bridge-test.json
+            azuria/bridge-test.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: azuria
@@ -103,6 +133,20 @@ jobs:
           if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
           $report = Get-Content selftest.json -Raw -Encoding UTF8 | ConvertFrom-Json
           if (-not $report.passed -or $report.checks.Count -lt 6) { throw 'self-test report incomplete or failed' }
+      # Neither the bridge self-test nor its provoked faults may ship.
+      - name: No test code in the shipped package
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $p = Start-Process azuria\azuria.exe '--bridge-test bridge-test.json' -PassThru -RedirectStandardError refused.log
+          $null = $p.Handle
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'timeout' }
+          if ($p.ExitCode -ne 2) { throw "--bridge-test must be refused with code 2, got $($p.ExitCode)" }
+          $bytes = [IO.File]::ReadAllBytes("$PWD\azuria\azuria.exe")
+          $texts = foreach ($name in 'us-ascii', 'utf-16') { [Text.Encoding]::GetEncoding($name).GetString($bytes) }
+          foreach ($word in 'panique provoqu', 'BridgeProbe', 'BridgeTest') {
+            if ($texts | Where-Object { $_.Contains($word) }) { throw "test code in azuria.exe: $word" }
+          }
+          if (Get-ChildItem azuria -Recurse -Filter 'Qt6*Test*.dll') { throw 'Qt Test in the package' }
       - name: Version
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
