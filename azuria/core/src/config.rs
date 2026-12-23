@@ -3,8 +3,9 @@
 //!
 //! Format : un objet JSON avec `schemaVersion`. Chaque réglage absent prend sa valeur par défaut, et un réglage de
 //! mauvais type aussi, avec un avertissement : une faute de frappe ne fait pas perdre les autres réglages. Les clés
-//! inconnues sont gardées à l'écriture.
+//! inconnues sont gardées à l'écriture. Un nom écrit deux fois est une erreur : une des deux valeurs serait perdue.
 
+use serde_core::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use std::fmt;
 
@@ -63,6 +64,8 @@ pub struct Parsed {
     pub migrated_from: Option<u64>,
     /// Réglages ignorés ou inconnus, en clair.
     pub warnings: Vec<String>,
+    /// Un groupe de réglages est inutilisable : changer un réglage remplacerait ce que l'utilisateur y a écrit.
+    pub damaged: bool,
 }
 
 impl Config {
@@ -101,36 +104,54 @@ impl Config {
         for (name, value) in &self.raw {
             match name.as_str() {
                 "schemaVersion" => {}
-                "keys" if !value.is_object() => found.push("« keys » n'est pas un objet : ignoré".to_owned()),
+                "keys" if !value.is_object() => {
+                    found.push("« keys » doit contenir des réglages entre { et } : ignoré pour l'instant".to_owned());
+                }
                 "keys" => {}
-                _ => found.push(format!("réglage inconnu : « {name} »")),
+                _ => found.push(unknown("", name, &["schemaVersion", "keys"])),
             }
         }
         for (name, value) in self.keys().into_iter().flatten() {
             match name.as_str() {
                 "windowsKey" if !value.is_boolean() => {
-                    found.push("« keys.windowsKey » doit valoir true ou false : valeur par défaut".to_owned());
+                    found.push("« keys.windowsKey » doit valoir true ou false : false pour l'instant".to_owned());
                 }
                 "windowsKey" => {}
-                _ => found.push(format!("réglage inconnu : « keys.{name} »")),
+                _ => found.push(unknown("keys.", name, &["windowsKey"])),
             }
         }
         found
     }
 }
 
+/// Un nom inconnu, avec celui qui lui ressemble à la casse près. Les caractères de contrôle sont échappés : un nom ne peut
+/// pas fabriquer une fausse ligne de message.
+fn unknown(group: &str, name: &str, known: &[&str]) -> String {
+    let close = known.iter().find(|k| k.eq_ignore_ascii_case(name));
+    let hint = close.map(|k| format!(" (vouliez-vous dire « {group}{k} » ?)")).unwrap_or_default();
+    format!("réglage inconnu, ignoré : « {group}{} »{hint}", name.escape_debug())
+}
+
 pub(crate) fn parse_with(text: &str, steps: &[Step]) -> Result<Parsed, ConfigError> {
     let bad = |why: String| ConfigError::Invalid(why);
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        return Err(bad("le fichier est vide".into()));
+    }
     // L'endroit de la faute, pour la corriger ; le message de serde_json est en anglais.
-    let place = |e: serde_json::Error| bad(format!("JSON incorrect, ligne {}, colonne {}", e.line(), e.column()));
-    let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(place)?;
+    let place = |e: serde_json::Error| {
+        let text = e.to_string();
+        let what = if e.is_data() { text.split(" at line").next().unwrap_or_default() } else { "faute d'écriture" };
+        bad(format!("{what}, vers la ligne {}, colonne {}", e.line(), e.column()))
+    };
+    let Unique(root) = serde_json::from_str(text).map_err(place)?;
     let Value::Object(mut raw) = root else {
-        return Err(bad("un objet JSON est attendu".into()));
+        return Err(bad("les réglages doivent être entre { et }".into()));
     };
     let current = version_after(steps);
     let version = match raw.get("schemaVersion").map(Value::as_u64) {
-        None => return Err(bad("« schemaVersion » absent".into())),
-        Some(None | Some(0)) => return Err(bad("« schemaVersion » doit être un entier, 1 ou plus".into())),
+        None => return Err(bad(format!("il manque « \"schemaVersion\": {current} »"))),
+        Some(None | Some(0)) => return Err(bad("« schemaVersion » doit être un nombre entier, 1 ou plus".into())),
         Some(Some(version)) if version > current => return Err(ConfigError::Newer(version)),
         Some(Some(version)) => version,
     };
@@ -139,8 +160,70 @@ pub(crate) fn parse_with(text: &str, steps: &[Step]) -> Result<Parsed, ConfigErr
         raw.insert("schemaVersion".into(), (from + 1).into());
     }
     let config = Config { raw };
-    let warnings = config.warnings();
-    Ok(Parsed { config, migrated_from: (version < current).then_some(version), warnings })
+    let (warnings, damaged) = (config.warnings(), config.raw.get("keys").is_some_and(|keys| !keys.is_object()));
+    Ok(Parsed { config, migrated_from: (version < current).then_some(version), warnings, damaged })
+}
+
+/// Un `Value` qui refuse un nom écrit deux fois ; `serde_json` garderait le dernier sans rien dire.
+struct Unique(Value);
+
+impl<'de> Deserialize<'de> for Unique {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        from.deserialize_any(UniqueVisitor).map(Unique)
+    }
+}
+
+struct UniqueVisitor;
+
+impl<'de> Visitor<'de> for UniqueVisitor {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("une valeur JSON")
+    }
+
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+        Ok(v.into())
+    }
+
+    fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+        Ok(v.into())
+    }
+
+    fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
+        Ok(v.into())
+    }
+
+    fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+        Ok(v.into())
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+        Ok(v.into())
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut from: A) -> Result<Value, A::Error> {
+        let mut list = Vec::new();
+        while let Some(Unique(value)) = from.next_element()? {
+            list.push(value);
+        }
+        Ok(list.into())
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut from: A) -> Result<Value, A::Error> {
+        let mut object = Object::new();
+        while let Some((name, Unique(value))) = from.next_entry::<String, Unique>()? {
+            if object.contains_key(&name) {
+                return Err(A::Error::custom(format_args!("« {} » est écrit deux fois", name.escape_debug())));
+            }
+            object.insert(name, value);
+        }
+        Ok(object.into())
+    }
 }
 
 #[cfg(test)]
@@ -195,6 +278,9 @@ mod tests {
         }
         let error = Config::parse("{\n  \"schemaVersion\": 1,\n}").unwrap_err().to_string();
         assert!(error.contains("ligne 3"), "{error}");
+        let twice = "{\"schemaVersion\": 1,\n \"keys\": {\"windowsKey\": true},\n \"keys\": {}}";
+        let error = Config::parse(twice).unwrap_err().to_string();
+        assert!(error.contains("« keys » est écrit deux fois, vers la ligne 3"), "{error}");
         let newer = format!(r#"{{"schemaVersion": {}}}"#, VERSION + 1);
         assert_eq!(Config::parse(&newer), Err(ConfigError::Newer(VERSION + 1)));
     }
@@ -206,7 +292,24 @@ mod tests {
         assert!(!read.config.windows_key());
         assert_eq!(read.warnings.len(), 3, "{:?}", read.warnings);
         let read = Config::parse(r#"{"schemaVersion": 1, "keys": 3}"#).unwrap();
-        assert_eq!((read.config.windows_key(), read.warnings.len()), (false, 1));
+        assert_eq!((read.config.windows_key(), read.warnings.len(), read.damaged), (false, 1, true));
+        let read = Config::parse("{\"schemaVersion\": 1, \"keys\": {\"WindowsKey\": true}, \"a\\nb\": 0}").unwrap();
+        assert!(
+            read.warnings.iter().any(|w| w.contains("vouliez-vous dire « keys.windowsKey »")),
+            "{:?}",
+            read.warnings
+        );
+        assert!(read.warnings.iter().all(|w| !w.contains('\n')), "{:?}", read.warnings);
+    }
+
+    #[test]
+    fn every_kind_of_unknown_value_is_kept() {
+        let text = r#"{"schemaVersion": 1, "x": [null, true, -3, 7, 1.5, "é", {"y": []}]}"#;
+        let config = Config::parse(text).unwrap().config;
+        assert_eq!(
+            serde_json::from_str::<Value>(&config.to_json()).unwrap(),
+            serde_json::from_str::<Value>(text).unwrap()
+        );
     }
 
     #[test]

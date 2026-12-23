@@ -1,4 +1,4 @@
-//! Cœur d'Azuria : logique pure, testable sans Qt ni Windows.
+//! Cœur d'Azuria : la logique, testable sans Qt ni Windows. Seul `store` touche au disque, par la bibliothèque standard.
 //!
 //! Règle d'architecture (ADR-0001, §4) : ce crate ne dépend ni de Qt ni de Windows. La CI le vérifie sur une machine
 //! sans Qt, à partir de son graphe de dépendances.

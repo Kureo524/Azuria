@@ -119,6 +119,91 @@ fn a_change_made_elsewhere_is_not_overwritten() {
 }
 
 #[test]
+fn a_setting_written_twice_is_kept_aside() {
+    let twice = r#"{"schemaVersion": 1, "keys": {"windowsKey": true}, "keys": {"a": 1}}"#;
+    let folder = Folder::with("twice", twice);
+    let mut store = Store::load(folder.file());
+    assert!(store.notices()[0].contains("deux fois"), "{:?}", store.notices());
+    store.save().unwrap();
+    assert_eq!(folder.read("config.illisible.json"), twice);
+}
+
+#[test]
+fn a_damaged_group_is_reported_and_kept_aside() {
+    let damaged = r#"{"schemaVersion": 1, "keys": ["windowsKey"]}"#;
+    let folder = Folder::with("damaged", damaged);
+    let mut store = Store::load(folder.file());
+    assert_eq!(store.notices().len(), 1, "l'avertissement de lecture est transmis");
+    store.config.set_windows_key(true);
+    store.save().unwrap();
+    assert_eq!(folder.read("config.illisible.json"), damaged);
+}
+
+#[test]
+fn the_file_is_replaced_never_rewritten() {
+    let folder = Folder::with("replace", r#"{"schemaVersion": 1, "mine": 1}"#);
+    let mut store = Store::load(folder.file());
+    let mut open = fs::File::open(folder.file()).unwrap();
+    store.config.set_windows_key(true);
+    store.save().unwrap();
+    // Qui avait ouvert l'ancien fichier le lit encore en entier : il n'a pas été modifié sur place.
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut open, &mut text).unwrap();
+    assert_eq!(text, r#"{"schemaVersion": 1, "mine": 1}"#);
+    assert!(folder.read(FILE_NAME).contains("windowsKey"));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_refused_replacement_leaves_everything_as_it_was() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let folder = Folder::with("refused", r#"{"schemaVersion": 1}"#);
+    let mut store = Store::load(folder.file());
+    let held = fs::OpenOptions::new().read(true).share_mode(1).open(folder.file()).unwrap(); // lecture seule partagée
+    assert!(store.save().is_err());
+    assert_eq!((folder.read(FILE_NAME).as_str(), folder.names().len()), (r#"{"schemaVersion": 1}"#, 1));
+    drop(held);
+    store.save().unwrap();
+}
+
+/// Un lien vers un fichier. Faux si le système le refuse (Windows, hors mode développeur).
+fn link(target: &std::path::Path, at: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, at);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, at);
+    if let Err(error) = &made {
+        eprintln!("essai des liens sauté : {error}");
+    }
+    made.is_ok()
+}
+
+#[test]
+fn a_link_is_followed_and_never_replaced() {
+    let folder = Folder::new("link");
+    let target = folder.0.join("ailleurs.json");
+    if !link(&target, &folder.file()) {
+        return;
+    }
+    let mut store = Store::load(folder.file()); // la cible n'existe pas : ce n'est pas une première installation
+    assert!(store.notices()[0].contains("lien"), "{:?}", store.notices());
+    assert!(store.save().is_err());
+    fs::write(&target, r#"{"schemaVersion": 1}"#).unwrap();
+    let mut store = Store::load(folder.file());
+    store.config.set_windows_key(true);
+    store.save().unwrap();
+    assert!(fs::symlink_metadata(folder.file()).unwrap().is_symlink());
+    assert!(fs::read_to_string(&target).unwrap().contains("windowsKey"));
+}
+
+#[test]
+fn a_check_never_writes() {
+    let folder = Folder::with("check", "abîmé");
+    assert_eq!(Store::check(folder.file()).len(), 1);
+    assert_eq!((folder.read(FILE_NAME).as_str(), folder.names().len()), ("abîmé", 1));
+}
+
+#[test]
 fn a_file_that_cannot_be_read_is_not_a_first_start() {
     let folder = Folder::new("folder");
     fs::create_dir(folder.file()).unwrap(); // un dossier à la place du fichier : la lecture échoue sur tout système
