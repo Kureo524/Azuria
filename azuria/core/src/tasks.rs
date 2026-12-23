@@ -170,14 +170,14 @@ impl Pool {
             }
             let outcome = match result {
                 Ok(Some(value)) if !token.is_stale() => Outcome::Done(value),
-                Ok(value) => {
-                    if started && value.is_none() {
+                Err(panic) if !token.is_stale() => Outcome::Panicked(panic_text(&*panic)),
+                stale => {
+                    if started && matches!(stale, Ok(None)) {
                         INTERRUPTED.fetch_add(1, SeqCst);
                     }
                     CANCELLED.fetch_add(1, SeqCst);
                     return;
                 }
-                Err(panic) => Outcome::Panicked(panic_text(&*panic)),
             };
             // Une panique de `publish` ne doit pas tuer le fil de travail.
             let _ = catch_unwind(AssertUnwindSafe(|| publish(token, outcome)));

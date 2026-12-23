@@ -78,6 +78,24 @@ fn only_the_latest_is_published_and_nothing_is_left_behind() {
     );
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), "boum");
 
+    // Périmée, une tâche qui panique n'est pas publiée non plus.
+    let (tx, rx) = mpsc::channel();
+    let (started, running) = mpsc::channel();
+    pool.submit(
+        move |t| -> Option<()> {
+            started.send(()).unwrap();
+            while !t.is_stale() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            panic!("boum périmé")
+        },
+        move |_, _| tx.send(()).unwrap(),
+    );
+    running.recv_timeout(Duration::from_secs(5)).unwrap();
+    pool.cancel();
+    // `publish` est détruit sans avoir servi : le canal se ferme, sans message.
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Err(mpsc::RecvTimeoutError::Disconnected));
+
     // Destruction pendant une tâche de 10 s : le jeton la coupe tout de suite, et rien n'est publié.
     pool.submit(
         |t| {
