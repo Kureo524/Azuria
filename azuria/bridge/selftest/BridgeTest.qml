@@ -33,7 +33,7 @@ Window {
 
     LauncherModel {
         id: model
-        onPublished: (generation) => { win.published.push(generation); if (generation !== win.lastAsked) ++win.stale }
+        onPublished: (generation) => { win.published.push(generation); if (generation !== win.lastAsked) ++win.stale; if (model.busy || model.query !== win.lastAskedQuery) ++win.early }
         onQueryChanged: { ++win.queryNotifications; if (win.lastQuery !== null && model.query !== win.lastQuery) ++win.staleApplied }
         onRowsInserted: ++win.inserts
         onRowsRemoved: ++win.removes
@@ -42,7 +42,9 @@ Window {
     }
     property var published: []
     property int lastAsked: 0
+    property string lastAskedQuery: ""
     property int stale: 0
+    property int early: 0              // publications annoncées avant que l'état soit complet
     property var lastQuery: null       // pendant les essais asynchrones : seule requête qui a le droit de s'afficher
     property int staleApplied: 0
     property int queryNotifications: 0
@@ -53,6 +55,7 @@ Window {
     function ask(query, ms) {
         if (lastQuery !== null) lastQuery = query
         probe.setTaskDelay(ms)
+        lastAskedQuery = query
         lastAsked = model.search(query)
         probe.setTaskDelay(0)
     }
@@ -327,6 +330,55 @@ Window {
                                         })
                                     })
                                 })
+                            })
+                        })
+                    })
+                })
+            })
+        },
+        function e3lines(next) {
+            // Des commandes arrivent pendant que les lignes changent, avec des recherches en cours.
+            const flip = (name) => { model.query = fold(name); model.toggleFavorite(shown().indexOf(name)) }
+            const during = (signal, f) => { let once = true; const h = () => { if (once) { once = false; f() } }; signal.connect(h); return () => { signal.disconnect(h); return !once } }
+            model.query = ""
+            const first = shown()[0], seen = [], watch = () => seen.push(model.query)
+            ask("o", 0)
+            const queued = probe.waitIdle()     // le résultat « o » attend dans la file de Qt, devant la commande différée
+            model.queryChanged.connect(watch)
+            const end1 = during(model.rowsRemoved, () => { model.query = "net" })
+            model.toggleFavorite(0)
+            const busyNow = model.busy
+            after(60, () => {
+                model.queryChanged.disconnect(watch)
+                check("E3", "requête différée : le résultat qui attendait devant elle ne s'affiche jamais", end1() && queued && !busyNow && same(seen, ["net"]) && same(shown(), expected("net")), seen)
+                flip(first)
+                model.query = ""
+                let busyIn = false
+                const end2 = during(model.rowsInserted, () => { ask("o", 30); busyIn = model.busy })
+                model.query = "a"
+                const midway = model.query
+                waitFor(() => !model.busy, 2000, () => {
+                    check("E3", "recherche lancée pendant un changement de lignes : il finit, puis elle s'affiche", end2() && busyIn && midway === "a" && model.query === "o" && same(shown(), expected("o")), [midway, model.query])
+                    const end3 = during(model.rowsInserted, () => { model.query = "net"; ask("re", 5) })
+                    model.query = "a"
+                    after(80, () => {
+                        check("E3", "requête différée, puis recherche : la recherche gagne", end3() && !model.busy && model.query === "re" && same(shown(), expected("re")), model.query)
+                        const end4 = during(model.rowsInserted, () => { ask("re", 5); model.query = "net" })
+                        model.query = "a"
+                        after(80, () => {
+                            check("E3", "recherche, puis requête différée : la requête gagne", end4() && !model.busy && model.query === "net" && same(shown(), expected("net")), model.query)
+                            // Retour aux favoris : changer un favori changerait les lignes au milieu de la transition.
+                            model.query = "a"
+                            let target = ""
+                            const end5 = during(model.rowsRemoved, () => { target = model.get(0).name; model.toggleFavorite(0) })
+                            model.query = ""
+                            after(40, () => {
+                                const want = favorites.includes(target) ? favorites.filter(f => f !== target) : favorites.concat([target])
+                                check("E3", "favori changé pendant le retour aux favoris : différé, sans corruption", end5() && model.count === want.length && same(shown().sort(), want.sort()), { target: target, shown: shown() })
+                                flip(target)
+                                model.query = ""
+                                check("E3", "chaque publication part une fois l'état complet", early === 0, early)
+                                next()
                             })
                         })
                     })

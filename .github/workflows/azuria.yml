@@ -88,7 +88,7 @@ jobs:
           if (-not $p.WaitForExit(300000)) { $p.Kill(); Get-Content bridge-test.log; throw 'timeout' }
           Get-Content bridge-test.log
           $report = Get-Content bridge-test.json -Raw | ConvertFrom-Json
-          if ($p.ExitCode -ne 0 -or -not $report.passed -or $report.checks.Count -lt 68) { throw 'bridge self-test incomplete or failed' }
+          if ($p.ExitCode -ne 0 -or -not $report.passed -or $report.checks.Count -lt 74) { throw 'bridge self-test incomplete or failed' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

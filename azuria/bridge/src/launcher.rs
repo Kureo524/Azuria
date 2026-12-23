@@ -300,26 +300,24 @@ impl qobject::LauncherModel {
 
     pub fn set_query(self: Pin<&mut Self>, query: QString) {
         self.command("LauncherModel.query", |mut this| {
-            let mine = this.as_mut().next_command();
+            let (mine, errors) = (this.as_mut().next_command(), this.errors);
+            // Tout de suite, même si la commande est différée : le résultat d'une recherche peut attendre devant elle dans
+            // la file de Qt. Et même si la requête affichée est déjà la bonne.
+            this.as_mut().invalidate();
             let later = query.to_string();
-            if !this.as_mut().postpone(move |m| m.filter(mine, QString::from(later.as_str()))) {
-                this.filter(mine, query);
+            if !this.as_mut().postpone(move |m| m.filter(mine, errors, QString::from(later.as_str()))) {
+                this.filter(mine, errors, query);
             }
         });
     }
 
-    fn filter(mut self: Pin<&mut Self>, mine: u64, query: QString) {
-        if self.commands != mine {
-            return; // différée, et une commande plus récente est passée entre-temps
-        }
-        let errors = self.errors;
-        // D'abord : une recherche en cours est périmée, même si la requête affichée est déjà la bonne.
-        self.as_mut().invalidate();
+    fn filter(mut self: Pin<&mut Self>, mine: u64, errors: u64, query: QString) {
         // Autotest : une panique au milieu d'une commande, après un premier effet (la recherche annulée).
         if faults::BUILT && faults::take(Fault::PanicInCommand) {
             panic!("panique provoquée par l'autotest");
         }
-        // `busyChanged` a pu donner la main à un gestionnaire qui a lancé une commande plus récente : elle gagne.
+        // Une commande plus récente gagne : lancée par un gestionnaire de `busyChanged`, ou passée devant celle-ci
+        // pendant qu'elle était différée.
         if self.commands != mine {
             return;
         }

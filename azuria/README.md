@@ -123,13 +123,14 @@ cargo build --release --features selftest -p azuria-app --target-dir target-self
 target-selftest\release\azuria.exe --bridge-test rapport.json      (Qt dans le PATH : il faut Qt6Test.dll)
 ```
 
-68 contrôles, environ 15 s : deux sens et liaisons (E1), 441 transitions de liste sous `QAbstractItemModelTester`
+74 contrôles, environ 15 s : deux sens et liaisons (E1), 441 transitions de liste sous `QAbstractItemModelTester`
 (E2), 100 demandes dans le désordre, annulations, réentrance QML, fil de l'interface jamais bloqué plus de 50 ms (E3),
-3 000 objets détruits avant, pendant et après la mise en file d'un résultat, handles, GDI, USER et octets vivants du tas stables,
-arrêt pendant une recherche (E4), paniques provoquées à chaque entrée du modèle, au milieu
-d'une commande, dans une tâche, une réception et une commande différée (E5). Les pannes
-(`bridge/src/faults.rs`) et la sonde (`bridge/src/probe.rs`) n'existent que dans la version de test : aucun texte tapé
-ne peut en déclencher une. La fenêtre de l'autotest ne montre qu'un pixel, dans le coin de l'écran le plus à droite.
+3 000 objets détruits avant, pendant et après la mise en file d'un résultat, handles, GDI, USER et octets vivants du tas
+stables, arrêt pendant une recherche (E4), paniques provoquées à chaque entrée du modèle, au milieu d'une commande, dans
+une tâche, une réception et une commande différée (E5). Le tas compté est celui du processus, où Rust et le C++ de Qt
+allouent ; ni le moteur JavaScript, ni le pilote graphique n'y sont. Les pannes (`bridge/src/faults.rs`) et la sonde
+(`bridge/src/probe.rs`) n'existent que dans la version de test : aucun texte tapé ne peut en déclencher une. La fenêtre
+de l'autotest ne montre qu'un pixel, dans le coin de l'écran le plus à droite.
 
 ## CI (`.github/workflows/azuria.yml`)
 
