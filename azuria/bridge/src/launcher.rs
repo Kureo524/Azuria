@@ -136,13 +136,16 @@ pub mod qobject {
 
 cxx_qt::impl_transitive_cast!(qobject::LauncherModel, qobject::QAbstractListModel, cxx_qt::QObject);
 
-const NAME: i32 = 257; // Qt::UserRole + 1
+pub(crate) const NAME: i32 = 257; // Qt::UserRole + 1
 const DESCRIPTION: i32 = 258;
 const ICON: i32 = 259;
 const KIND: i32 = 260;
 const FAVORITE: i32 = 261;
 const ROLES: [(i32, &str); 5] =
     [(NAME, "name"), (DESCRIPTION, "description"), (ICON, "icon"), (KIND, "kind"), (FAVORITE, "favorite")];
+
+/// Erreur de repos d'un modèle sans catalogue : un succès ne l'efface pas.
+const NO_CATALOG: &str = "aucun catalogue installé";
 
 static CATALOG: OnceLock<Arc<Catalog>> = OnceLock::new();
 
@@ -196,13 +199,15 @@ fn on_qt_thread() -> bool {
 
 pub struct LauncherModelRust {
     query: QString,
-    count: i32,
+    pub(crate) count: i32,
     selected_row: i32,
     busy: bool,
-    error_text: QString,
+    pub(crate) error_text: QString,
+    /// Erreurs affichées depuis la création : un succès n'efface pas celle qu'un gestionnaire QML vient de provoquer.
+    errors: u64,
     catalog: Option<Arc<Catalog>>,
     results: Results,
-    /// Numéro de la dernière commande reçue : une plus récente l'emporte toujours.
+    /// Numéro de la dernière commande `query` ou `search` reçue, même différée : une plus récente l'emporte toujours.
     commands: u64,
     /// Résultats de ce modèle mis dans la file de Qt (autotest).
     pub(crate) delivered: Arc<AtomicUsize>,
@@ -231,7 +236,7 @@ impl Default for LauncherModelRust {
             (catalog, results)
         });
         let (error, (catalog, results)) = match initial {
-            Ok((None, results)) => ("aucun catalogue installé".to_owned(), (None, results)),
+            Ok((None, results)) => (NO_CATALOG.to_owned(), (None, results)),
             Ok(state) => (String::new(), state),
             Err(text) => (text, (None, Results::default())),
         };
@@ -241,6 +246,7 @@ impl Default for LauncherModelRust {
             selected_row: results.selected().map_or(-1, |r| r as i32),
             busy: false,
             error_text: QString::from(error.as_str()),
+            errors: 0,
             catalog,
             results,
             commands: 0,
@@ -252,7 +258,7 @@ impl Default for LauncherModelRust {
 }
 
 impl qobject::LauncherModel {
-    /// Enferme une commande entière. Une panique devient `errorText`, et l'état d'avant reste.
+    /// Enferme une commande entière. Une panique devient `errorText` ; les lignes et la requête restent celles d'avant.
     fn command<T: Default>(mut self: Pin<&mut Self>, entry: &str, f: impl FnOnce(Pin<&mut Self>) -> T) -> T {
         if !on_qt_thread() {
             WRONG_THREAD.fetch_add(1, SeqCst); // toute modification passe ici : l'affinité est vérifiée à chaque fois
@@ -267,36 +273,61 @@ impl qobject::LauncherModel {
     }
 
     /// Un signal de lignes peut rappeler le modèle (QML réentrant). Changer les lignes à ce moment corromprait la
-    /// transition en cours : la commande est remise dans la file de Qt et passe juste après.
+    /// transition en cours : la commande est remise dans la file de Qt et passe juste après. Rend vrai si la commande ne
+    /// doit pas s'exécuter maintenant, même quand la file la refuse (l'objet est en train d'être détruit).
     fn postpone(self: Pin<&mut Self>, f: impl FnOnce(Pin<&mut Self>) + Send + 'static) -> bool {
-        self.applying
-            && self
-                .qt_thread()
-                .queue(move |model| drop(guard("LauncherModel (commande différée)", || f(model))))
-                .is_ok()
+        if !self.applying {
+            return false;
+        }
+        let _ = self.qt_thread().queue(move |model| {
+            model.command("LauncherModel (commande différée)", |m| {
+                if m.applying {
+                    // Boucle d'événements ouverte dans un gestionnaire : on abandonne, sans se remettre en file sans fin.
+                    m.set_error("commande abandonnée : les lignes changent encore");
+                } else {
+                    f(m);
+                }
+            });
+        });
+        true
+    }
+
+    /// Le rang d'une commande se prend à sa réception : différée, elle ne passe pas devant une plus récente.
+    fn next_command(mut self: Pin<&mut Self>) -> u64 {
+        self.as_mut().rust_mut().commands += 1;
+        self.commands
     }
 
     pub fn set_query(self: Pin<&mut Self>, query: QString) {
         self.command("LauncherModel.query", |mut this| {
-            let later = query.clone().to_string();
-            if this.as_mut().postpone(move |m| m.set_query(QString::from(later.as_str()))) {
-                return;
+            let mine = this.as_mut().next_command();
+            let later = query.to_string();
+            if !this.as_mut().postpone(move |m| m.filter(mine, QString::from(later.as_str()))) {
+                this.filter(mine, query);
             }
-            // D'abord : une recherche en cours est périmée, même si la requête affichée est déjà la bonne.
-            this.as_mut().rust_mut().commands += 1;
-            let mine = this.commands;
-            this.as_mut().invalidate();
-            // Autotest : une panique au milieu d'une commande, après un premier effet (la recherche annulée).
-            if faults::take(Fault::PanicInCommand) {
-                panic!("panique provoquée par l'autotest");
-            }
-            // `busyChanged` a pu donner la main à un gestionnaire qui a lancé une commande plus récente : elle gagne.
-            if this.commands != mine || this.query == query {
-                return;
-            }
-            let rows = this.catalog.as_ref().map(|c| c.filter(&query.to_string())).unwrap_or_default();
-            this.show(query, &rows);
         });
+    }
+
+    fn filter(mut self: Pin<&mut Self>, mine: u64, query: QString) {
+        if self.commands != mine {
+            return; // différée, et une commande plus récente est passée entre-temps
+        }
+        let errors = self.errors;
+        // D'abord : une recherche en cours est périmée, même si la requête affichée est déjà la bonne.
+        self.as_mut().invalidate();
+        // Autotest : une panique au milieu d'une commande, après un premier effet (la recherche annulée).
+        if faults::BUILT && faults::take(Fault::PanicInCommand) {
+            panic!("panique provoquée par l'autotest");
+        }
+        // `busyChanged` a pu donner la main à un gestionnaire qui a lancé une commande plus récente : elle gagne.
+        if self.commands != mine {
+            return;
+        }
+        if self.query != query {
+            let rows = self.catalog.as_ref().map(|c| c.filter(&query.to_string())).unwrap_or_default();
+            self.as_mut().show(query, &rows);
+        }
+        self.clear_error(errors);
     }
 
     fn invalidate(mut self: Pin<&mut Self>) {
@@ -366,9 +397,18 @@ impl qobject::LauncherModel {
 
     /// Dernière erreur, visible dans l'interface ; vide quand tout va bien.
     fn set_error(mut self: Pin<&mut Self>, text: &str) {
+        self.as_mut().rust_mut().errors += u64::from(!text.is_empty());
         if self.error_text.to_string() != text {
             self.as_mut().rust_mut().error_text = QString::from(text);
             self.error_text_changed();
+        }
+    }
+
+    /// Après un succès : efface l'erreur, sauf si une autre est apparue depuis `errors`, relevé au début de la commande.
+    fn clear_error(self: Pin<&mut Self>, errors: u64) {
+        if self.errors == errors {
+            let rest = if self.catalog.is_some() { "" } else { NO_CATALOG };
+            self.set_error(rest);
         }
     }
 
@@ -383,14 +423,9 @@ impl qobject::LauncherModel {
 
     pub fn search(self: Pin<&mut Self>, query: &QString) -> i32 {
         self.command("LauncherModel.search", |mut this| {
+            // Rien à différer : les lignes ne changeront qu'à la réception, plus tard dans la file de Qt.
+            this.as_mut().next_command();
             let text = query.to_string();
-            let later = text.clone();
-            if this.as_mut().postpone(move |m| {
-                let _ = m.search(&QString::from(later.as_str()));
-            }) {
-                return 0;
-            }
-            this.as_mut().rust_mut().commands += 1;
             // Les pannes et le travail simulé sont lus ici, au départ : chaque demande garde les siens.
             let (panic_in_task, panic_on_receive) =
                 (faults::take(Fault::PanicInTask), faults::take(Fault::PanicOnReceive));
@@ -402,7 +437,7 @@ impl qobject::LauncherModel {
             let asked = this.catalog.clone();
             let catalog = asked.clone();
             let work = move |token: &Token| {
-                if panic_in_task {
+                if faults::BUILT && panic_in_task {
                     panic!("panique provoquée par l'autotest");
                 }
                 let until = Instant::now() + delay;
@@ -420,11 +455,11 @@ impl qobject::LauncherModel {
                 Some((text, rows))
             };
             let publish = move |token: Token, outcome: Outcome<(String, Vec<usize>)>| {
-                if hold {
+                if faults::BUILT && hold {
                     HOLDING.fetch_add(1, SeqCst);
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                if storm {
+                if faults::BUILT && storm {
                     flood(&qt);
                     return;
                 }
@@ -465,11 +500,15 @@ impl qobject::LauncherModel {
         if token.is_stale() {
             return; // une demande plus récente est partie pendant l'attente dans la file
         }
-        if panic_on_receive {
+        if faults::BUILT && panic_on_receive {
             panic!("panique provoquée par l'autotest à la réception");
         }
-        let error = match outcome {
-            Outcome::Panicked(text) => format!("recherche : {text}"),
+        let errors = self.errors;
+        let found = match outcome {
+            Outcome::Panicked(text) => {
+                self.as_mut().set_error(&format!("recherche : {text}"));
+                false
+            }
             Outcome::Done((text, mut rows)) => {
                 // Les favoris ont pu changer pendant la recherche : le résultat porterait sur l'ancien catalogue.
                 if let (Some(now), Some(then)) = (&self.catalog, &asked)
@@ -478,48 +517,53 @@ impl qobject::LauncherModel {
                     rows = now.filter(&text);
                 }
                 self.as_mut().show(QString::from(text.as_str()), &rows);
-                String::new()
+                if token.is_stale() {
+                    return;
+                }
+                self.as_mut().clear_error(errors);
+                true
             }
         };
         if token.is_stale() {
             return;
         }
-        self.as_mut().set_error(&error);
-        if token.is_stale() {
-            return;
-        }
         self.as_mut().set_busy(false);
-        if error.is_empty() && !token.is_stale() {
+        if found && !token.is_stale() {
             self.published(token.generation() as i32);
         }
     }
 
     pub fn toggle_favorite(self: Pin<&mut Self>, row: i32) -> bool {
         self.command("LauncherModel.toggleFavorite", |mut this| {
-            if this.as_mut().postpone(move |m| {
-                let _ = m.toggle_favorite(row);
-            }) {
-                return true;
-            }
+            // L'élément est choisi maintenant : une fois la commande différée, la ligne en montrerait un autre.
             let Some(id) = usize::try_from(row).ok().and_then(|row| this.results.id_at(row)) else {
                 this.set_error(&CatalogError::NoSuchRow(row.into()).to_string());
                 return false;
             };
-            let Some(mut catalog) = this.catalog.as_deref().cloned() else { return false };
-            catalog.toggle_favorite(id);
-            let rows = this.query.to_string().trim().is_empty().then(|| catalog.filter(""));
-            // L'état complet d'abord, les signaux ensuite : un gestionnaire QML ne voit jamais un entre-deux.
-            this.as_mut().rust_mut().catalog = Some(Arc::new(catalog));
-            if let Some(rows) = rows {
-                let query = this.query.clone();
-                this.as_mut().show(query, &rows);
-            } else {
-                let at = this.index(row, 0, &QModelIndex::default());
-                this.as_mut().data_changed(&at, &at, &QList::from(&[FAVORITE][..]));
+            if !this.as_mut().postpone(move |m| m.toggle(id)) {
+                this.toggle(id);
             }
-            this.set_error("");
             true
         })
+    }
+
+    fn toggle(mut self: Pin<&mut Self>, id: usize) {
+        let errors = self.errors;
+        let Some(mut catalog) = self.catalog.as_deref().cloned() else { return };
+        catalog.toggle_favorite(id);
+        // Sans requête, la liste est celle des favoris : elle change. Sinon, seul le rôle de la ligne change.
+        let favorites = self.query.to_string().trim().is_empty();
+        let steps = if favorites { self.results.transition(&catalog.filter("")) } else { Vec::new() };
+        let row = self.results.rows().iter().position(|r| *r == id);
+        // L'état complet d'abord, les signaux ensuite : un gestionnaire QML ne voit jamais un entre-deux.
+        self.as_mut().rust_mut().catalog = Some(Arc::new(catalog));
+        if favorites {
+            self.as_mut().apply(steps);
+        } else if let Some(row) = row {
+            let at = self.index(row as i32, 0, &QModelIndex::default());
+            self.as_mut().data_changed(&at, &at, &QList::from(&[FAVORITE][..]));
+        }
+        self.clear_error(errors);
     }
 
     fn value(&self, row: i32, role: i32) -> Option<QVariant> {

@@ -1,15 +1,17 @@
 //! Frontière contre les paniques (ADR-0001, §4, règle 2).
 //!
 //! Une panique qui traverse la frontière Rust → C++ arrête le processus sans rien dire. **Tout** corps Rust appelé par
-//! Qt est donc enfermé en entier dans `guard` : invocables, écritures de propriétés, méthodes de modèle, constructeurs,
-//! fermetures mises dans la file de Qt. Restent dehors les accesseurs produits par CXX-Qt (une lecture de champ, sans
-//! code à nous). Le compilateur ne le vérifie pas : c'est une discipline, relue en revue, et l'autotest du pont en
-//! provoque une à chaque frontière.
+//! Qt est donc enfermé en entier dans `guard` : invocables, écritures de propriétés, méthodes de modèle, constructeurs
+//! qui calculent, fermetures mises dans la file de Qt. Restent dehors les accesseurs produits par CXX-Qt et les
+//! constructeurs qui ne font que remplir des champs. Le compilateur ne le vérifie pas : c'est une discipline, relue en
+//! revue, et l'autotest du pont provoque une panique à chaque entrée de `LauncherModel` (`faults::strike`).
 //!
 //! `AssertUnwindSafe` tient à la seconde moitié de la règle, « l'état d'abord, les signaux ensuite » : un appel calcule
 //! tout ce qui peut échouer, puis modifie l'objet par des affectations qui ne paniquent pas, et n'émet ses signaux
-//! qu'ensuite. Une panique laisse donc l'objet tel qu'avant l'appel.
+//! qu'ensuite. Une panique laisse donc l'objet cohérent : ses lignes et sa requête sont celles d'avant l'appel (une
+//! recherche en cours peut avoir été annulée).
 
+use crate::faults;
 use azuria_core::tasks::panic_text;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -22,7 +24,11 @@ static LAST: Mutex<String> = Mutex::new(String::new());
 /// Exécute `f`. Une panique est rattrapée, comptée, notée sur la sortie d'erreur, et rendue comme `Err(texte)`, le texte
 /// commençant par `entry`.
 pub fn guard<T>(entry: &str, f: impl FnOnce() -> T) -> Result<T, String> {
-    catch_unwind(AssertUnwindSafe(f)).map_err(|payload| {
+    let body = || {
+        faults::strike(entry); // rien dans le produit
+        f()
+    };
+    catch_unwind(AssertUnwindSafe(body)).map_err(|payload| {
         let text = format!("{entry} : {}", panic_text(&*payload));
         CAUGHT.fetch_add(1, SeqCst);
         if let Ok(mut last) = LAST.lock() {

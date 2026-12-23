@@ -35,12 +35,14 @@ pub fn resources() -> Result<Resources> {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)?;
         let mut entry = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
         let (mut threads, mine) = (0, GetCurrentProcessId());
-        let mut next = Thread32First(snapshot, &mut entry);
+        let first = Thread32First(snapshot, &mut entry);
+        let mut next = first.clone();
         while next.is_ok() {
             threads += u32::from(entry.th32OwnerProcessID == mine);
             next = Thread32Next(snapshot, &mut entry);
         }
         CloseHandle(snapshot)?;
+        first?; // sinon, « 0 fil » passerait pour une mesure
         let mut memory =
             PROCESS_MEMORY_COUNTERS_EX { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
         GetProcessMemoryInfo(me, (&raw mut memory).cast::<PROCESS_MEMORY_COUNTERS>(), memory.cb)?;

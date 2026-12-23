@@ -7,7 +7,7 @@ use crate::launcher::{self, qobject::LauncherModel};
 use azuria_core::tasks::{self, WORKERS};
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QModelIndex, QString};
 use serde_json::json;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
@@ -48,6 +48,14 @@ pub mod qobject {
         /// Arme ou désarme une panne : command, task, receive, stubborn.
         #[qinvokable]
         fn fault(self: &BridgeProbe, name: &QString, on: bool) -> bool;
+        /// Le prochain appel gardé qui porte ce nom paniquera dès son entrée.
+        #[qinvokable]
+        #[cxx_name = "strikeEntry"]
+        fn strike_entry(self: &BridgeProbe, entry: &QString);
+        /// Provoque une panique à chaque entrée de `LauncherModel`. Rend celles qui ne l'ont pas rattrapée, en texte.
+        #[qinvokable]
+        #[cxx_name = "unguardedEntries"]
+        fn unguarded_entries(self: &BridgeProbe) -> QString;
         /// Travail simulé ajouté aux prochaines recherches, en millisecondes.
         #[qinvokable]
         #[cxx_name = "setTaskDelay"]
@@ -109,9 +117,12 @@ impl qobject::BridgeProbe {
 
     pub fn state(&self) -> QString {
         let text = guard("BridgeProbe.state", || {
-            let r = azuria_platform::process::resources().unwrap_or_default();
+            // Un relevé en échec vaut des zéros, donc « stable » : `measured` le dit, et E4 le vérifie.
+            let measured = azuria_platform::process::resources();
+            let r = measured.as_ref().copied().unwrap_or_default();
             let (c, l) = (tasks::counters(), launcher::lifetimes());
             json!({
+                "measured": measured.is_ok(),
                 "handles": r.handles, "gdi": r.gdi, "user": r.user, "threads": r.threads, "privateMib": r.private_mib,
                 "submitted": c.submitted, "finished": c.finished, "cancelled": c.cancelled, "running": c.running,
                 "workers": c.threads, "workersPerModel": WORKERS, "peak": c.peak, "disordered": c.disordered,
@@ -143,6 +154,15 @@ impl qobject::BridgeProbe {
             true
         })
         .unwrap_or(false)
+    }
+
+    pub fn strike_entry(&self, entry: &QString) {
+        let _ = guard("BridgeProbe.strikeEntry", || faults::arm_entry(&entry.to_string()));
+    }
+
+    pub fn unguarded_entries(&self) -> QString {
+        let text = guard("BridgeProbe.unguardedEntries", || unguarded_entries().join(", "));
+        QString::from(text.unwrap_or_else(|text| text).as_str())
     }
 
     pub fn set_task_delay(&self, ms: i32) {
@@ -200,6 +220,50 @@ impl qobject::BridgeProbe {
             }
         });
     }
+}
+
+/// Chaque entrée de `LauncherModel` panique une fois : `guard` doit la compter, et l'appel rendre sa valeur de repli.
+/// La commande différée et la réception, qui passent par la file de Qt, sont éprouvées par le QML.
+fn unguarded_entries() -> Vec<String> {
+    let mut missed = Vec::new();
+    let mut struck = |entry: &str, call: &mut dyn FnMut() -> bool| {
+        let before = crate::guard::caught().0;
+        faults::arm_entry(entry);
+        let fallback = call();
+        let skipped = faults::disarm_entry();
+        let (count, last) = crate::guard::caught();
+        if skipped || !fallback || count != before + 1 || !last.starts_with(entry) {
+            missed.push(entry.to_owned());
+        }
+    };
+    struck("LauncherModel (création)", &mut || {
+        let model = launcher::qobject::new_launcher_model();
+        model.rust().count == 0 && !model.rust().error_text.is_empty()
+    });
+    let mut model = launcher::qobject::new_launcher_model();
+    let (root, rows) = (QModelIndex::default(), model.rust().count);
+    let first = model.index(0, 0, &root);
+    struck("LauncherModel.data", &mut || !model.data(&first, launcher::NAME).is_valid());
+    struck("LauncherModel.rowCount", &mut || model.row_count(&root) == 0);
+    struck("LauncherModel.roleNames", &mut || model.role_names().is_empty());
+    struck("LauncherModel.get", &mut || model.get(0).is_empty());
+    struck("LauncherModel.select", &mut || !model.pin_mut().select(1));
+    struck("LauncherModel.toggleFavorite", &mut || !model.pin_mut().toggle_favorite(0));
+    struck("LauncherModel.search", &mut || model.pin_mut().search(&QString::from("ne")) == 0);
+    struck("LauncherModel.query", &mut || {
+        model.pin_mut().set_query(QString::from("ne"));
+        model.rust().count == rows && !model.rust().error_text.is_empty()
+    });
+    // Témoin : sans panne, les mêmes appels répondent. Sinon, les valeurs de repli ne prouveraient rien.
+    let alive = rows > 0
+        && model.data(&first, launcher::NAME).is_valid()
+        && model.row_count(&root) == rows
+        && !model.role_names().is_empty()
+        && !model.get(0).is_empty();
+    if !alive {
+        missed.push("témoin sans panne".to_owned());
+    }
+    missed
 }
 
 /// Cinq façons de détruire un modèle, à tour de rôle : sans tâche, pendant le travail, juste avant la mise en file,

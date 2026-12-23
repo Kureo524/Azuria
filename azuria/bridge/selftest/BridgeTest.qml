@@ -298,8 +298,33 @@ Window {
                                         model.query = "net"
                                         model.busyChanged.disconnect(busyHandler)
                                         check("E3", "commande plus récente pendant une affectation : elle l'emporte", !newer && model.query === "rea" && same(shown(), expected("rea")), model.query)
+                                        // Différée par un changement de lignes, une commande garde son rang : la plus récente gagne.
                                         model.query = ""
-                                        next()
+                                        let older = true, latest = true
+                                        const olderHandler = () => { if (older) { older = false; model.query = "net" } }
+                                        const latestHandler = () => { if (!older && latest) { latest = false; model.query = "re" } }
+                                        model.rowsInserted.connect(olderHandler)
+                                        model.countChanged.connect(latestHandler)
+                                        model.query = "a"
+                                        after(30, () => {
+                                            model.rowsInserted.disconnect(olderHandler)
+                                            model.countChanged.disconnect(latestHandler)
+                                            check("E3", "commande différée, puis une plus récente : la plus récente l'emporte", !older && !latest && model.query === "re" && same(shown(), expected("re")), model.query)
+                                            // Un favori changé pendant un changement de lignes : c'est l'élément visé qui change, pas celui qui a pris sa ligne.
+                                            model.query = ""
+                                            let target = ""
+                                            const targetHandler = () => { if (!target) { target = model.get(0).name; model.toggleFavorite(0) } }
+                                            model.rowsRemoved.connect(targetHandler)
+                                            model.query = "a"
+                                            after(30, () => {
+                                                model.rowsRemoved.disconnect(targetHandler)
+                                                const moved = target !== "" && model.get(0).name !== target
+                                                model.query = ""
+                                                check("E3", "favori différé : l'élément visé change, même si sa ligne a bougé", moved && same(shown().sort(), favorites.filter(f => f !== target).sort()), { target: target, shown: shown() })
+                                                model.query = fold(target); model.toggleFavorite(0); model.query = ""
+                                                next()
+                                            })
+                                        })
                                     })
                                 })
                             })
@@ -335,7 +360,30 @@ Window {
                     check("E5", "un « ! » tapé par l'utilisateur est cherché tel quel", (model.query = "!ne", model.count === 0))
                     model.query = "ne"
                     check("E5", "le modèle marche toujours après les paniques", same(shown(), expected("ne")) && errorLabel.text === "", errorLabel.text)
-                    next()
+                    const unguarded = probe.unguardedEntries()
+                    check("E5", "une panique à chaque entrée du modèle : rattrapée, comptée, valeur de repli rendue", unguarded === "", unguarded)
+                    // Une frappe qui aboutit suffit à effacer l'erreur, mais pas celle qu'elle provoque elle-même.
+                    model.toggleFavorite(99999)
+                    const shownError = errorLabel.text
+                    model.query = "net"
+                    check("E5", "une requête qui aboutit efface l'erreur", shownError !== "" && errorLabel.text === "", errorLabel.text)
+                    let nested = true
+                    const nestedHandler = () => { if (nested) { nested = false; model.toggleFavorite(99999) } }
+                    model.queryChanged.connect(nestedHandler)
+                    model.query = "re"
+                    model.queryChanged.disconnect(nestedHandler)
+                    check("E5", "une erreur née pendant la commande reste affichée", !nested && errorLabel.text === "aucun élément à la ligne 99999", errorLabel.text)
+                    // Panique dans une commande différée : elle passe par la file de Qt, hors de tout appel du QML.
+                    let deferred = true
+                    const deferredHandler = () => { if (deferred) { deferred = false; probe.strikeEntry("LauncherModel (commande différée)"); model.query = "net" } }
+                    model.rowsInserted.connect(deferredHandler)
+                    model.query = "a"
+                    after(30, () => {
+                        model.rowsInserted.disconnect(deferredHandler)
+                        check("E5", "panique dans une commande différée : signalée, état d'avant conservé", !deferred && errorLabel.text === "LauncherModel (commande différée) : panique provoquée par l'autotest à l'entrée" && model.query === "a" && same(shown(), expected("a")), errorLabel.text)
+                        model.query = "ne"
+                        next()
+                    })
                 })
                 })
             })
@@ -355,24 +403,27 @@ Window {
                     gc()
                     const s = state()
                     lots.push(s)
-                    if (++lot <= 30) return run()
-                    const warm = lots[0], end = lots[30]
+                    if (++lot <= 90) return run()
+                    const warm = lots[0], end = lots[90]
                     win.lots_ = lots
-                    check("E4", "3 000 objets après 100 de chauffe, aucun survivant", end.created - end.destroyed === warm.created - warm.destroyed && end.created - warm.created >= 3000, { created: end.created, destroyed: end.destroyed })
+                    check("E4", "9 000 objets après 100 de chauffe, aucun survivant", end.created - end.destroyed === warm.created - warm.destroyed && end.created - warm.created >= 9000, { created: end.created, destroyed: end.destroyed })
                     check("E4", "destructions avant, pendant et après la mise en file : chacune atteinte et comptée, objet par objet", lateLots === 0, lateLots)
                     check("E4", "modifications et destructions toujours dans le fil de Qt", end.wrongThread === 0, end.wrongThread)
                     check("E4", "aucune tâche ni aucun fil orphelin", end.running === 0 && end.submitted === end.finished && end.workers <= end.workersPerModel + 1, { running: end.running, workers: end.workers })
-                    check("E4", "nombre de destructions : avant la mise en file, pendant, après", end.orphans - warm.orphans >= 540 && end.crossed - warm.crossed >= 540 && end.delivered - warm.delivered >= 540, { avant: end.orphans - warm.orphans, pendant: end.crossed - warm.crossed, apres: end.delivered - warm.delivered })
+                    check("E4", "nombre de destructions : avant la mise en file, pendant, après", end.orphans - warm.orphans >= 1620 && end.crossed - warm.crossed >= 1620 && end.delivered - warm.delivered >= 1620, { avant: end.orphans - warm.orphans, pendant: end.crossed - warm.crossed, apres: end.delivered - warm.delivered })
                     const during = end.crossed - warm.crossed, overlapped = end.overlaps - warm.overlaps
                     check("E4", "un appel de mise en file était en cours pendant la destruction (heures comparées)", overlapped >= during * 0.5, overlapped + " sur " + during)
+                    check("E4", "relevé des ressources lisible à chaque lot (sinon, des zéros paraîtraient stables)", lots.every(l => l.measured && l.handles > 0 && l.gdi > 0 && l.user > 0 && l.threads > 0 && l.privateMib > 0), warm)
                     check("E4", "handles stables", Math.abs(end.handles - warm.handles) <= 5, lots.map(l => l.handles))
                     check("E4", "objets GDI et USER stables", Math.abs(end.gdi - warm.gdi) <= 2 && Math.abs(end.user - warm.user) <= 2, lots.map(l => [l.gdi, l.user]))
-                    check("E4", "mémoire privée stable (± 5 Mio)", Math.abs(end.privateMib - warm.privateMib) <= 5, lots.map(l => Math.round(l.privateMib * 10) / 10))
-                    // Une fuite ferait monter tous les tiers ; un palier, non.
-                    const third = (a) => lots.slice(a, a + 10).reduce((t, l) => t + l.privateMib, 0) / 10
-                    const worst = (k, a) => Math.max(...lots.slice(a, a + 10).map(l => l[k]))
-                    check("E4", "handles et objets graphiques sans tendance", worst("handles", 21) - worst("handles", 11) <= 3 && worst("gdi", 21) <= worst("gdi", 11) && worst("user", 21) <= worst("user", 11))
-                    check("E4", "pas de tendance : dernier tiers ≤ deuxième + 1,5 Mio", third(21) - third(11) <= 1.5, [third(1), third(11), third(21)].map(v => Math.round(v * 10) / 10))
+                    // La mémoire privée avance par paliers et peut perdre 8 Mio d'un coup (allocateur, pilote, moteur JS) :
+                    // on compare les moyennes de trois tiers de 3 000 objets, jamais deux relevés isolés. Une fuite
+                    // ferait monter tous les tiers ; un palier, non.
+                    const third = (a) => lots.slice(a, a + 30).reduce((t, l) => t + l.privateMib, 0) / 30
+                    const worst = (k, a) => Math.max(...lots.slice(a, a + 30).map(l => l[k]))
+                    check("E4", "mémoire privée stable : dernier tiers ≤ premier + 4 Mio (700 octets par objet)", third(61) - third(1) <= 4, lots.map(l => Math.round(l.privateMib * 10) / 10))
+                    check("E4", "handles et objets graphiques sans tendance", worst("handles", 61) - worst("handles", 31) <= 3 && worst("gdi", 61) <= worst("gdi", 31) && worst("user", 61) <= worst("user", 31))
+                    check("E4", "pas de tendance : dernier tiers ≤ deuxième + 1,5 Mio", third(61) - third(31) <= 1.5, [third(1), third(31), third(61)].map(v => Math.round(v * 10) / 10))
                     next()
                 })
             }
