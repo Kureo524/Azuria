@@ -334,7 +334,9 @@ mod tests {
     use super::*;
     use crate::testing::Other;
     use std::sync::mpsc::channel;
-    use windows::Win32::UI::WindowsAndMessaging::{PM_REMOVE, PeekMessageW};
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{PM_REMOVE, PeekMessageW, SendMessageW, SetWindowTextW};
+    use windows::core::HSTRING;
 
     #[test]
     fn the_watch_reads_the_screens_reacts_to_an_announce_and_stops() {
@@ -354,12 +356,17 @@ mod tests {
         let wait = Duration::from_secs(10);
         let stop = stop.recv_timeout(wait).unwrap();
         assert_eq!(seen.recv_timeout(wait).unwrap(), Event::Screens);
-        // SAFETY: annonce déposée dans notre propre fenêtre.
-        unsafe { PostMessageW(Some(HWND(stop.0 as *mut _)), WM_DISPLAYCHANGE, WPARAM(0), LPARAM(0)) }.unwrap();
-        // Tout de suite, puis une fois Windows calmé. Le bureau peut glisser un événement de fenêtre entre les deux.
-        let mut screens = 0;
-        while screens < 2 {
-            screens += usize::from(seen.recv_timeout(wait).unwrap() == Event::Screens);
+        // Windows ne transmet pas un changement d'échelle sans la place qu'il propose à la fenêtre.
+        let place = RECT::default();
+        let proposed = LPARAM(&raw const place as isize);
+        for (announce, with) in [(WM_DISPLAYCHANGE, None), (WM_DPICHANGED, Some(proposed)), (WM_SETTINGCHANGE, None)] {
+            // SAFETY: annonce envoyée à notre propre fenêtre ; le rectangle vit jusqu'à la fin de l'appel.
+            unsafe { SendMessageW(HWND(stop.0 as *mut _), announce, None, with) };
+            // Tout de suite, puis une fois Windows calmé. Le bureau peut glisser un événement de fenêtre entre les deux.
+            let mut screens = 0;
+            while screens < 2 {
+                screens += usize::from(seen.recv_timeout(wait).unwrap() == Event::Screens);
+            }
         }
         stop.stop();
         thread.join().unwrap().unwrap();
@@ -382,9 +389,12 @@ mod tests {
         let wait = Duration::from_secs(10);
         let stop = stop.recv_timeout(wait).unwrap();
         assert_eq!(seen.recv_timeout(wait).unwrap(), (Event::Screens, true), "suivi depuis cet instant");
-        while seen.recv_timeout(Duration::from_millis(300)).is_ok() {} // le bureau se calme
-        other.ask("move");
-        assert_eq!(seen.recv_timeout(wait).unwrap(), (Event::Windows, false), "déjà suivi");
+        for order in ["move", "cloak", "uncloak"] {
+            // Le bureau se calme : plus long que la relecture des écrans, qui suit une annonce de Windows.
+            while seen.recv_timeout(Duration::from_millis(u64::from(SETTLED_DELAY) + 200)).is_ok() {}
+            other.ask(order);
+            assert_eq!(seen.recv_timeout(wait).unwrap(), (Event::Windows, false), "{order} : déjà suivi");
+        }
         stop.stop();
         thread.join().unwrap().unwrap();
     }
@@ -407,21 +417,21 @@ mod tests {
     /// Le défaut trouvé par la recette : `--quit` pendant le démarrage répondait « aucun Azuria ».
     #[test]
     fn quitting_waits_for_an_azuria_that_is_still_starting() {
-        const STARTING: PCWSTR = w!("Azuria.Test.Starting");
-        let mut sink = None;
-        // La fenêtre n'existe qu'après la première question sur le verrou.
+        // Un nom par processus : la recherche porte sur toute la session, une autre série de tests s'y trouve peut-être.
+        let name = HSTRING::from(format!("Azuria.Test.Starting.{}", std::process::id()));
+        let title = PCWSTR(name.as_ptr());
+        let (style, class) = (WINDOW_EX_STYLE(0), class().unwrap());
+        // SAFETY: classe enregistrée, aucune donnée passée à la fenêtre, jamais montrée.
+        let sink =
+            unsafe { CreateWindowExW(style, class, None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        // Elle ne prend son nom, et ne peut donc être trouvée, qu'après la première question sur le verrou.
         let held = || {
-            sink.get_or_insert_with(|| {
-                let (style, class) = (WINDOW_EX_STYLE(0), class().unwrap());
-                // SAFETY: classe enregistrée, aucune donnée passée à la fenêtre, jamais montrée.
-                unsafe { CreateWindowExW(style, class, STARTING, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }
-                    .unwrap()
-            });
+            // SAFETY: fenêtre de ce fil, nom statique.
+            unsafe { SetWindowTextW(sink, title) }.unwrap();
             Ok(true)
         };
         // Le programme visé est celui des tests : il ne finit pas.
-        assert_eq!(quit_titled(STARTING, Duration::from_secs(2), held, || Ok(None)).unwrap(), Quit::StillRunning);
-        let sink = sink.expect("le verrou est consulté");
+        assert_eq!(quit_titled(title, Duration::from_secs(2), held, || Ok(None)).unwrap(), Quit::StillRunning);
         // SAFETY: fenêtre de ce fil, message à nous.
         unsafe {
             let received = PeekMessageW(&mut MSG::default(), Some(sink), WM_CLOSE, WM_CLOSE, PM_REMOVE);

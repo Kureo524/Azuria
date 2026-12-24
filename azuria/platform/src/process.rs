@@ -148,7 +148,7 @@ mod tests {
         let renamed = std::env::temp_dir().join(format!("azuria-test-{}.exe", std::process::id()));
         std::fs::copy(&me, &renamed).unwrap();
         let answer = Other::launch(&renamed).ask("twin");
-        std::fs::remove_file(&renamed).unwrap();
+        let _ = std::fs::remove_file(&renamed); // un antivirus peut encore le lire : le dossier temporaire le garde
         assert_eq!(answer, "false");
     }
 

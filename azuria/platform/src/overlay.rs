@@ -126,7 +126,7 @@ impl Drop for Overlay {
 mod tests {
     use super::*;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, WindowFromPoint,
+        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, SendMessageW, WM_CLOSE, WindowFromPoint,
     };
 
     #[test]
@@ -145,6 +145,8 @@ mod tests {
             assert_eq!(style & through.0, through.0, "la souris traverse");
             assert_ne!(WindowFromPoint(POINT { x: 20, y: 2 }), window, "la souris traverse");
             assert_ne!(GetForegroundWindow(), window);
+            SendMessageW(window, WM_CLOSE, None, None);
+            assert!(overlay.visible(), "seul Azuria la retire");
             overlay.show(false).unwrap();
             assert!(!overlay.visible());
             drop(overlay);

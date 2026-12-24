@@ -93,7 +93,9 @@ fn describe(window: HWND) -> Option<Window> {
 
 #[cfg(test)]
 mod tests {
-    use crate::testing::{Other, PLACE};
+    use crate::testing::{Other, PLACE, window};
+    use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
+    use windows::core::w;
 
     #[test]
     fn the_windows_of_other_programs_are_listed_but_not_those_of_the_shell() {
@@ -106,5 +108,28 @@ mod tests {
         assert_eq!(theirs(), expected);
         other.ask("shell window");
         assert_eq!(theirs(), expected, "une fenêtre du bureau de l'Explorateur ne couvre rien");
+
+        other.ask("maximized");
+        assert_eq!(theirs(), [super::Window { maximized: true, ..expected[0] }]);
+        other.ask("maximized");
+        // Le même ordre une seconde fois revient à l'état d'avant.
+        other.ask("mouse through");
+        assert_eq!(theirs(), [], "une superposition que la souris traverse");
+        other.ask("mouse through");
+        assert_eq!(theirs(), expected);
+        other.ask("cloak");
+        assert_eq!(theirs(), [], "sur un autre bureau virtuel");
+        other.ask("uncloak");
+        assert_eq!(theirs(), expected);
+        other.ask("minimized");
+        assert_eq!(theirs(), [], "réduite");
+    }
+
+    #[test]
+    fn our_own_windows_never_cover_a_screen() {
+        let ours = window(w!("STATIC"));
+        assert!(super::list().iter().all(|w| w.process != std::process::id()));
+        // SAFETY: fenêtre de ce fil, détruite une seule fois.
+        unsafe { DestroyWindow(ours) }.unwrap();
     }
 }

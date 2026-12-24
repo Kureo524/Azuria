@@ -81,11 +81,21 @@ impl Desk {
             });
             self.rebuild(now);
         }
-        // Un programme suivi depuis cet instant a pu couvrir un écran juste avant, sans annonce : une seconde lecture le voit.
+        self.settle(windows::list, windows::active_process, |processes| watcher.follow(processes));
+    }
+
+    /// Accorde le cadre aux fenêtres ouvertes et fait suivre les programmes qui comptent. Un programme suivi depuis cet
+    /// instant a pu couvrir un écran juste avant, sans annonce : une seconde lecture le voit.
+    fn settle(
+        &mut self,
+        open: impl Fn() -> Vec<windows::Window>,
+        active: impl Fn() -> Option<u32>,
+        mut follow: impl FnMut(&[u32]) -> bool,
+    ) {
         for _ in 0..2 {
-            let mut followed = self.cover(&windows::list());
-            followed.extend(windows::active_process());
-            if !watcher.follow(&followed) {
+            let mut followed = self.cover(&open());
+            followed.extend(active());
+            if !follow(&followed) {
                 break;
             }
         }
@@ -216,5 +226,18 @@ mod tests {
         desk.rebuild(both);
         desk.cover(&[]);
         assert_eq!(shown(&desk), [4, 4]);
+        // Le programme actif couvre l'écran entre la lecture des fenêtres et le début de son suivi.
+        let (reads, mut asked) = (std::cell::Cell::new(0), Vec::new());
+        let open = || if reads.replace(reads.get() + 1) == 0 { Vec::new() } else { vec![game] };
+        desk.settle(
+            open,
+            || Some(7),
+            |processes| {
+                asked.push(processes.to_vec());
+                asked.len() == 1 // nouveau la première fois seulement
+            },
+        );
+        assert_eq!(asked, [vec![7], vec![7, 7]]);
+        assert_eq!(shown(&desk), [0, 4], "vu à la seconde lecture");
     }
 }
