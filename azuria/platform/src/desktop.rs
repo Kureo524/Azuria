@@ -280,7 +280,7 @@ fn quit_titled(
     let deadline = begun + within;
     let mut seen = false;
     loop {
-        // SAFETY: noms statiques.
+        // SAFETY: noms vivants pendant l'appel.
         if let Ok(sink) = unsafe { FindWindowW(CLASS, title) }
             && let Some(ended) = close(sink, deadline)?
         {
@@ -426,7 +426,7 @@ mod tests {
             unsafe { CreateWindowExW(style, class, None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
         // Elle ne prend son nom, et ne peut donc être trouvée, qu'après la première question sur le verrou.
         let held = || {
-            // SAFETY: fenêtre de ce fil, nom statique.
+            // SAFETY: fenêtre de ce fil, nom vivant pendant l'appel.
             unsafe { SetWindowTextW(sink, title) }.unwrap();
             Ok(true)
         };

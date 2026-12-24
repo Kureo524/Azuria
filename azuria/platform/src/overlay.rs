@@ -4,15 +4,18 @@
 //! carte graphique ni mémoire d'écran pour elle, seulement la surface de l'image.
 
 use crate::{desktop, windows::is_taskbar};
-use windows::Win32::Foundation::{COLORREF, ERROR_INVALID_PARAMETER, HWND, POINT, RECT, SIZE};
+use windows::Win32::Foundation::{
+    COLORREF, ERROR_INVALID_PARAMETER, ERROR_INVALID_WINDOW_HANDLE, HWND, POINT, RECT, SIZE,
+};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GW_HWNDPREV, GetWindow, GetWindowRect, HWND_TOPMOST, IsWindowVisible,
-    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ULW_ALPHA,
-    UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    HWND_TOPMOST, IsWindowVisible, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SetWindowPos, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{Error, Result, w};
 
@@ -117,6 +120,14 @@ impl Overlay {
     /// Repasse devant la barre des tâches si elle est venue devant (touche Windows, clic sur elle). Juste devant elle, pas
     /// tout en haut : un menu ouvert reste au-dessus.
     pub fn stay_above_taskbar(&self) -> Result<()> {
+        // La fenêtre qui sert de repère peut disparaître avant l'appel : une seconde lecture en trouve une autre.
+        match self.pass_taskbar() {
+            Err(error) if error.code() == ERROR_INVALID_WINDOW_HANDLE.to_hresult() => self.pass_taskbar(),
+            done => done,
+        }
+    }
+
+    fn pass_taskbar(&self) -> Result<()> {
         let above = |window| {
             // SAFETY: lecture d'état ; rien au-dessus, ou fenêtre disparue : erreur.
             unsafe { GetWindow(window, GW_HWNDPREV) }.ok()
@@ -124,9 +135,15 @@ impl Overlay {
         // L'ordre peut changer pendant la lecture : elle est bornée.
         let over = std::iter::successors(above(self.window), |window| above(*window)).take(1000);
         let Some(taskbar) = over.filter(|window| is_taskbar(*window)).last() else { return Ok(()) };
+        // Derrière une fenêtre ordinaire, l'image cesserait d'être au-dessus des autres.
+        let topmost = |window: &HWND| {
+            // SAFETY: lecture d'état ; une fenêtre disparue donne 0.
+            unsafe { GetWindowLongPtrW(*window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
+        };
+        let behind = above(taskbar).filter(topmost).unwrap_or(HWND_TOPMOST);
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
         // SAFETY: fenêtre à nous, vivante ; elle passe derrière celle qui précède la barre, donc devant la barre.
-        unsafe { SetWindowPos(self.window, above(taskbar).or(Some(HWND_TOPMOST)), 0, 0, 0, 0, flags) }
+        unsafe { SetWindowPos(self.window, Some(behind), 0, 0, 0, 0, flags) }
     }
 }
 
@@ -142,7 +159,7 @@ mod tests {
     use super::*;
     use crate::testing::{self, PLACE};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, SendMessageW, WM_CLOSE, WindowFromPoint,
+        GetForegroundWindow, IsWindow, SendMessageW, WM_CLOSE, WindowFromPoint,
     };
 
     #[test]
