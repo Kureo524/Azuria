@@ -169,8 +169,24 @@ constantes de courbe sont recopiées de `FrameShape.qml`, et un test échoue si 
 Les événements des autres programmes sont reçus dans notre processus (`WINEVENT_OUTOFCONTEXT`) : rien n'est chargé chez
 eux. Leurs déplacements ne sont suivis que pour le programme actif et ceux qui couvrent un écran.
 
-Limite : les événements d'une fenêtre ouverte en administrateur peuvent ne pas nous parvenir ; le cadre s'ajuste alors au
-prochain changement de fenêtre active.
+`--quit` marche dès le lancement : si Azuria se charge encore, l'ordre attend sa fenêtre d'annonces (10 s au plus). Il
+répond 3 seulement s'il n'y a ni fenêtre, ni verrou d'instance, ni `azuria.exe` lancé depuis moins de 5 s.
+
+Limites :
+
+- les événements d'une fenêtre ouverte en administrateur peuvent ne pas nous parvenir ; le cadre s'ajuste alors au
+  prochain changement de fenêtre active ;
+- une fenêtre calée par Windows (Win + flèche) va jusqu'au bord de l'écran : le cadre en recouvre 6 DIP, jusqu'à la
+  gestion des fenêtres (M2).
+
+Règles pour les panneaux (lot 1.7), tirées de la relecture design :
+
+- un panneau ne redessine pas les coins du cadre ;
+- il recouvre toute l'épaisseur de la bande à laquelle il s'attache ;
+- il se cale sur les pixels physiques de son écran, comme les bandes ;
+- il reste opaque à la jonction : une transparence y montrerait la bande.
+
+À décider au lot 1.7 : à quoi s'attache un panneau quand une fenêtre maximisée a effacé le cadre.
 
 ## Configuration
 
