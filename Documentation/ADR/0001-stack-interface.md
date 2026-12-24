@@ -34,7 +34,8 @@ Le propriétaire a retenu Qt Quick : coût raisonnable, boîte à outils utile a
 
 **Précision du 23 décembre 2026 (lot 1.4)** : le cadre des écrans, une image fixe sans texte ni interaction, est posé par
 Rust dans des fenêtres Windows natives. En Qt Quick, il prenait à lui seul 250 à 400 Mio, au-delà du budget de toute la
-session ; mesures dans `azuria/README.md`, « Cadre ». Tout ce qui s'anime, s'écrit ou se clique reste en Qt Quick.
+session ; mesures dans `azuria/README.md`, « Cadre ». Tout ce qui s'anime, s'écrit ou se clique reste en Qt Quick. Approuvé par le
+propriétaire le 24 décembre 2026, comme la solution la plus légère.
 
 ## 3. Décision 2 : le cœur
 
