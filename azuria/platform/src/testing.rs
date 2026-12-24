@@ -9,9 +9,9 @@ use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, RegisterClassExW, SWP_NOACTIVATE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WNDCLASSEXW,
-    WS_EX_TRANSPARENT, WS_MAXIMIZE, WS_MINIMIZE, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, RegisterClassExW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
+    WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WNDCLASSEXW, WS_EX_TRANSPARENT, WS_MAXIMIZE, WS_MINIMIZE, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -78,7 +78,7 @@ fn other_program() {
         match order.as_str() {
             "twin" => answer = crate::process::twin_lead().unwrap().is_some(),
             "window" => last = window(w!("STATIC")),
-            "shell window" => _ = window(shell_class()),
+            "shell window" => _ = window(shell_class(w!("WorkerW"))),
             // Seulement l'état lu par Windows : une vraie fenêtre maximisée irait sur un écran.
             "maximized" => toggle(last, GWL_STYLE, WS_MAXIMIZE.0),
             "minimized" => toggle(last, GWL_STYLE, WS_MINIMIZE.0),
@@ -125,8 +125,14 @@ pub fn window(class: PCWSTR) -> HWND {
     }
 }
 
-/// Une classe du même nom que celle du bureau de l'Explorateur, propre à ce programme.
-fn shell_class() -> PCWSTR {
+/// Devant toutes les autres, sans prendre le clavier.
+pub fn to_the_top(window: HWND) {
+    // SAFETY: fenêtre de ce fil.
+    unsafe { SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE) }.unwrap();
+}
+
+/// Une classe du même nom que l'une de celles de l'Explorateur, propre à ce programme.
+pub fn shell_class(name: PCWSTR) -> PCWSTR {
     unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         // SAFETY: traitement par défaut des arguments reçus de Windows.
         unsafe { DefWindowProcW(window, message, w, l) }
@@ -134,7 +140,7 @@ fn shell_class() -> PCWSTR {
     let class = WNDCLASSEXW {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
         lpfnWndProc: Some(plain),
-        lpszClassName: w!("WorkerW"),
+        lpszClassName: name,
         ..Default::default()
     };
     // SAFETY: structure complète, nom statique.

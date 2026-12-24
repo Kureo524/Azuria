@@ -50,6 +50,20 @@ pub fn active_process() -> Option<u32> {
     Some(unsafe { process(GetForegroundWindow()) }).filter(|p| *p != 0)
 }
 
+/// Les barres des tâches de Windows : la principale, et celles des autres écrans.
+const TASKBARS: &[&str] = &["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+
+pub(crate) fn is_taskbar(window: HWND) -> bool {
+    TASKBARS.contains(&class(window).as_str())
+}
+
+fn class(window: HWND) -> String {
+    let mut name = [0u16; 64];
+    // SAFETY: tampon à nous ; une fenêtre disparue donne un nom vide.
+    let length = unsafe { GetClassNameW(window, &mut name) }.max(0) as usize;
+    String::from_utf16_lossy(&name[..length])
+}
+
 unsafe fn process(window: HWND) -> u32 {
     let mut id = 0;
     // SAFETY: un entier à nous ; une fenêtre disparue laisse 0.
@@ -72,9 +86,7 @@ fn describe(window: HWND) -> Option<Window> {
         if owner == std::process::id() || GetWindowRect(window, &mut r).is_err() {
             return None;
         }
-        let mut name = [0u16; 64];
-        let length = GetClassNameW(window, &mut name).max(0) as usize;
-        if SHELL.contains(&String::from_utf16_lossy(&name[..length]).as_str()) {
+        if SHELL.contains(&class(window).as_str()) {
             return None;
         }
         let mut cloaked = 0u32;

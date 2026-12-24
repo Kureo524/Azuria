@@ -82,6 +82,14 @@ impl Desk {
             self.rebuild(now);
         }
         self.settle(windows::list, windows::active_process, |processes| watcher.follow(processes));
+        // La touche Windows ou un clic sur la barre des tâches la met devant le bord du bas, et l'y laisse.
+        for frame in self.frames.iter().filter(|frame| frame.visible == Some(true)) {
+            for band in &frame.bands {
+                if let Err(error) = band.stay_above_taskbar() {
+                    eprintln!("azuria: cadre de {} : {error}", frame.screen);
+                }
+            }
+        }
     }
 
     /// Accorde le cadre aux fenêtres ouvertes et fait suivre les programmes qui comptent. Un programme suivi depuis cet

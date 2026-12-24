@@ -3,16 +3,16 @@
 //! Windows garde l'image et la compose lui-même : rien n'est dessiné tant qu'elle ne change pas, et Azuria n'utilise ni
 //! carte graphique ni mémoire d'écran pour elle, seulement la surface de l'image.
 
-use crate::desktop;
+use crate::{desktop, windows::is_taskbar};
 use windows::Win32::Foundation::{COLORREF, ERROR_INVALID_PARAMETER, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetWindowRect, HWND_TOPMOST, IsWindowVisible, SWP_HIDEWINDOW, SWP_NOACTIVATE,
-    SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SetWindowPos, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GW_HWNDPREV, GetWindow, GetWindowRect, HWND_TOPMOST, IsWindowVisible,
+    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ULW_ALPHA,
+    UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{Error, Result, w};
 
@@ -113,6 +113,21 @@ impl Overlay {
         // SAFETY: fenêtre à nous, vivante.
         unsafe { SetWindowPos(self.window, Some(HWND_TOPMOST), left, top, right - left, bottom - top, flags) }
     }
+
+    /// Repasse devant la barre des tâches si elle est venue devant (touche Windows, clic sur elle). Juste devant elle, pas
+    /// tout en haut : un menu ouvert reste au-dessus.
+    pub fn stay_above_taskbar(&self) -> Result<()> {
+        let above = |window| {
+            // SAFETY: lecture d'état ; rien au-dessus, ou fenêtre disparue : erreur.
+            unsafe { GetWindow(window, GW_HWNDPREV) }.ok()
+        };
+        // L'ordre peut changer pendant la lecture : elle est bornée.
+        let over = std::iter::successors(above(self.window), |window| above(*window)).take(1000);
+        let Some(taskbar) = over.filter(|window| is_taskbar(*window)).last() else { return Ok(()) };
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        // SAFETY: fenêtre à nous, vivante ; elle passe derrière celle qui précède la barre, donc devant la barre.
+        unsafe { SetWindowPos(self.window, above(taskbar).or(Some(HWND_TOPMOST)), 0, 0, 0, 0, flags) }
+    }
 }
 
 impl Drop for Overlay {
@@ -125,6 +140,7 @@ impl Drop for Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{self, PLACE};
     use windows::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, SendMessageW, WM_CLOSE, WindowFromPoint,
     };
@@ -151,6 +167,30 @@ mod tests {
             assert!(!overlay.visible());
             drop(overlay);
             assert!(!IsWindow(Some(window)).as_bool());
+        }
+    }
+
+    #[test]
+    fn the_image_returns_above_the_taskbar_but_under_an_open_menu() {
+        // Du haut vers le bas, qui est devant ?
+        let in_front = |a: HWND, b: HWND| {
+            // SAFETY: lectures d'état.
+            std::iter::successors(Some(b), |w| unsafe { GetWindow(*w, GW_HWNDPREV) }.ok()).take(1000).any(|w| w == a)
+        };
+        let overlay = Overlay::new((PLACE.0, PLACE.1, PLACE.0 + 40, PLACE.1 + 4), &[0; 160]).unwrap();
+        overlay.show(true).unwrap();
+        // Pas le nom de la barre principale : d'autres programmes la cherchent, ils trouveraient celle-ci.
+        let taskbar = testing::window(testing::shell_class(w!("Shell_SecondaryTrayWnd")));
+        testing::to_the_top(taskbar);
+        let menu = testing::window(w!("STATIC"));
+        testing::to_the_top(menu);
+        assert!(in_front(menu, taskbar) && in_front(taskbar, overlay.window), "la barre est venue devant");
+        overlay.stay_above_taskbar().unwrap();
+        assert!(in_front(overlay.window, taskbar), "l'image repasse devant la barre");
+        assert!(in_front(menu, overlay.window), "le menu ouvert reste au-dessus");
+        for window in [menu, taskbar] {
+            // SAFETY: fenêtre de ce fil, détruite une seule fois.
+            unsafe { DestroyWindow(window) }.unwrap();
         }
     }
 

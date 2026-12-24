@@ -164,6 +164,7 @@ constantes de courbe sont recopiées de `FrameShape.qml`, et un test échoue si 
 | fenêtre maximisée, ou qui couvre tout l'écran (jeu, vidéo) | s'efface sur cet écran seulement, même si elle est derrière une autre |
 | écran branché, débranché, déplacé, changé d'échelle ou de taille | refait sur cet écran seulement |
 | clic sur une bande | va à la fenêtre du dessous |
+| la barre des tâches passe devant (touche Windows, clic sur elle) | revient juste devant elle, sous les menus ouverts, au changement de fenêtre active |
 | rien ne se passe | le fil dort : ni horloge, ni image |
 
 Les événements des autres programmes sont reçus dans notre processus (`WINEVENT_OUTOFCONTEXT`) : rien n'est chargé chez
@@ -178,6 +179,8 @@ Limites :
   prochain changement de fenêtre active ;
 - un Azuria lancé en administrateur ne se ferme que par un `--quit` lancé en administrateur (sinon : « Accès refusé »,
   code 1) ;
+- un programme qui se maximise ou passe en plein écran **sans devenir actif** garde le cadre par-dessus lui jusqu'au
+  prochain changement de fenêtre active : le voir plus tôt demanderait d'écouter tous les programmes en permanence ;
 - une fenêtre calée par Windows (Win + flèche) va jusqu'au bord de l'écran : le cadre en recouvre 6 DIP, jusqu'à la
   gestion des fenêtres (M2).
 
