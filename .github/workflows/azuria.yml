@@ -175,6 +175,14 @@ jobs:
           if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
           if ((Get-Item launch.log).Length) { throw 'the launch reported a problem' }
           if ((Quit) -ne 3) { throw 'an Azuria is still there' }
+          # Dès le lancement, avant sa fenêtre d'annonces ou même son verrou : l'ordre l'attend.
+          foreach ($i in 1..10) {
+            $p = Start-Process azuria\azuria.exe -PassThru -RedirectStandardError early.log
+            $null = $p.Handle
+            $quit = Quit
+            if (-not $p.WaitForExit(5000)) { $p.Kill(); throw "early quit $i`: exit code $quit, Azuria stays" }
+            if ($quit -or $p.ExitCode) { Get-Content early.log, quit.log; throw "early quit $i`: $quit, Azuria $($p.ExitCode)" }
+          }
       - name: Design system plate (every state, four scales, checks)
         run: |
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"

@@ -176,6 +176,8 @@ Limites :
 
 - les événements d'une fenêtre ouverte en administrateur peuvent ne pas nous parvenir ; le cadre s'ajuste alors au
   prochain changement de fenêtre active ;
+- un Azuria lancé en administrateur ne se ferme que par un `--quit` lancé en administrateur (sinon : « Accès refusé »,
+  code 1) ;
 - une fenêtre calée par Windows (Win + flèche) va jusqu'au bord de l'écran : le cadre en recouvre 6 DIP, jusqu'à la
   gestion des fenêtres (M2).
 
