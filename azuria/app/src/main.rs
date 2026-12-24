@@ -112,14 +112,18 @@ fn launch() -> i32 {
 
 /// Ferme l'Azuria de cette session. Le code dit si le bureau est vraiment rendu.
 fn quit() -> i32 {
-    match desktop::quit_running(APP_LOCK, Duration::from_secs(10)) {
+    quit_code(desktop::quit_running(APP_LOCK, Duration::from_secs(10)))
+}
+
+fn quit_code(result: instance::Result<Quit>) -> i32 {
+    match result {
         Ok(Quit::Done) => 0,
         Ok(Quit::NotRunning) => {
             eprintln!("azuria: aucun Azuria lancé dans cette session");
             3
         }
         Ok(Quit::StillRunning) => {
-            eprintln!("azuria: Azuria ne s'est pas fermé en 10 s");
+            eprintln!("azuria: Azuria est encore là après 10 s");
             1
         }
         Err(error) => {
@@ -251,7 +255,7 @@ fn instance_checks(report: &mut Report) {
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use super::{Quit, quit_code, run};
 
     #[test]
     fn unknown_arguments_are_refused() {
@@ -261,6 +265,11 @@ mod tests {
         assert_eq!(run(vec!["--render".into()]), 2);
         assert_eq!(run(vec!["--render".into(), "--window".into()]), 2);
         assert_eq!(run(vec!["--scene".into(), "--tokens".into()]), 2);
+    }
+
+    #[test]
+    fn quitting_succeeds_only_when_azuria_is_gone() {
+        assert_eq!([Quit::Done, Quit::StillRunning, Quit::NotRunning].map(|quit| quit_code(Ok(quit))), [0, 1, 3]);
     }
 
     #[test]

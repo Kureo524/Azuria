@@ -90,3 +90,21 @@ fn describe(window: HWND) -> Option<Window> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::{Other, PLACE};
+
+    #[test]
+    fn the_windows_of_other_programs_are_listed_but_not_those_of_the_shell() {
+        let mut other = Other::launch(&std::env::current_exe().unwrap());
+        let process = other.id();
+        let theirs = || super::list().into_iter().filter(|w| w.process == process).collect::<Vec<_>>();
+        assert_eq!(theirs(), []);
+        other.ask("window");
+        let expected = [super::Window { bounds: PLACE, maximized: false, process }];
+        assert_eq!(theirs(), expected);
+        other.ask("shell window");
+        assert_eq!(theirs(), expected, "une fenêtre du bureau de l'Explorateur ne couvre rien");
+    }
+}

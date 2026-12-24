@@ -74,20 +74,28 @@ struct Placed {
 impl Desk {
     fn update(&mut self, event: Event, watcher: &mut Watcher) {
         if event == Event::Screens {
-            match screens::list() {
-                Ok(found) => self.rebuild(found.into_iter().map(screen).collect()),
+            let now = screens::list().map(|found| found.into_iter().map(screen).collect()).unwrap_or_else(|error| {
                 // Les cadres en place restent ; Windows annonce la suite du changement.
-                Err(error) => eprintln!("azuria: écrans illisibles : {error}"),
-            }
-            // Windows a pu déplacer aussi les bandes des écrans qui n'ont pas changé.
-            self.frames.iter_mut().for_each(|frame| frame.visible = None);
+                eprintln!("azuria: écrans illisibles : {error}");
+                self.screens.clone()
+            });
+            self.rebuild(now);
         }
-        let open = windows::list();
-        let mut followed: Vec<u32> = windows::active_process().into_iter().collect();
-        let seen: Vec<(Window, u32)> = open.iter().map(|w| (window(w), w.process)).collect();
+        // Un programme suivi depuis cet instant a pu couvrir un écran juste avant, sans annonce : une seconde lecture le voit.
+        for _ in 0..2 {
+            let mut followed = self.cover(&windows::list());
+            followed.extend(windows::active_process());
+            if !watcher.follow(&followed) {
+                break;
+            }
+        }
+    }
+
+    /// Efface le cadre des écrans couverts, le remet sur les autres. Rend les programmes qui couvrent un écran.
+    fn cover(&mut self, open: &[windows::Window]) -> Vec<u32> {
+        let mut covering = Vec::new();
         for screen in &self.screens {
-            let over: Vec<&(Window, u32)> = seen.iter().filter(|(w, _)| covered(screen, &[*w])).collect();
-            followed.extend(over.iter().map(|(_, process)| *process));
+            let over: Vec<u32> = open.iter().filter(|w| covered(screen, &[window(w)])).map(|w| w.process).collect();
             // Seulement si l'état change : remettre une bande au premier plan la ferait passer devant un menu ouvert.
             let visible = Some(over.is_empty());
             for frame in self.frames.iter_mut().filter(|f| f.screen == screen.id && f.visible != visible) {
@@ -98,8 +106,9 @@ impl Desk {
                     }
                 }
             }
+            covering.extend(over);
         }
-        watcher.follow(&followed);
+        covering
     }
 
     fn rebuild(&mut self, now: Vec<Screen>) {
@@ -118,6 +127,8 @@ impl Desk {
                 }
             }
         }
+        // Windows a pu déplacer aussi les bandes des écrans qui n'ont pas changé.
+        self.frames.iter_mut().for_each(|frame| frame.visible = None);
     }
 }
 
@@ -176,5 +187,34 @@ mod tests {
         assert!(desk.frames.iter().all(|f| f.bands.is_empty()));
         desk.rebuild(Vec::new());
         check(&desk, &[]);
+    }
+
+    #[test]
+    fn a_covered_screen_loses_its_frame_and_gets_it_back() {
+        let look = Look::from_tokens(&Tokens::parse(azuria_bridge::SHIPPED_TOKENS).unwrap()).unwrap();
+        let mut desk = Desk { look, screens: Vec::new(), frames: Vec::new() };
+        let (a, b) = (screen("a", 20_000, 1920, 1080, 1.0), screen("b", 21_920, 1920, 1080, 1.5));
+        let both = vec![a.clone(), b.clone()];
+        // Combien de bandes montrées sur chaque écran.
+        let shown = |desk: &Desk| {
+            ["a", "b"].map(|id| {
+                let frame = desk.frames.iter().find(|f| f.screen == id).unwrap();
+                frame.bands.iter().filter(|band| band.visible()).count()
+            })
+        };
+        let game = windows::Window { bounds: tuple(a.bounds), maximized: false, process: 7 };
+        desk.rebuild(both.clone());
+        assert_eq!(shown(&desk), [0, 0], "rien avant de savoir ce qui est ouvert");
+        assert!(desk.cover(&[]).is_empty());
+        assert_eq!(shown(&desk), [4, 4]);
+        assert_eq!(desk.cover(&[game]), [7], "le programme qui couvre est à suivre");
+        assert_eq!(shown(&desk), [0, 4], "seulement sur son écran");
+        assert!(desk.cover(&[]).is_empty());
+        assert_eq!(shown(&desk), [4, 4]);
+        // Ce que Windows a dérangé est remis en place après un changement d'écran, même si l'écran est le même.
+        desk.frames[0].bands[0].show(false).unwrap();
+        desk.rebuild(both);
+        desk.cover(&[]);
+        assert_eq!(shown(&desk), [4, 4]);
     }
 }

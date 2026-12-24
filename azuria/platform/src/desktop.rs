@@ -60,9 +60,10 @@ pub struct Watcher {
 
 impl Watcher {
     /// Suit les fenêtres de ces processus, et seulement eux. Suivis partout, les déplacements arriveraient à chaque
-    /// mouvement de souris.
-    pub fn follow(&mut self, processes: &[u32]) {
+    /// mouvement de souris. Rend vrai si l'un d'eux n'était pas encore suivi : ce qu'il a fait juste avant n'a pas été annoncé.
+    pub fn follow(&mut self, processes: &[u32]) -> bool {
         self.followed.retain(|(process, _)| processes.contains(process));
+        let before = self.followed.len();
         for process in processes {
             if self.followed.iter().all(|(known, _)| known != process) {
                 let hooks = [
@@ -72,6 +73,7 @@ impl Watcher {
                 self.followed.push((*process, hooks));
             }
         }
+        self.followed.len() > before
     }
 }
 
@@ -248,8 +250,9 @@ impl Stop {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quit {
     NotRunning,
+    /// Fini, ou son verrou rendu : la fin du processus suit de peu, et Azuria peut être relancé.
     Done,
-    /// L'ordre est donné, mais le programme tourne encore après le délai.
+    /// Encore là après le délai : l'ordre n'a pas suffi, ou sa fenêtre n'est jamais venue le recevoir.
     StillRunning,
 }
 
@@ -261,16 +264,16 @@ const LOADING: Duration = Duration::from_secs(5);
 
 /// Demande à l'Azuria de cette session de se fermer, et attend sa fin. `lock` est son verrou d'instance.
 pub fn quit_running(lock: &str, within: Duration) -> Result<Quit> {
-    quit_titled(TITLE, lock, within, process::twin_lead)
+    quit_titled(TITLE, within, || SingleInstance::is_held(lock), process::twin_lead)
 }
 
 /// Azuria tient son verrou bien avant d'avoir sa fenêtre d'annonces (Qt se charge entre les deux), et le garde un peu après
-/// l'avoir perdue. Verrou tenu sans fenêtre : il démarre ou il finit, on attend l'un ou l'autre. `twin_lead` : voir
-/// [`process::twin_lead`].
+/// l'avoir perdue. Verrou tenu sans fenêtre : il démarre ou il finit, on attend l'un ou l'autre. `held` : son verrou est-il
+/// tenu ? `twin_lead` : voir [`process::twin_lead`].
 fn quit_titled(
     title: PCWSTR,
-    lock: &str,
     within: Duration,
+    mut held: impl FnMut() -> Result<bool>,
     twin_lead: impl Fn() -> Result<Option<Duration>>,
 ) -> Result<Quit> {
     let begun = Instant::now();
@@ -283,7 +286,7 @@ fn quit_titled(
         {
             return Ok(if ended { Quit::Done } else { Quit::StillRunning });
         }
-        if SingleInstance::is_held(lock)? {
+        if held()? {
             seen = true;
         } else if seen {
             return Ok(Quit::Done);
@@ -329,8 +332,9 @@ fn close(sink: HWND, deadline: Instant) -> Result<Option<bool>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::instance::Acquired;
+    use crate::testing::Other;
     use std::sync::mpsc::channel;
+    use windows::Win32::UI::WindowsAndMessaging::{PM_REMOVE, PeekMessageW};
 
     #[test]
     fn the_watch_reads_the_screens_reacts_to_an_announce_and_stops() {
@@ -362,83 +366,85 @@ mod tests {
         stop.stop(); // sans effet une fois arrêté
     }
 
-    fn held(tag: &str) -> (String, Acquired) {
-        let name = format!("Azuria.Test.{tag}.{}", std::process::id());
-        let lock = held_as(&name);
-        (name, lock)
+    #[test]
+    fn the_moves_of_a_followed_program_are_announced() {
+        let mut other = Other::launch(&std::env::current_exe().unwrap());
+        other.ask("window");
+        let process = other.id();
+        let (stops, stop) = channel();
+        let (events, seen) = channel();
+        let thread = std::thread::spawn(move || {
+            run(
+                move |stop| stops.send(stop).unwrap(),
+                move |event, watcher| events.send((event, watcher.follow(&[process]))).unwrap(),
+            )
+        });
+        let wait = Duration::from_secs(10);
+        let stop = stop.recv_timeout(wait).unwrap();
+        assert_eq!(seen.recv_timeout(wait).unwrap(), (Event::Screens, true), "suivi depuis cet instant");
+        while seen.recv_timeout(Duration::from_millis(300)).is_ok() {} // le bureau se calme
+        other.ask("move");
+        assert_eq!(seen.recv_timeout(wait).unwrap(), (Event::Windows, false), "déjà suivi");
+        stop.stop();
+        thread.join().unwrap().unwrap();
     }
 
-    fn held_as(name: &str) -> Acquired {
-        let lock = SingleInstance::acquire(name).unwrap();
-        assert!(matches!(lock, Acquired::First(_)));
-        lock
+    /// Réponses successives ; la dernière se répète.
+    fn answers(list: &[bool]) -> impl FnMut() -> Result<bool> {
+        let mut left = list.iter().copied().peekable();
+        move || {
+            let now = *left.peek().unwrap();
+            if left.len() > 1 {
+                left.next();
+            }
+            Ok(now)
+        }
     }
+
+    const LONG: Duration = Duration::from_secs(10);
+    const NOBODY: PCWSTR = w!("Azuria.Test.Nobody");
 
     /// Le défaut trouvé par la recette : `--quit` pendant le démarrage répondait « aucun Azuria ».
     #[test]
     fn quitting_waits_for_an_azuria_that_is_still_starting() {
         const STARTING: PCWSTR = w!("Azuria.Test.Starting");
-        let (name, _lock) = held("starting");
-        let quit = std::thread::spawn(move || quit_titled(STARTING, &name, Duration::from_secs(2), || Ok(None)));
-        std::thread::sleep(Duration::from_millis(200));
-        assert!(!quit.is_finished(), "verrou tenu : Azuria est là, même sans fenêtre");
-        // SAFETY: classe enregistrée, fenêtre jamais montrée et détruite sur ce fil ; message à nous.
+        let mut sink = None;
+        // La fenêtre n'existe qu'après la première question sur le verrou.
+        let held = || {
+            sink.get_or_insert_with(|| {
+                let (style, class) = (WINDOW_EX_STYLE(0), class().unwrap());
+                // SAFETY: classe enregistrée, aucune donnée passée à la fenêtre, jamais montrée.
+                unsafe { CreateWindowExW(style, class, STARTING, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }
+                    .unwrap()
+            });
+            Ok(true)
+        };
+        // Le programme visé est celui des tests : il ne finit pas.
+        assert_eq!(quit_titled(STARTING, Duration::from_secs(2), held, || Ok(None)).unwrap(), Quit::StillRunning);
+        let sink = sink.expect("le verrou est consulté");
+        // SAFETY: fenêtre de ce fil, message à nous.
         unsafe {
-            let style = WINDOW_EX_STYLE(0);
-            let sink = CreateWindowExW(style, class().unwrap(), STARTING, WS_POPUP, 0, 0, 0, 0, None, None, None, None);
-            let sink = sink.unwrap();
-            let mut message = MSG::default();
-            SetTimer(Some(sink), 1, 10_000, None); // un échec ne bloque pas les tests
-            while GetMessageW(&mut message, Some(sink), 0, 0).0 > 0 {
-                if matches!(message.message, WM_CLOSE | WM_TIMER) {
-                    break;
-                }
-            }
-            assert_eq!(message.message, WM_CLOSE, "l'ordre arrive dès que la fenêtre existe");
-            // Le programme visé est celui des tests : il ne finit pas.
-            assert_eq!(quit.join().unwrap().unwrap(), Quit::StillRunning);
+            let received = PeekMessageW(&mut MSG::default(), Some(sink), WM_CLOSE, WM_CLOSE, PM_REMOVE);
+            assert!(received.as_bool(), "l'ordre arrive dès que la fenêtre existe");
             DestroyWindow(sink).unwrap();
         }
     }
 
     #[test]
     fn quitting_without_a_window_follows_the_lock() {
-        const NOBODY: PCWSTR = w!("Azuria.Test.Nobody");
-        let (name, lock) = held("ending");
-        let quick = Duration::from_millis(50);
-        assert_eq!(quit_titled(NOBODY, &name, quick, || Ok(None)).unwrap(), Quit::StillRunning, "jamais de fenêtre");
-        let quit = {
-            let name = name.clone();
-            std::thread::spawn(move || quit_titled(NOBODY, &name, Duration::from_secs(10), || Ok(None)))
-        };
-        std::thread::sleep(Duration::from_millis(100));
-        drop(lock);
-        assert_eq!(quit.join().unwrap().unwrap(), Quit::Done, "parti pendant l'attente");
-        assert_eq!(quit_titled(NOBODY, &name, Duration::from_secs(10), || Ok(None)).unwrap(), Quit::NotRunning);
+        let quit = |within, held: &[bool]| quit_titled(NOBODY, within, answers(held), || Ok(None)).unwrap();
+        assert_eq!(quit(LONG, &[false]), Quit::NotRunning);
+        assert_eq!(quit(LONG, &[true, true, false]), Quit::Done, "parti pendant l'attente");
+        assert_eq!(quit(Duration::from_millis(50), &[true]), Quit::StillRunning, "jamais de fenêtre");
     }
 
     /// Le processus existe, sa première ligne n'est pas encore passée : ni verrou ni fenêtre.
     #[test]
     fn quitting_waits_for_a_program_still_loading_but_not_for_an_old_one() {
-        const LOADED: PCWSTR = w!("Azuria.Test.Loading");
-        let name = format!("Azuria.Test.loading.{}", std::process::id());
-        let ten = Duration::from_secs(10);
-        let begun = Instant::now();
-        let quit = quit_titled(LOADED, &name, ten, || Ok(Some(LOADING))).unwrap();
-        assert_eq!(quit, Quit::NotRunning, "lancé depuis trop longtemps pour être en train de se charger");
-
-        // Il se charge pendant 100 ms, prend son verrou, puis finit : son verrou a été vu, l'arrêt aussi.
-        let short = Duration::from_millis(100);
-        let azuria = {
-            let name = name.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(short);
-                let _lock = held_as(&name);
-                std::thread::sleep(short);
-            })
-        };
-        assert_eq!(quit_titled(LOADED, &name, ten, || Ok(Some(Duration::ZERO))).unwrap(), Quit::Done);
-        azuria.join().unwrap();
-        assert!(begun.elapsed() < LOADING, "son verrou rendu, on n'attend plus");
+        let quit = |lead, held: &[bool]| quit_titled(NOBODY, LONG, answers(held), || Ok(Some(lead))).unwrap();
+        assert_eq!(quit(Duration::ZERO, &[false, false, true, false]), Quit::Done, "chargé, puis fini");
+        assert_eq!(quit(LOADING, &[false, true]), Quit::NotRunning, "trop ancien pour se charger encore");
+        let almost = LOADING - Duration::from_millis(50);
+        assert_eq!(quit(almost, &[false]), Quit::NotRunning, "il vieillit pendant l'attente");
     }
 }

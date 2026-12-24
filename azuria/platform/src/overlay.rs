@@ -10,9 +10,9 @@ use windows::Win32::Graphics::Gdi::{
     DIB_RGB_COLORS, DeleteDC, DeleteObject, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetWindowRect, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
-    SWP_SHOWWINDOW, SetWindowPos, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GetWindowRect, HWND_TOPMOST, IsWindowVisible, SWP_HIDEWINDOW, SWP_NOACTIVATE,
+    SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SetWindowPos, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{Error, Result, w};
 
@@ -100,6 +100,12 @@ impl Overlay {
         self.window.0 as isize
     }
 
+    /// La fenêtre est-elle montrée ?
+    pub fn visible(&self) -> bool {
+        // SAFETY: lecture d'état d'une fenêtre à nous.
+        unsafe { IsWindowVisible(self.window) }.as_bool()
+    }
+
     /// Montre ou cache la fenêtre, et la remet à sa place : Windows déplace les fenêtres quand un écran part.
     pub fn show(&self, visible: bool) -> Result<()> {
         let (left, top, right, bottom) = self.place;
@@ -119,7 +125,9 @@ impl Drop for Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, IsWindowVisible, WindowFromPoint};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, WindowFromPoint,
+    };
 
     #[test]
     fn the_image_is_in_place_never_active_and_lets_the_mouse_through() {
@@ -127,14 +135,18 @@ mod tests {
         let window = overlay.window;
         // SAFETY: lectures d'état d'une fenêtre à nous.
         unsafe {
-            assert!(!IsWindowVisible(window).as_bool(), "cachée à la création");
+            assert!(!overlay.visible(), "cachée à la création");
             overlay.show(true).unwrap();
-            assert!(IsWindowVisible(window).as_bool());
+            assert!(overlay.visible());
             assert_eq!(overlay.place().unwrap(), (0, 0, 40, 4));
+            // Les deux styles ensemble font traverser la souris. `WindowFromPoint` seul ne prouve rien si une autre fenêtre
+            // passe devant (session verrouillée, par exemple).
+            let (style, through) = (GetWindowLongPtrW(window, GWL_EXSTYLE) as u32, WS_EX_LAYERED | WS_EX_TRANSPARENT);
+            assert_eq!(style & through.0, through.0, "la souris traverse");
             assert_ne!(WindowFromPoint(POINT { x: 20, y: 2 }), window, "la souris traverse");
             assert_ne!(GetForegroundWindow(), window);
             overlay.show(false).unwrap();
-            assert!(!IsWindowVisible(window).as_bool());
+            assert!(!overlay.visible());
             drop(overlay);
             assert!(!IsWindow(Some(window)).as_bool());
         }

@@ -75,6 +75,10 @@ impl Drop for SingleInstance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Security::{
+        ACL, ACL_REVISION, InitializeAcl, InitializeSecurityDescriptor, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+        SECURITY_DESCRIPTOR, SetSecurityDescriptorDacl,
+    };
 
     fn unique(tag: &str) -> String {
         format!("Azuria.Test.{tag}.{}", std::process::id())
@@ -115,5 +119,26 @@ mod tests {
         assert!(SingleInstance::is_held(&name).unwrap());
         drop(first);
         assert!(!SingleInstance::is_held(&name).unwrap(), "la question n'a pas gardé le verrou");
+    }
+
+    #[test]
+    fn a_lock_we_may_not_open_is_held() {
+        let name = unique("denied");
+        // SAFETY: liste d'accès vide et descripteur à nous, vivants pendant l'appel ; poignée fermée par `SingleInstance`.
+        let _lock = unsafe {
+            let (mut nobody, mut descriptor) = (ACL::default(), SECURITY_DESCRIPTOR::default());
+            InitializeAcl(&mut nobody, size_of::<ACL>() as u32, ACL_REVISION).unwrap();
+            let into = PSECURITY_DESCRIPTOR((&raw mut descriptor).cast());
+            InitializeSecurityDescriptor(into, 1).unwrap();
+            SetSecurityDescriptorDacl(into, true, Some(&nobody), false).unwrap();
+            let rights = SECURITY_ATTRIBUTES {
+                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: into.0,
+                bInheritHandle: false.into(),
+            };
+            let handle = CreateMutexW(Some(&rights), false, &HSTRING::from(format!("Local\\{name}"))).unwrap();
+            SingleInstance { handle }
+        };
+        assert!(SingleInstance::is_held(&name).unwrap());
     }
 }

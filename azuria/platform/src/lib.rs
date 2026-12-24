@@ -12,4 +12,6 @@ pub mod instance;
 pub mod overlay;
 pub mod process;
 pub mod screens;
+#[cfg(test)]
+mod testing;
 pub mod windows;
