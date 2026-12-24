@@ -1,10 +1,13 @@
-//! Ressources du processus courant, pour prouver qu'un cycle de vie ne laisse rien derrière lui (autotest du pont).
+//! Les processus d'Azuria : ressources du processus courant, pour prouver qu'un cycle de vie ne laisse rien derrière lui
+//! (autotest du pont), et Azuria lancé juste avant (`--quit`).
 //!
-//! Lecture seule, sur le processus d'Azuria uniquement : aucun autre processus n'est ouvert.
+//! Lecture seule. Des autres programmes, seul le nom est lu, dans la liste de Windows ; aucun n'est ouvert.
 
-use windows::Win32::Foundation::CloseHandle;
+use std::time::Duration;
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD,
+    THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows::Win32::System::Memory::{GetProcessHeap, HEAP_SUMMARY, HeapSummary};
 use windows::Win32::System::ProcessStatus::{
@@ -12,6 +15,7 @@ use windows::Win32::System::ProcessStatus::{
 };
 use windows::Win32::System::Threading::{
     GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetCurrentProcessId, GetGuiResources, GetProcessHandleCount,
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 pub type Result<T> = windows::core::Result<T>;
@@ -63,8 +67,81 @@ pub fn resources() -> Result<Resources> {
     }
 }
 
+/// Combien de temps avant nous a été lancé le plus récent des autres processus du même programme. Ceux lancés après nous
+/// ne comptent pas : deux commandes simultanées ne s'attendent pas l'une l'autre.
+pub fn twin_lead() -> Result<Option<Duration>> {
+    // SAFETY: structures locales, de la taille déclarée ; instantané et poignées à nous, fermés une seule fois ; le
+    // pseudo-handle du processus courant n'est pas fermé.
+    unsafe {
+        let mut processes: Vec<(u32, [u16; 260])> = Vec::new();
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?;
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let first = Process32FirstW(snapshot, &mut entry);
+        let mut next = first.clone();
+        while next.is_ok() {
+            processes.push((entry.th32ProcessID, entry.szExeFile));
+            entry.szExeFile = [0; 260]; // la fin d'un nom plus long ne reste pas derrière le suivant
+            next = Process32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot)?;
+        first?;
+        let id = GetCurrentProcessId();
+        let Some((_, name)) = processes.iter().find(|(process, _)| *process == id) else { return Ok(None) };
+        let me = created(GetCurrentProcess())?;
+        let twins = processes.iter().filter(|(process, other)| *process != id && other == name);
+        let leads = twins.filter_map(|(process, _)| {
+            // Fini entre-temps, ou d'un autre utilisateur : ce n'est pas l'Azuria que l'on cherche.
+            let twin = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, *process).ok()?;
+            let at = created(twin);
+            let _ = CloseHandle(twin);
+            me.checked_sub(at.ok()?).filter(|lead| *lead > 0)
+        });
+        Ok(leads.min().map(|lead| Duration::from_nanos(lead.saturating_mul(100))))
+    }
+}
+
+/// Date de création d'un processus, en centaines de nanosecondes.
+///
+/// # Safety
+/// `process` est une poignée valable, avec le droit de lire ses informations.
+unsafe fn created(process: HANDLE) -> Result<u64> {
+    let [mut creation, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: poignée garantie par l'appelant ; quatre dates à nous.
+    unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) }?;
+    Ok(u64::from(creation.dwHighDateTime) << 32 | u64::from(creation.dwLowDateTime))
+}
+
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::{Command, Stdio};
+
+    /// Ce test se relance lui-même : l'enfant doit voir son parent, le parent ne doit pas voir son enfant.
+    #[test]
+    fn only_a_twin_launched_before_us_is_seen() {
+        const CHILD: &str = "AZURIA_TEST_TWIN";
+        if std::env::var_os(CHILD).is_some() {
+            println!("\ntwin={}", super::twin_lead().unwrap().is_some());
+            let _ = std::io::stdin().read(&mut [0]); // reste vivant jusqu'à ce que le parent ait regardé
+            return;
+        }
+        let before = super::twin_lead().unwrap();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "process::tests::only_a_twin_launched_before_us_is_seen", "--nocapture"])
+            .env(CHILD, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
+        let seen = lines.find(|line| line.starts_with("twin="));
+        let during = super::twin_lead().unwrap();
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+        assert_eq!(seen.as_deref(), Some("twin=true"), "l'enfant voit son parent");
+        assert_eq!(during, before, "le parent ne compte pas son enfant");
+    }
+
     #[test]
     fn the_current_process_is_measured() {
         let r = super::resources().unwrap();

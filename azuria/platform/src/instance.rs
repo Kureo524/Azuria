@@ -3,8 +3,10 @@
 //! Deux shells en même temps se disputeraient les bords de l'écran et la barre des tâches. Le verrou est un mutex
 //! nommé dans l'espace `Local\` : propre à la session, libéré par Windows si le processus meurt.
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE,
+};
+use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
 use windows::core::HSTRING;
 
 /// Résultat d'un appel à Windows (erreur avec son message système).
@@ -43,6 +45,23 @@ impl SingleInstance {
             return Ok(Acquired::AlreadyRunning);
         }
         Ok(Acquired::First(instance))
+    }
+
+    /// Le verrou `Local\<name>` est-il tenu ? Ne le crée jamais : un Azuria qui démarre au même instant se croirait en
+    /// double.
+    pub fn is_held(name: &str) -> Result<bool> {
+        let full = HSTRING::from(format!("Local\\{name}"));
+        // SAFETY: nom valide pendant l'appel ; la poignée rendue est fermée une seule fois, par `SingleInstance`.
+        match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &full) } {
+            Ok(handle) => {
+                drop(SingleInstance { handle });
+                Ok(true)
+            }
+            Err(error) if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() => Ok(false),
+            // Tenu par un Azuria aux droits plus élevés : il existe, c'est la réponse.
+            Err(error) if error.code() == ERROR_ACCESS_DENIED.to_hresult() => Ok(true),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -85,5 +104,16 @@ mod tests {
         drop(first);
         // Si la tentative refusée avait gardé sa poignée, le mutex existerait encore.
         assert!(matches!(SingleInstance::acquire(&name).unwrap(), Acquired::First(_)));
+    }
+
+    #[test]
+    fn asking_whether_the_lock_is_held_never_takes_it() {
+        let name = unique("held");
+        assert!(!SingleInstance::is_held(&name).unwrap());
+        let first = SingleInstance::acquire(&name).unwrap();
+        assert!(matches!(first, Acquired::First(_)), "la question n'a pas créé le verrou");
+        assert!(SingleInstance::is_held(&name).unwrap());
+        drop(first);
+        assert!(!SingleInstance::is_held(&name).unwrap(), "la question n'a pas gardé le verrou");
     }
 }

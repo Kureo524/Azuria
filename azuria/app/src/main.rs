@@ -112,7 +112,7 @@ fn launch() -> i32 {
 
 /// Ferme l'Azuria de cette session. Le code dit si le bureau est vraiment rendu.
 fn quit() -> i32 {
-    match desktop::quit_running(Duration::from_secs(10)) {
+    match desktop::quit_running(APP_LOCK, Duration::from_secs(10)) {
         Ok(Quit::Done) => 0,
         Ok(Quit::NotRunning) => {
             eprintln!("azuria: aucun Azuria lancé dans cette session");
