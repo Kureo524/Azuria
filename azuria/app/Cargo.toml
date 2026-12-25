@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 azuria-core = { path = "../core" }
 azuria-platform = { path = "../platform" }
+azuria-recovery = { path = "../recovery" }
 azuria-bridge = { path = "../bridge" }
 serde_json = "1.0.157"
 

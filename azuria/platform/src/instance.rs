@@ -9,6 +9,8 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
 use windows::core::HSTRING;
 
+pub use windows::core::Error;
+
 /// Résultat d'un appel à Windows (erreur avec son message système).
 pub type Result<T> = windows::core::Result<T>;
 

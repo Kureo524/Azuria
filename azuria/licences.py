@@ -39,6 +39,7 @@ QT_LGPL_DIRS = {
 MSVC_RUNTIME = {"msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "vcruntime140.dll", "vcruntime140_1.dll"}
 OWN_FILES = {
     "azuria.exe": ("Azuria", "à décider (réserve R12)", "exécutable", "crates ci-dessus"),
+    "azuria-recovery.exe": ("Azuria, secours", "à décider (réserve R12)", "exécutable", "crates ci-dessus"),
     "versions.txt": ("Versions de construction", "propre au projet", "fichier", "aucune"),
     "LICENCES.md": ("Ce fichier", "propre au projet", "fichier", "aucune"),
     "Inter-LICENSE.txt": ("Police Inter, intégrée à azuria.exe", "SIL OFL 1.1", "ressource de l'exécutable",

@@ -7,6 +7,7 @@ Règles :
   nouvelle dépendance arrête la CI : on vérifie qu'elle n'apporte ni Qt ni Windows, puis on l'ajoute ici. Le job Linux de
   la CI le prouve aussi, en compilant et testant le cœur hors de Windows.
 - `azuria-platform` : ni Qt ni cxx, même indirectement (liste noire par motif).
+- `azuria-recovery` : de même ; le secours marche même si Qt manque.
 - seul `azuria-bridge` dépend directement de `cxx`, `cxx-qt`, `cxx-qt-lib` ou `cxx-qt-build`.
 
 Seules les dépendances liées à la cible Windows (`x86_64-pc-windows-msvc`) sont suivies : l'outillage de construction
@@ -66,6 +67,10 @@ def main():
     platform = {packages[p]["name"] for p in linked(packages, nodes, members["azuria-platform"])} - {"azuria-platform"}
     for name in sorted(n for n in platform if QT_OR_CXX.search(n)):
         errors.append(f"azuria-platform dépend de {name} : ni Qt ni cxx dans la plateforme")
+
+    recovery = {packages[p]["name"] for p in linked(packages, nodes, members["azuria-recovery"])}
+    for name in sorted(n for n in recovery if QT_OR_CXX.search(n)):
+        errors.append(f"azuria-recovery dépend de {name} : le secours doit marcher sans Qt")
 
     for error in errors:
         print(f"deps.py : {error}", file=sys.stderr)

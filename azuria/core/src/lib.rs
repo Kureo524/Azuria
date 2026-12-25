@@ -10,6 +10,7 @@ pub mod frame;
 pub mod health;
 pub mod listdiff;
 pub mod results;
+pub mod session;
 pub mod store;
 pub mod tasks;
 pub mod tokens;

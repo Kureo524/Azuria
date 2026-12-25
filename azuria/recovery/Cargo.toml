@@ -1,0 +1,13 @@
+[package]
+name = "azuria-recovery"
+description = "Rend le bureau de Windows : état gardé sur le disque, gardiens, secours manuel. Ne connaît pas Qt."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+azuria-core = { path = "../core" }
+azuria-platform = { path = "../platform" }
+
+[lints]
+workspace = true

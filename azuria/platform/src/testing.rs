@@ -10,8 +10,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, RegisterClassExW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
-    WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WNDCLASSEXW, WS_EX_TRANSPARENT, WS_MAXIMIZE, WS_MINIMIZE, WS_POPUP,
+    SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WNDCLASSEXW, WS_EX_TRANSPARENT, WS_MAXIMIZE,
+    WS_MINIMIZE, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -51,6 +52,11 @@ impl Other {
         self.child.id()
     }
 
+    /// Est-il fini ?
+    pub fn ended(&mut self) -> bool {
+        self.child.try_wait().unwrap().is_some()
+    }
+
     /// Donne un ordre et attend sa réponse.
     pub fn ask(&mut self, order: &str) -> String {
         writeln!(self.child.stdin.as_mut().unwrap(), "{order}").unwrap();
@@ -75,9 +81,24 @@ fn other_program() {
     let mut last = HWND::default();
     for order in std::io::stdin().lines().map(Result::unwrap) {
         let mut answer = true;
+        if order == "identity" {
+            println!("\n={}", crate::process::identity().unwrap());
+            continue;
+        }
         match order.as_str() {
             "twin" => answer = crate::process::twin_lead().unwrap().is_some(),
             "window" => last = window(w!("STATIC")),
+            "frozen bar" => _ = window(shell_class(w!("Azuria.Test.Frozen"))),
+            // Une barre qu'on montre ensuite, comme l'Explorateur.
+            "bar" => {
+                last = window(shell_class(w!("Azuria.Test.Shown")));
+                // SAFETY: fenêtre de ce fil.
+                let _ = unsafe { ShowWindow(last, SW_HIDE) };
+            }
+            "show" => {
+                // SAFETY: fenêtre de ce fil.
+                let _ = unsafe { ShowWindow(last, SW_SHOWNA) };
+            }
             "shell window" => _ = window(shell_class(w!("WorkerW"))),
             // Seulement l'état lu par Windows : une vraie fenêtre maximisée irait sur un écran.
             "maximized" => toggle(last, GWL_STYLE, WS_MAXIMIZE.0),
