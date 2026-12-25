@@ -1,12 +1,12 @@
 //! Les fenêtres visibles des applications : ce qu'il faut pour savoir si un écran est couvert. Lecture seule.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EnumThreadWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT,
 };
 use windows::core::BOOL;
@@ -68,22 +68,47 @@ pub(crate) fn class(window: HWND) -> String {
 /// Le processus qui possède vraiment cette fenêtre, celui au nom duquel Windows annonce ses mouvements. 0 si elle a disparu.
 ///
 /// Pour une console (PowerShell, cmd), Windows répond le programme qui y tourne, alors que la fenêtre est à `conhost.exe` : à
-/// écouter le premier, on n'apprend jamais qu'elle s'agrandit. Sa fenêtre de saisie, elle, dit vrai.
+/// écouter le premier, on n'apprend jamais qu'elle s'agrandit.
 fn process(window: HWND) -> u32 {
-    let of = |window| {
-        let mut id = 0;
-        // SAFETY: un entier à nous ; une fenêtre disparue laisse 0.
-        unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
-        id
-    };
-    if class(window) == CONSOLE {
-        // SAFETY: lecture d'état ; sans fenêtre de saisie, la réponse est nulle.
-        let real = of(unsafe { ImmGetDefaultIMEWnd(window) });
-        if real != 0 {
-            return real;
-        }
+    let mut id = 0;
+    // SAFETY: un entier à nous ; une fenêtre disparue laisse 0.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
+    if id != 0 && class(window) == CONSOLE { host(window, id).unwrap_or(id) } else { id }
+}
+
+/// Le `conhost.exe` d'une console : celui dont un fil possède la fenêtre. Cherché une fois par console.
+fn host(window: HWND, inside: u32) -> Option<u32> {
+    thread_local! {
+        /// Fenêtre, programme qui y tourne, hôte.
+        static KNOWN: RefCell<Vec<(isize, u32, u32)>> = const { RefCell::new(Vec::new()) };
     }
-    of(window)
+    let key = (window.0 as isize, inside);
+    let known = KNOWN.with_borrow(|known| known.iter().find(|(w, p, _)| (*w, *p) == key).map(|(.., host)| *host));
+    known.or_else(|| {
+        let mut threads = crate::process::threads("conhost.exe").ok()?.into_iter();
+        let (host, _) = threads.find(|(_, thread)| owns(*thread, window))?;
+        KNOWN.with_borrow_mut(|known| {
+            // SAFETY: lecture d'état.
+            known.retain(|(w, ..)| *w != key.0 && unsafe { IsWindow(Some(HWND(*w as *mut c_void))) }.as_bool());
+            known.push((key.0, key.1, host));
+        });
+        Some(host)
+    })
+}
+
+/// Cette fenêtre est-elle à ce fil ?
+fn owns(thread: u32, window: HWND) -> bool {
+    unsafe extern "system" fn compare(window: HWND, search: LPARAM) -> BOOL {
+        // SAFETY: `search` est la recherche passée plus bas, vivante et à nous seuls pendant l'énumération, qui est synchrone.
+        let (wanted, found) = unsafe { &mut *(search.0 as *mut (HWND, bool)) };
+        *found |= window == *wanted;
+        (!*found).into()
+    }
+    let mut search = (window, false);
+    // SAFETY: rappel synchrone, qui ne reçoit que la recherche ci-dessus. La réponse ne dit rien : elle est fausse aussi pour
+    // un fil sans fenêtre.
+    let _ = unsafe { EnumThreadWindows(thread, Some(compare), LPARAM(&raw mut search as isize)) };
+    search.1
 }
 
 const CONSOLE: &str = "ConsoleWindowClass";
@@ -156,16 +181,22 @@ mod tests {
 
     #[test]
     fn a_console_belongs_to_its_host_not_to_the_program_inside() {
-        let mut host = std::process::Command::new("conhost.exe").args(["cmd.exe", "/k"]).spawn().unwrap();
+        // Deux à la fois : chacune à la sienne.
+        let open = || std::process::Command::new("conhost.exe").args(["cmd.exe", "/k"]).spawn().unwrap();
+        let mut hosts = [open(), open()];
+        let ids = hosts.each_ref().map(|host| host.id());
         let begun = std::time::Instant::now();
-        let mut seen = false;
-        while !seen && begun.elapsed() < std::time::Duration::from_secs(20) {
+        let mut seen = Vec::new();
+        while !ids.iter().all(|id| seen.contains(id)) && begun.elapsed() < std::time::Duration::from_secs(20) {
             std::thread::sleep(std::time::Duration::from_millis(20));
-            seen = super::list().iter().any(|w| w.process == host.id());
+            seen = super::list().iter().map(|w| w.process).collect();
         }
-        host.kill().unwrap();
-        host.wait().unwrap();
-        assert!(seen, "sa fenêtre est attribuée à un autre programme");
+        for host in &mut hosts {
+            host.kill().unwrap();
+            host.wait().unwrap();
+        }
+        let count = ids.map(|id| seen.iter().filter(|process| **process == id).count());
+        assert_eq!(count, [1, 1], "hôtes {ids:?}, fenêtres visibles attribuées à {seen:?}");
     }
 
     #[test]

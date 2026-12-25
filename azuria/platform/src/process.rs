@@ -115,6 +115,35 @@ fn shortest_lead(me: u64, others: impl Iterator<Item = u64>) -> Option<Duration>
     leads.min().map(|lead| Duration::from_nanos(lead.saturating_mul(100)))
 }
 
+/// Les fils des programmes de ce nom : processus, fil.
+pub(crate) fn threads(name: &str) -> Result<Vec<(u32, u32)>> {
+    // SAFETY: structures locales, de la taille déclarée ; instantané à nous, fermé une seule fois.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD, 0)?;
+        let mut processes = Vec::new();
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut next = Process32FirstW(snapshot, &mut entry);
+        while next.is_ok() {
+            let end = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+            if String::from_utf16_lossy(&entry.szExeFile[..end]).eq_ignore_ascii_case(name) {
+                processes.push(entry.th32ProcessID);
+            }
+            next = Process32NextW(snapshot, &mut entry);
+        }
+        let mut found = Vec::new();
+        let mut entry = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut next = Thread32First(snapshot, &mut entry);
+        while next.is_ok() {
+            if processes.contains(&entry.th32OwnerProcessID) {
+                found.push((entry.th32OwnerProcessID, entry.th32ThreadID));
+            }
+            next = Thread32Next(snapshot, &mut entry);
+        }
+        let _ = CloseHandle(snapshot);
+        Ok(found)
+    }
+}
+
 /// Ce processus, sous un nom que Windows ne redonnera pas : son numéro et sa date de création.
 pub fn identity() -> Result<String> {
     // SAFETY: pseudo-poignée du processus courant, toujours valable.
