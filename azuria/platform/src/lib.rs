@@ -10,6 +10,7 @@ pub mod env;
 pub mod folders;
 pub mod guard;
 pub mod instance;
+pub mod keys;
 pub mod overlay;
 pub mod process;
 pub mod screens;

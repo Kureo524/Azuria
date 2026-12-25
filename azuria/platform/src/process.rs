@@ -5,15 +5,15 @@
 //! processus de notre session qui portent notre nom, et l'Explorateur, sont ouverts, pour lire leur date de création.
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, ERROR_TIMEOUT, FILETIME, HANDLE, WAIT_OBJECT_0};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{CloseHandle, ERROR_NO_MORE_FILES, ERROR_TIMEOUT, FILETIME, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD,
     THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows::Win32::System::Memory::{GetProcessHeap, HEAP_SUMMARY, HeapSummary};
 use windows::Win32::System::ProcessStatus::{
-    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    EnumProcesses, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
@@ -144,6 +144,63 @@ pub(crate) fn threads(name: &str) -> Result<Vec<(u32, u32)>> {
     }
 }
 
+/// Les programmes qui tournent. Leurs noms (4 ms) ne sont relus que si la liste des numéros (0,01 ms) a changé, ou chaque
+/// minute : un numéro peut être redonné. Aucun programme n'est ouvert, ni jeu, ni anti-triche.
+#[derive(Default)]
+pub struct Running {
+    ids: Vec<u32>,
+    names: Option<Vec<(u32, String)>>,
+    read: Option<Instant>,
+}
+
+impl Running {
+    /// `None` : Windows n'a pas donné la liste entière.
+    pub fn refresh(&mut self) -> Option<&[(u32, String)]> {
+        let ids = ids();
+        let fresh = self.read.is_some_and(|at| at.elapsed() < Duration::from_secs(60));
+        if !fresh || self.names.is_none() || ids.as_ref() != Some(&self.ids) {
+            self.names = names();
+            self.read = Some(Instant::now());
+            self.ids = ids.unwrap_or_default();
+        }
+        self.names.as_deref()
+    }
+}
+
+fn ids() -> Option<Vec<u32>> {
+    let mut ids = vec![0u32; 1024];
+    loop {
+        let (size, mut used) = (size_of_val(ids.as_slice()) as u32, 0);
+        // SAFETY: tableau à nous, de la taille annoncée.
+        unsafe { EnumProcesses(ids.as_mut_ptr(), size, &mut used) }.ok()?;
+        if used < size {
+            ids.truncate(used as usize / size_of::<u32>());
+            ids.sort_unstable();
+            return Some(ids);
+        }
+        ids.resize(ids.len() * 2, 0); // plein : il en manque peut-être
+    }
+}
+
+/// Numéro et nom de chaque programme. `None` si la lecture s'est arrêtée avant la fin : ce qu'on cherche est peut-être dans la
+/// partie manquante.
+fn names() -> Option<Vec<(u32, String)>> {
+    let mut found = Vec::with_capacity(400);
+    // SAFETY: structure locale, de la taille déclarée ; instantané à nous, fermé une seule fois.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut next = Process32FirstW(snapshot, &mut entry);
+        while next.is_ok() {
+            let end = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+            found.push((entry.th32ProcessID, String::from_utf16_lossy(&entry.szExeFile[..end])));
+            next = Process32NextW(snapshot, &mut entry);
+        }
+        let _ = CloseHandle(snapshot);
+        next.is_err_and(|end| end.code() == ERROR_NO_MORE_FILES.to_hresult()).then_some(found)
+    }
+}
+
 /// Ce processus, sous un nom que Windows ne redonnera pas : son numéro et sa date de création.
 pub fn identity() -> Result<String> {
     // SAFETY: pseudo-poignée du processus courant, toujours valable.
@@ -229,6 +286,22 @@ mod tests {
         let answer = Other::launch(&renamed).ask("twin");
         let _ = std::fs::remove_file(&renamed); // un antivirus peut encore le lire : le dossier temporaire le garde
         assert_eq!(answer, "false");
+    }
+
+    #[test]
+    fn a_program_that_starts_is_seen_at_the_next_look() {
+        let mut running = super::Running::default();
+        let has = |running: &mut super::Running, id: u32| {
+            running.refresh().unwrap().iter().find(|(process, _)| *process == id).map(|(_, name)| name.clone())
+        };
+        let me = std::env::current_exe().unwrap();
+        let mine = has(&mut running, std::process::id()).unwrap();
+        assert_eq!(Some(mine.as_str()), me.file_name().unwrap().to_str());
+        let other = Other::launch(&me);
+        assert_eq!(has(&mut running, other.id()), Some(mine));
+        let id = other.id();
+        drop(other);
+        assert_eq!(has(&mut running, id), None);
     }
 
     #[test]

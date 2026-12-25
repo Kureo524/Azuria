@@ -1,5 +1,6 @@
 //! Les fenêtres visibles des applications : ce qu'il faut pour savoir si un écran est couvert. Lecture seule.
 
+use crate::screens;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -49,6 +50,39 @@ pub fn list() -> Vec<Window> {
 pub fn active_process() -> Option<u32> {
     // SAFETY: lecture sans précondition ; une fenêtre nulle ou disparue donne 0.
     Some(process(unsafe { GetForegroundWindow() })).filter(|p| *p != 0)
+}
+
+/// L'application active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Active {
+    /// Le programme tel que l'utilisateur le connaît : pour une console, celui qui y tourne.
+    pub process: u32,
+    /// Elle couvre tout son écran, comme un jeu ou une vidéo. Une fenêtre maximisée ordinaire ne compte pas : ses bordures
+    /// invisibles dépassent de l'écran.
+    pub fullscreen: bool,
+}
+
+pub fn active() -> Option<Active> {
+    // SAFETY: lectures d'état, entier et rectangle à nous. Une fenêtre nulle ou disparue laisse 0.
+    unsafe {
+        let window = GetForegroundWindow();
+        let (mut process, mut r) = (0, RECT::default());
+        GetWindowThreadProcessId(window, Some(&mut process));
+        if process == 0 {
+            return None;
+        }
+        let place = GetWindowRect(window, &mut r).ok().and_then(|()| screens::under(window));
+        let shell = SHELL.contains(&class(window).as_str());
+        // Place illisible : dans le doute, un jeu.
+        let fullscreen = !shell && place.is_none_or(|screen| covers((r.left, r.top, r.right, r.bottom), screen.bounds));
+        Some(Active { process, fullscreen })
+    }
+}
+
+/// Cette fenêtre couvre-t-elle l'écran sans dépasser de tous les côtés ?
+fn covers(w: (i32, i32, i32, i32), s: (i32, i32, i32, i32)) -> bool {
+    let beyond = w.0 < s.0 && w.1 < s.1 && w.2 > s.2 && w.3 > s.3;
+    !beyond && w.0 <= s.0 && w.1 <= s.1 && w.2 >= s.2 && w.3 >= s.3
 }
 
 /// Les barres des tâches de Windows : la principale, et celles des autres écrans.
@@ -226,6 +260,15 @@ mod tests {
             host.wait().unwrap();
         }
         assert_eq!(found(&seen), [1, 1], "hôtes {ids:?} (finis : {ended:?}), consoles {seen:?}");
+    }
+
+    #[test]
+    fn a_game_covers_its_screen_but_a_maximized_window_goes_beyond() {
+        let screen = (-1920, -533, 0, 547);
+        assert!(covers(screen, screen));
+        assert!(covers((-1920, -533, 640, 547), screen), "sur deux écrans");
+        assert!(!covers((-1928, -541, 8, 555), screen), "maximisée, bordures invisibles");
+        assert!(!covers((-1920, -533, 0, 499), screen));
     }
 
     #[test]
