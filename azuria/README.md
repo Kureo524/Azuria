@@ -175,14 +175,14 @@ constantes de courbe sont recopiées de `FrameShape.qml`, et un test échoue si 
 
 Les événements des autres programmes sont reçus dans notre processus (`WINEVENT_OUTOFCONTEXT`) : rien n'est chargé chez
 eux. Leurs déplacements ne sont suivis que pour le programme actif et ceux qui couvrent un écran.
+Une console (PowerShell, cmd) est suivie au nom de `conhost.exe`, son vrai propriétaire. Une fenêtre ouverte en
+administrateur est suivie comme les autres (mesuré le 25 décembre 2026).
 
 `--quit` marche dès le lancement : si Azuria se charge encore, l'ordre attend sa fenêtre d'annonces (10 s au plus). Il
 répond 3 seulement s'il n'y a ni fenêtre, ni verrou d'instance, ni `azuria.exe` lancé depuis moins de 5 s.
 
 Limites :
 
-- les événements d'une fenêtre ouverte en administrateur peuvent ne pas nous parvenir ; le cadre s'ajuste alors au
-  prochain changement de fenêtre active ;
 - un Azuria lancé en administrateur ne se ferme que par un `--quit` lancé en administrateur (sinon : « Accès refusé »,
   code 1) ;
 - un programme qui se maximise ou passe en plein écran **sans devenir actif** garde le cadre par-dessus lui jusqu'au

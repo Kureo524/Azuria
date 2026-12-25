@@ -3,6 +3,7 @@
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
@@ -47,7 +48,7 @@ pub fn list() -> Vec<Window> {
 /// Le processus de la fenêtre active.
 pub fn active_process() -> Option<u32> {
     // SAFETY: lecture sans précondition ; une fenêtre nulle ou disparue donne 0.
-    Some(unsafe { process(GetForegroundWindow()) }).filter(|p| *p != 0)
+    Some(process(unsafe { GetForegroundWindow() })).filter(|p| *p != 0)
 }
 
 /// Les barres des tâches de Windows : la principale, et celles des autres écrans.
@@ -64,12 +65,28 @@ pub(crate) fn class(window: HWND) -> String {
     String::from_utf16_lossy(&name[..length])
 }
 
-unsafe fn process(window: HWND) -> u32 {
-    let mut id = 0;
-    // SAFETY: un entier à nous ; une fenêtre disparue laisse 0.
-    unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
-    id
+/// Le processus qui possède vraiment cette fenêtre, celui au nom duquel Windows annonce ses mouvements. 0 si elle a disparu.
+///
+/// Pour une console (PowerShell, cmd), Windows répond le programme qui y tourne, alors que la fenêtre est à `conhost.exe` : à
+/// écouter le premier, on n'apprend jamais qu'elle s'agrandit. Sa fenêtre de saisie, elle, dit vrai.
+fn process(window: HWND) -> u32 {
+    let of = |window| {
+        let mut id = 0;
+        // SAFETY: un entier à nous ; une fenêtre disparue laisse 0.
+        unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
+        id
+    };
+    if class(window) == CONSOLE {
+        // SAFETY: lecture d'état ; sans fenêtre de saisie, la réponse est nulle.
+        let real = of(unsafe { ImmGetDefaultIMEWnd(window) });
+        if real != 0 {
+            return real;
+        }
+    }
+    of(window)
 }
+
+const CONSOLE: &str = "ConsoleWindowClass";
 
 fn describe(window: HWND) -> Option<Window> {
     // SAFETY: lectures d'état. Une fenêtre détruite entre-temps fait échouer l'appel, sans autre effet.
@@ -135,6 +152,20 @@ mod tests {
         assert_eq!(theirs(), expected);
         other.ask("minimized");
         assert_eq!(theirs(), [], "réduite");
+    }
+
+    #[test]
+    fn a_console_belongs_to_its_host_not_to_the_program_inside() {
+        let mut host = std::process::Command::new("conhost.exe").args(["cmd.exe", "/k"]).spawn().unwrap();
+        let begun = std::time::Instant::now();
+        let mut seen = false;
+        while !seen && begun.elapsed() < std::time::Duration::from_secs(20) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            seen = super::list().iter().any(|w| w.process == host.id());
+        }
+        host.kill().unwrap();
+        host.wait().unwrap();
+        assert!(seen, "sa fenêtre est attribuée à un autre programme");
     }
 
     #[test]
