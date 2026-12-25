@@ -38,8 +38,8 @@ jobs:
         run: if (Get-Command qmake, windeployqt -ErrorAction SilentlyContinue) { throw 'Qt present' }
       - name: Workspace boundaries (ADR-0001)
         run: python deps.py
-      - run: cargo test --locked -p azuria-core -p azuria-platform
-      - run: cargo clippy --locked -p azuria-core -p azuria-platform --all-targets -- -D warnings
+      - run: cargo test --locked -p azuria-core -p azuria-platform -p azuria-recovery
+      - run: cargo clippy --locked -p azuria-core -p azuria-platform -p azuria-recovery --all-targets -- -D warnings
       - run: cargo fmt --all --check
 
   package:
@@ -132,7 +132,7 @@ jobs:
           Get-Content selftest.log, selftest.json -Encoding UTF8 -ErrorAction SilentlyContinue
           if ($p.ExitCode) { throw "exit code $($p.ExitCode)" }
           $report = Get-Content selftest.json -Raw -Encoding UTF8 | ConvertFrom-Json
-          if (-not $report.passed -or $report.checks.Count -lt 6) { throw 'self-test report incomplete or failed' }
+          if (-not $report.passed -or $report.checks.Count -lt 7) { throw 'self-test report incomplete or failed' }
       # Neither the bridge self-test nor its provoked faults may ship.
       - name: No test code in the shipped package
         run: |
@@ -213,3 +213,18 @@ jobs:
             *.json
             *.log
             *.txt
+
+  # Une machine jetable : ici, on peut tuer l'Explorateur et taper le vrai raccourci de secours.
+  session:
+    name: Azuria session
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: azuria
+          path: package
+      - name: Real session, every way to end it
+        run: python session_check.py ../package --cycles 100 --keyboard --explorer
