@@ -239,8 +239,8 @@ Limites :
   enregistré : le lancement suivant ou le secours manuel le retire, et l'Explorateur l'enregistre à sa prochaine fermeture ;
 - le raccourci de secours dépend du premier gardien : s'il meurt pendant qu'Azuria est bloquée, reste le double-clic ;
 - un gardien vivant mais bloqué n'est pas détecté ; l'autre couvre un plantage ;
-- lancée en administrateur, Azuria n'est pas fermée par un secours lancé en droits normaux : les barres sont rendues, et une
-  boîte de message le dit ;
+- lancée en administrateur, Azuria refuse un `--quit` lancé en droits normaux. Le secours, lui, l'a arrêtée lors de l'essai du
+  25 décembre 2026 ; si Windows le lui refuse, il rend quand même les barres et le dit dans une boîte de message ;
 - le second gardien sort du groupe de processus (« job ») d'où Azuria est lancée, si ce groupe le permet ; sinon, arrêter ce
   groupe arrête les trois ;
 - non essayés, faute de quelqu'un pour rouvrir la session : vraie fermeture de session, verrouillage, veille, fenêtre UAC ;
