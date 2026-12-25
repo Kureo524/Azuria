@@ -16,16 +16,19 @@
 
 #![windows_subsystem = "windows"]
 
+use azuria_core::config::Config;
 use azuria_core::health::Report;
 use azuria_core::store::{FILE_NAME, Store};
 use azuria_platform::desktop::{self, Quit};
 use azuria_platform::instance::{APP_LOCK, Acquired, SingleInstance};
+use azuria_platform::keys::Asked;
 use azuria_platform::{console, dpi, env, folders, instance};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 mod design;
 mod frame;
+mod keys;
 mod session;
 
 const USAGE: &str = "usage : azuria.exe [--quit | --version | --config fichier.json | --selftest sortie.json | --scene [--window] [--tokens jetons.json] \
@@ -84,10 +87,17 @@ fn launch() -> i32 {
         }
     };
     // Avant Qt : l'interface lira ces réglages. Rien n'arrête le lancement, un fichier abîmé donne les réglages par défaut.
-    match folders::settings() {
-        Ok(folder) => tell(SETTINGS, Store::load(folder.join(FILE_NAME)).notices()),
-        Err(error) => eprintln!("azuria: dossier des réglages introuvable, réglages par défaut : {error}"),
-    }
+    let config = match folders::settings() {
+        Ok(folder) => {
+            let store = Store::load(folder.join(FILE_NAME));
+            tell(SETTINGS, store.notices());
+            store.config
+        }
+        Err(error) => {
+            eprintln!("azuria: dossier des réglages introuvable, réglages par défaut : {error}");
+            Config::default()
+        }
+    };
     let mut report = Report::new();
     let Some(mut interface) = azuria_bridge::Interface::load(&mut report) else {
         eprintln!("{}", report.to_json());
@@ -107,10 +117,17 @@ fn launch() -> i32 {
     if let Err(error) = &session {
         eprintln!("azuria: barres des tâches laissées en place : {error}");
     }
+    let keys = keys::Keys::start(config.key_rules(), asked);
+    if let Err(error) = &keys {
+        eprintln!("azuria: raccourcis clavier indisponibles : {error}");
+    }
     let code = interface.exec();
     // Le bureau d'abord : c'est ce qui compte le plus si la suite se passe mal.
     if let Ok(session) = session {
         session.finish();
+    }
+    if let Err(error) = keys.and_then(keys::Keys::finish) {
+        eprintln!("azuria: le clavier s'est arrêté : {error}");
     }
     match frame.finish() {
         Ok(()) => code,
@@ -119,6 +136,15 @@ fn launch() -> i32 {
             1
         }
     }
+}
+
+/// L'utilisateur demande le lanceur. Il arrive au lot 1.7 : jusque-là, la demande est seulement dite.
+fn asked(by: Asked) {
+    let key = match by {
+        Asked::Shortcut => "Ctrl+Alt+Espace",
+        Asked::WindowsKey => "touche Windows",
+    };
+    eprintln!("azuria: lanceur demandé ({key})");
 }
 
 /// Ferme l'Azuria de cette session. Le code dit si le bureau est vraiment rendu.
