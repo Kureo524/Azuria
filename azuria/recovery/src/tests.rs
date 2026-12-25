@@ -106,6 +106,7 @@ fn whatever_the_user_had_comes_back_and_a_rescue_after_that_changes_nothing() {
         assert_eq!(place.desk.owner().as_deref(), Some("a"));
         assert!(place.desk.pending());
         assert_eq!(place.desk.restore(Some("a")), Restored::Done);
+        place.fake.read(); // l'écho de la barre principale, s'il restait à venir
         assert_eq!(*place.fake.now.borrow(), *before);
         assert!(!place.desk.pending() && place.desk.owner().is_none());
     }

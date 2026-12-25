@@ -1,8 +1,8 @@
 //! Les processus d'Azuria : ressources du processus courant, pour prouver qu'un cycle de vie ne laisse rien derrière lui
 //! (autotest du pont), et Azuria lancé juste avant (`--quit`).
 //!
-//! Lecture seule. Des autres programmes, seul le nom est lu, dans la liste de Windows. Seuls les processus de notre session
-//! qui portent notre nom, et l'Explorateur, sont ouverts, pour lire leur date de création.
+//! Seul un programme d'Azuria peut être arrêté ([`end`]). Des autres, seul le nom est lu, dans la liste de Windows. Seuls les
+//! processus de notre session qui portent notre nom, et l'Explorateur, sont ouverts, pour lire leur date de création.
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Duration;

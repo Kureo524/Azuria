@@ -207,7 +207,8 @@ sont **cachées**. Au lancement, la principale glisse hors de l'écran, et les a
 
 Quatre protections, de la plus rapide à la plus lente :
 
-1. Azuria rend les barres en se fermant, et avant de répondre à Windows quand il ferme la session ;
+1. Azuria rend les barres en se fermant, et avant de répondre à Windows quand il ferme la session (sauf au milieu d'un
+   geste : elle le finit, puis les rend aussitôt) ;
 2. deux **gardiens** (`azuria-recovery.exe`) dorment jusqu'à la fin d'Azuria et les rendent si elle est morte. Le second est
    détaché : arrêter Azuria « et ses enfants » ne l'atteint pas. Un gardien mort est remplacé, cinq fois par minute au plus ;
 3. **Ctrl+Alt+Maj+Retour arrière**, tenu par le premier gardien, arrête une Azuria bloquée. Double-cliquer
@@ -238,6 +239,8 @@ Limites :
   l'Explorateur est tué. S'il se ferme proprement dans cet état (ou avec la session Windows), le masquage automatique est
   enregistré : le lancement suivant ou le secours manuel le retire, et l'Explorateur l'enregistre à sa prochaine fermeture ;
 - le raccourci de secours dépend du premier gardien : s'il meurt pendant qu'Azuria est bloquée, reste le double-clic ;
+- l'âge de l'Explorateur se lit sur l'heure du PC : si elle change juste à l'ouverture de session, le masquage automatique peut
+  être demandé trop tôt ou trop tard ;
 - un gardien vivant mais bloqué n'est pas détecté ; l'autre couvre un plantage ;
 - lancée en administrateur, Azuria refuse un `--quit` lancé en droits normaux. Le secours, lui, l'a arrêtée lors de l'essai du
   25 décembre 2026 ; si Windows le lui refuse, il rend quand même les barres et le dit dans une boîte de message ;

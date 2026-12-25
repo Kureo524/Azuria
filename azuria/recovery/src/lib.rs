@@ -116,7 +116,8 @@ impl<D: Desktop> Desk<D> {
             if !matches!(self.kept(), Kept::Nothing) && self.restore_now(None) != Restored::Done {
                 return Err("le bureau d'une session précédente n'a pas pu être rendu".into());
             }
-            let now = self.desktop.read().ok_or("l'Explorateur Windows ne répond pas")?;
+            // Occupé au lancement (ouverture de session), il répondra un peu plus tard.
+            let now = (0..3).find_map(|_| self.desktop.read()).ok_or("l'Explorateur Windows ne répond pas")?;
             if now.bars.is_empty() {
                 return Err("aucune barre des tâches : l'Explorateur Windows est-il lancé ?".into());
             }
