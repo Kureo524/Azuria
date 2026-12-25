@@ -4,8 +4,11 @@ Environnement de bureau pour Windows 11 : interface Qt Quick, cœur Rust, pont C
 `Documentation/ADR/0001-stack-interface.md`, le plan dans `Documentation/M0/PLAN_M1_M2.md`. Les prototypes M0
 (`prototypes/v3-*`) ne sont pas recopiés : leur logique pure et leurs tests sont repris, le reste est réécrit ici.
 
-État : lots 1.1 à 1.4 et 1.8 du plan. `azuria.exe` pose le cadre de chaque écran et reste ouvert jusqu'à `--quit`. Les
-barres des tâches de Windows sont encore visibles (lot 1.5) et aucun panneau ne s'ouvre (lot 1.7).
+État : lots 1.1 à 1.5 et 1.8 du plan. `azuria.exe` pose le cadre de chaque écran, masque les barres des tâches de Windows
+et reste ouvert jusqu'à `--quit`. Aucun panneau ne s'ouvre encore (lot 1.7).
+
+**Barres des tâches introuvables ?** Double-cliquer `azuria-recovery.exe`, à côté d'`azuria.exe`, ou taper
+Ctrl+Alt+Maj+Retour arrière.
 
 ## Arbre
 
@@ -13,6 +16,7 @@ barres des tâches de Windows sont encore visibles (lot 1.5) et aucun panneau ne
 azuria/
   core/       azuria-core      la logique : ni Qt, ni Windows. Testée sans Qt en CI. Seul `store` touche au disque.
   platform/   azuria-platform  Windows : écrans, fenêtres, session, touches. Ne connaît pas Qt.
+  recovery/   azuria-recovery  rend les barres des tâches : état sur le disque, gardiens, secours manuel. Sans Qt.
   bridge/     azuria-bridge    le pont avec Qt, et rien d'autre. Seul crate à dépendre de cxx et cxx-qt.
                                selftest/ : la scène de l'autotest du pont (version de test seulement).
   ui/         interface : tokens.json (jetons DS-01, seule source des valeurs), qml/ (module « Azuria »),
@@ -22,7 +26,7 @@ azuria/
 
 Règles (ADR-0001, §4), vérifiées par `deps.py` et le job Linux en CI :
 
-1. `core` ne connaît ni Qt ni Windows ; `platform` ne connaît pas Qt.
+1. `core` ne connaît ni Qt ni Windows ; `platform` et `recovery` ne connaissent pas Qt.
 2. Seul `bridge` dépend de `cxx`, `cxx-qt`, `cxx-qt-lib`, `cxx-qt-build`. Le pont ne décide rien : il traduit.
 3. Toute méthode invocable par Qt passe par `bridge::guard::guard` (détail : `bridge/README.md`). L'état d'abord, les
    signaux ensuite.
@@ -46,11 +50,12 @@ Copier `local.env.example` (racine du dépôt) en `local.env` et y mettre `QT_RO
 
 | Commande (depuis `azuria/`) | Effet |
 |---|---|
-| `build.cmd` (`--release`) | compile `azuria.exe` dans `target\debug` (ou `release`) |
+| `build.cmd` (`--release`) | compile `azuria.exe` et `azuria-recovery.exe` dans `target\debug` (ou `release`) |
 | `powershell -ExecutionPolicy Bypass -File package.ps1` | paquet autonome dans `dist\azuria`, avec `LICENCES.md` |
 | `python deps.py` | vérifie les frontières entre crates (liste blanche des dépendances du cœur) |
 | `python licences.py dist\azuria --crt <runtime MSVC> --out LICENCES.md` | inventaire des licences (appelé par `package.ps1`) ; échoue sur une licence, un module Qt ou un fichier inconnu |
-| `cargo test --locked -p azuria-core -p azuria-platform` | tests sans Qt |
+| `cargo test --locked -p azuria-core -p azuria-platform -p azuria-recovery` | tests sans Qt |
+| `python session_check.py dist\azuria` | joue la vraie session (voir « Session ») : les barres clignotent deux minutes |
 
 Pour `cargo test --workspace` ou `cargo clippy --workspace` (le pont compile du C++) : lancer depuis une invite
 Visual Studio (`VsDevCmd.bat -vcvars_ver=14.44`), avec `QMAKE` et `%QT_ROOT%\bin` dans le `PATH`.
@@ -58,7 +63,7 @@ Visual Studio (`VsDevCmd.bat -vcvars_ver=14.44`), avec `QMAKE` et `%QT_ROOT%\bin
 ## L'exécutable
 
 ```
-azuria.exe                          lance Azuria : le cadre de chaque écran, jusqu'à --quit
+azuria.exe                          lance Azuria : cadre de chaque écran, barres des tâches masquées, jusqu'à --quit
 azuria.exe --quit                   ferme l'Azuria de cette session et attend sa fin
 azuria.exe --version                écrit « Azuria x.y.z » sur la sortie standard
 azuria.exe --config fichier.json    contrôle ce fichier de configuration, sans le modifier ; code 1 et la liste des
@@ -70,6 +75,7 @@ azuria.exe --render dossier [--tokens jetons.json] [--scales 1,1.25,1.5,3]
                                     planche : chaque état en PNG à chaque échelle, contrôles dans dossier/checks.json
 azuria.exe --bridge-test sortie.json
                                     autotest du pont, critères E1 à E5 (version de test seulement, voir « Pont »)
+azuria-recovery.exe                 ferme Azuria, même bloquée, et rend les barres des tâches
 ```
 
 Les commandes répondent dans la console d'où elles sont lancées, ou dans le fichier vers lequel on les redirige (`cmd`). La
@@ -80,7 +86,7 @@ Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport i
 invalides, 3 déjà lancé dans la session, ou rien à fermer.
 
 L'autotest vérifie, dans le binaire livré : la mise à l'échelle Per-Monitor V2 déclarée par le manifeste, le verrou
-d'instance (premier lancement accepté, second refusé), le moteur QML, le chargement de `Main.qml` et la version lue par
+d'instance (premier lancement accepté, second refusé), le programme de secours, le moteur QML, le chargement de `Main.qml` et la version lue par
 l'interface à travers le pont. Un rapport vide n'est pas un succès.
 
 - Pendant l'autotest, les alertes de Qt partent sur la sortie d'erreur (`QT_FORCE_STDERR_LOGGING`, posée par l'UCRT :
@@ -193,6 +199,47 @@ Règles pour les panneaux (lot 1.7), tirées de la relecture design :
 
 À décider au lot 1.7 : à quoi s'attache un panneau quand une fenêtre maximisée a effacé le cadre.
 
+## Session (lot 1.5)
+
+Deux gestes, sans rien charger dans l'Explorateur : le **masquage automatique**, réglage officiel de Windows
+(`ABM_SETSTATE`), laisse la place des barres aux fenêtres maximisées, que l'Explorateur recale lui-même ; puis les barres
+sont **cachées**. L'Explorateur les fait glisser pendant 0,4 s au lancement.
+
+Quatre protections, de la plus rapide à la plus lente :
+
+1. Azuria rend les barres en se fermant ;
+2. deux **gardiens** (`azuria-recovery.exe`) dorment jusqu'à la fin d'Azuria et les rendent si elle est morte. Le second est
+   détaché d'Azuria : arrêter « le programme et ses enfants » ne l'atteint pas. Un gardien mort est remplacé ;
+3. **Ctrl+Alt+Maj+Retour arrière**, tenu par le premier gardien, arrête une Azuria bloquée. Double-cliquer
+   `azuria-recovery.exe` fait de même, et répare aussi quand plus rien ne tourne ;
+4. l'état d'avant est sur le disque (`%LOCALAPPDATA%\Azuria\barres.json`) : le lancement suivant répare. Et si
+   l'Explorateur redémarre, il revient seul avec les barres d'avant.
+
+Dans le doute, rien n'est masqué : pas de gardien prêt, raccourci de secours déjà pris, état impossible à écrire, session
+précédente non réparée. Azuria s'ouvre alors avec les barres et le dit sur la sortie d'erreur.
+
+Ce que l'Explorateur supporte, relevé le 25 décembre 2026 (Windows 11, trois écrans) :
+
+| Geste | Effet |
+|---|---|
+| forcer la place des fenêtres (`SPI_SETWORKAREA`) | **exclu** : il la reprend, remontre ses barres, et se bloque plusieurs minutes si on insiste |
+| masquage automatique | environ 0,5 s de calcul au lancement, autant à la fermeture ; rien entre les deux |
+| ordre déposé (`ShowWindowAsync`) | perdu 1 fois sur 12 : ordre direct, après avoir vérifié qu'il répond |
+| masquage automatique demandé juste après son démarrage | enregistré dans les réglages de l'utilisateur : Azuria attend qu'il ait 12 s |
+
+`session_check.py` joue tout cela sur les vrais programmes : cycles, seconde Azuria, chaque mort possible, blocage, raccourci
+déjà pris, barre remontrée. `--keyboard` tape le vrai raccourci, `--explorer` redémarre l'Explorateur. Il surveille
+l'Explorateur et s'arrête à la première surcharge.
+
+Limites :
+
+- les trois programmes tués ensemble : les barres reviennent au secours manuel, au lancement suivant, ou quand
+  l'Explorateur redémarre. Non essayé : fermer la session Windows dans cet état. Le masquage automatique pourrait rester
+  jusqu'au lancement suivant ou au secours manuel ;
+- le raccourci de secours dépend du premier gardien : s'il meurt pendant qu'Azuria est bloquée, reste le double-clic ;
+- un gardien vivant mais bloqué n'est pas détecté ; l'autre couvre un plantage ;
+- la touche Windows ouvre toujours le menu Démarrer (lot 1.6).
+
 ## Configuration
 
 `%APPDATA%\Azuria\config.json`, lu au lancement. Il n'est créé qu'au premier réglage changé.
@@ -221,9 +268,10 @@ part de visible : leur affichage est la réserve R13 (`Documentation/BACKLOG.md`
 | Job | Machine | Ce qu'il prouve |
 |---|---|---|
 | Azuria core on Linux | Ubuntu | le cœur compile et passe ses tests hors de Windows |
-| Azuria core without Qt | Windows Server 2025, sans Qt | frontières, tests et lint du cœur et de la plateforme |
+| Azuria core without Qt | Windows Server 2025, sans Qt | frontières, tests et lint du cœur, de la plateforme et du secours |
 | Azuria package | Windows Server 2022, Qt 6.10.3 | tests et lint de tout l'espace de travail (avec et sans `selftest`), paquet Release, inventaire des licences, autotest du pont E1 à E5 en profil Release (artefact `azuria-bridge-test`) |
 | Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal, aucun code de test dans le paquet, planche du design system (artefact `azuria-render`), `LICENCES.md` lisible |
+| Azuria session | Windows Server 2025 | `session_check.py` sur le paquet, 100 cycles, raccourci tapé et Explorateur redémarré |
 
 Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir devenir des checks requis.
 
