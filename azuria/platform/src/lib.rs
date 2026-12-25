@@ -8,10 +8,13 @@ pub mod desktop;
 pub mod dpi;
 pub mod env;
 pub mod folders;
+pub mod guard;
 pub mod instance;
 pub mod overlay;
 pub mod process;
 pub mod screens;
+pub mod session;
+pub mod taskbar;
 #[cfg(test)]
 mod testing;
 pub mod windows;

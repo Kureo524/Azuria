@@ -2,7 +2,7 @@
 //! (autotest du pont), et Azuria lancé juste avant (`--quit`).
 //!
 //! Lecture seule. Des autres programmes, seul le nom est lu, dans la liste de Windows. Seuls les processus de notre session
-//! qui portent notre nom sont ouverts, pour lire leur date de création.
+//! qui portent notre nom, et l'Explorateur, sont ouverts, pour lire leur date de création.
 
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
@@ -15,6 +15,7 @@ use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::Threading::{
     GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetCurrentProcessId, GetGuiResources, GetProcessHandleCount,
     GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -108,6 +109,25 @@ pub fn twin_lead() -> Result<Option<Duration>> {
 fn shortest_lead(me: u64, others: impl Iterator<Item = u64>) -> Option<Duration> {
     let leads = others.filter(|at| *at < me).map(|at| me - at);
     leads.min().map(|lead| Duration::from_nanos(lead.saturating_mul(100)))
+}
+
+/// Ce processus, sous un nom que Windows ne redonnera pas : son numéro et sa date de création.
+pub fn identity() -> Result<String> {
+    // SAFETY: pseudo-poignée du processus courant, toujours valable.
+    Ok(format!("{}-{:x}", std::process::id(), unsafe { created(GetCurrentProcess()) }?))
+}
+
+/// Depuis combien de temps ce programme tourne. Seule sa date de création est lue.
+pub(crate) fn age(process: u32) -> Result<Duration> {
+    // SAFETY: poignée à nous, fermée une seule fois ; lecture de l'heure sans précondition.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process)?;
+        let created = created(handle);
+        let _ = CloseHandle(handle);
+        let now = GetSystemTimeAsFileTime();
+        let now = u64::from(now.dwHighDateTime) << 32 | u64::from(now.dwLowDateTime);
+        Ok(Duration::from_nanos(now.saturating_sub(created?).saturating_mul(100)))
+    }
 }
 
 /// La session Windows d'un processus ; `None` s'il est fini.

@@ -1,7 +1,10 @@
 //! Les écrans branchés, en vrais pixels.
 
-use windows::Win32::Foundation::{LPARAM, RECT};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW,
+    MonitorFromWindow,
+};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext,
 };
@@ -37,6 +40,12 @@ pub fn list() -> Result<Vec<Monitor>> {
     done?;
     found.sort_by_key(|m| (m.bounds.0, m.bounds.1));
     Ok(found)
+}
+
+/// L'écran où se trouve cette fenêtre, ou le plus proche.
+pub(crate) fn under(window: HWND) -> Option<String> {
+    // SAFETY: lecture sans précondition ; une fenêtre disparue donne un écran nul, puis rien.
+    describe(unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) }).map(|monitor| monitor.id)
 }
 
 fn describe(monitor: HMONITOR) -> Option<Monitor> {

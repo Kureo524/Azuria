@@ -51,13 +51,13 @@ pub fn active_process() -> Option<u32> {
 }
 
 /// Les barres des tâches de Windows : la principale, et celles des autres écrans.
-const TASKBARS: &[&str] = &["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+pub(crate) const TASKBARS: &[&str] = &["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 
 pub(crate) fn is_taskbar(window: HWND) -> bool {
     TASKBARS.contains(&class(window).as_str())
 }
 
-fn class(window: HWND) -> String {
+pub(crate) fn class(window: HWND) -> String {
     let mut name = [0u16; 64];
     // SAFETY: tampon à nous ; une fenêtre disparue donne un nom vide.
     let length = unsafe { GetClassNameW(window, &mut name) }.max(0) as usize;
