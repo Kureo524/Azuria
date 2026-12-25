@@ -1,6 +1,6 @@
 //! Azuria, environnement de bureau pour Windows 11.
 //!
-//!   azuria.exe                          lance Azuria : le cadre de chaque écran, jusqu'à `--quit`
+//!   azuria.exe                          lance Azuria : cadre de chaque écran, barres des tâches masquées, jusqu'à `--quit`
 //!   azuria.exe --quit                   ferme l'Azuria de cette session et attend sa fin
 //!   azuria.exe --version                écrit la version sur la sortie standard
 //!   azuria.exe --config fichier.json    contrôle ce fichier de configuration, sans le modifier ; code 1 et la liste des
@@ -21,10 +21,12 @@ use azuria_core::store::{FILE_NAME, Store};
 use azuria_platform::desktop::{self, Quit};
 use azuria_platform::instance::{APP_LOCK, Acquired, SingleInstance};
 use azuria_platform::{console, dpi, env, folders, instance};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 mod design;
 mod frame;
+mod session;
 
 const USAGE: &str = "usage : azuria.exe [--quit | --version | --config fichier.json | --selftest sortie.json | --scene [--window] [--tokens jetons.json] \
                      | --render dossier [--tokens jetons.json] [--scales 1,1.25,1.5,3]]";
@@ -100,7 +102,16 @@ fn launch() -> i32 {
             return 1;
         }
     };
+    // Barres masquées ou non, Azuria sert : une session impossible n'arrête pas le lancement.
+    let session = session::Session::start();
+    if let Err(error) = &session {
+        eprintln!("azuria: barres des tâches laissées en place : {error}");
+    }
     let code = interface.exec();
+    // Le bureau d'abord : c'est ce qui compte le plus si la suite se passe mal.
+    if let Ok(session) = session {
+        session.finish();
+    }
     match frame.finish() {
         Ok(()) => code,
         Err(error) => {
@@ -174,6 +185,7 @@ fn selftest(out: &str) -> i32 {
     };
     report.check("mise à l'échelle Per-Monitor V2", per_monitor, observed);
     instance_checks(&mut report);
+    recovery_check(&mut report);
 
     // Rapport provisoire : si Qt s'arrête sur une erreur fatale (plugin de plateforme absent, par exemple), c'est lui
     // qui reste, en échec, au lieu d'aucun rapport.
@@ -240,6 +252,18 @@ fn describe(result: &instance::Result<Acquired>) -> String {
         Ok(Acquired::AlreadyRunning) => "déjà pris : lancement refusé".into(),
         Err(error) => format!("erreur Windows : {error}"),
     }
+}
+
+/// Le programme de secours est livré et se lance. L'argument est inconnu exprès : il répond 2 sans rien faire.
+fn recovery_check(report: &mut Report) {
+    let answer = std::env::current_exe().and_then(|me| {
+        Command::new(me.with_file_name(azuria_recovery::PROGRAM)).arg("--check").stderr(Stdio::null()).status()
+    });
+    let observed = match &answer {
+        Ok(status) => format!("code {}", status.code().unwrap_or(-1)),
+        Err(error) => error.to_string(),
+    };
+    report.check("programme de secours présent", answer.is_ok_and(|status| status.code() == Some(2)), observed);
 }
 
 /// Le verrou d'instance, sur un nom propre à ce contrôle : une vraie session Azuria ouverte ne le fausse pas.
