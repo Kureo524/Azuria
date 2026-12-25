@@ -10,7 +10,7 @@ $dist = Join-Path $here 'dist\azuria'
 
 & cmd /c "`"$here\build.cmd`" --release"
 if ($LASTEXITCODE) { throw 'échec de la compilation' }
-$exe = Join-Path $here 'target\release\azuria.exe'
+$exe = 'azuria.exe', 'azuria-recovery.exe' | ForEach-Object { Join-Path $here "target\release\$_" }
 
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 New-Item -ItemType Directory -Force $dist | Out-Null

@@ -21,6 +21,7 @@ dependencies = [
  "azuria-bridge",
  "azuria-core",
  "azuria-platform",
+ "azuria-recovery",
  "serde_json",
 ]
 
@@ -51,6 +52,14 @@ name = "azuria-platform"
 version = "0.1.0"
 dependencies = [
  "windows",
+]
+
+[[package]]
+name = "azuria-recovery"
+version = "0.1.0"
+dependencies = [
+ "azuria-core",
+ "azuria-platform",
 ]
 
 [[package]]

@@ -12,7 +12,7 @@ if not "%QTV%"=="6.10.3" (echo Qt 6.10.3 attendu, "%QTV%" trouve & exit /b 1)
 set "PATH=%QT_ROOT%\bin;%PATH%"
 rem Depuis ce dossier : .cargo\config.toml (drapeau /utf-8) et rust-toolchain.toml ne sont lus que la.
 cd /d "%~dp0"
-cargo build --locked -p azuria-app %* || exit /b 1
+cargo build --locked -p azuria-app -p azuria-recovery %* || exit /b 1
 if not exist "%~dp0target" mkdir "%~dp0target"
 rem WindowsSDKVersion finit par une barre oblique inverse : on la retire.
 > "%~dp0target\versions.txt" echo MSVC %VCToolsVersion%, SDK %WindowsSDKVersion:~0,-1%, Qt %QTV%
