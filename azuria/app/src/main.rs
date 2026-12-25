@@ -1,7 +1,7 @@
 //! Azuria, environnement de bureau pour Windows 11.
 //!
-//!   azuria.exe                          lance Azuria (le socle charge l'interface et s'arrête : rien à afficher avant
-//!                                       le cadre, lot 1.4)
+//!   azuria.exe                          lance Azuria : le cadre de chaque écran, jusqu'à `--quit`
+//!   azuria.exe --quit                   ferme l'Azuria de cette session et attend sa fin
 //!   azuria.exe --version                écrit la version sur la sortie standard
 //!   azuria.exe --config fichier.json    contrôle ce fichier de configuration, sans le modifier ; code 1 et la liste des
 //!                                       défauts s'il y en a
@@ -12,18 +12,21 @@
 //! Sous-système Windows : pas de console à soi. Les commandes écrivent dans celle d'où elles sont lancées ; le lancement
 //! normal ne s'y relie pas, car la fermer arrêterait Azuria.
 //! Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport non écrit), 2 arguments invalides,
-//! 3 déjà lancé.
+//! 3 déjà lancé, ou rien à fermer.
 
 #![windows_subsystem = "windows"]
 
 use azuria_core::health::Report;
 use azuria_core::store::{FILE_NAME, Store};
+use azuria_platform::desktop::{self, Quit};
 use azuria_platform::instance::{APP_LOCK, Acquired, SingleInstance};
 use azuria_platform::{console, dpi, env, folders, instance};
+use std::time::Duration;
 
 mod design;
+mod frame;
 
-const USAGE: &str = "usage : azuria.exe [--version | --config fichier.json | --selftest sortie.json | --scene [--window] [--tokens jetons.json] \
+const USAGE: &str = "usage : azuria.exe [--quit | --version | --config fichier.json | --selftest sortie.json | --scene [--window] [--tokens jetons.json] \
                      | --render dossier [--tokens jetons.json] [--scales 1,1.25,1.5,3]]";
 
 fn main() {
@@ -41,6 +44,7 @@ fn run(args: Vec<String>) -> i32 {
             println!("{} {}", azuria_core::NAME, azuria_core::version());
             0
         }
+        ["--quit"] => quit(),
         ["--config", path] if !path.starts_with("--") => config(path),
         ["--selftest", out] => selftest(out),
         ["--scene", rest @ ..] => with_options(rest, design::scene),
@@ -83,11 +87,50 @@ fn launch() -> i32 {
         Err(error) => eprintln!("azuria: dossier des réglages introuvable, réglages par défaut : {error}"),
     }
     let mut report = Report::new();
-    let code = azuria_bridge::run(&mut report);
-    if code != 0 {
+    let Some(mut interface) = azuria_bridge::Interface::load(&mut report) else {
         eprintln!("{}", report.to_json());
+        return 1;
+    };
+    // Le cadre vit sur son fil : une interface occupée ne le retient pas. S'il s'arrête, sur `--quit` ou sur une erreur,
+    // Azuria s'arrête avec lui ; il est attendu avant la destruction de Qt, qu'il appelle.
+    let frame = match frame::Frame::start(azuria_bridge::quit) {
+        Ok(frame) => frame,
+        Err(error) => {
+            eprintln!("azuria: cadre impossible : {error}");
+            return 1;
+        }
+    };
+    let code = interface.exec();
+    match frame.finish() {
+        Ok(()) => code,
+        Err(error) => {
+            eprintln!("azuria: le cadre s'est arrêté : {error}");
+            1
+        }
     }
-    code
+}
+
+/// Ferme l'Azuria de cette session. Le code dit si le bureau est vraiment rendu.
+fn quit() -> i32 {
+    quit_code(desktop::quit_running(APP_LOCK, Duration::from_secs(10)))
+}
+
+fn quit_code(result: instance::Result<Quit>) -> i32 {
+    match result {
+        Ok(Quit::Done) => 0,
+        Ok(Quit::NotRunning) => {
+            eprintln!("azuria: aucun Azuria lancé dans cette session");
+            3
+        }
+        Ok(Quit::StillRunning) => {
+            eprintln!("azuria: Azuria est encore là après 10 s");
+            1
+        }
+        Err(error) => {
+            eprintln!("azuria: fermeture impossible : {error}");
+            1
+        }
+    }
 }
 
 /// Le fichier lu au lancement, tel qu'on l'écrit dans un message : le vrai chemin contient le nom de l'utilisateur.
@@ -139,7 +182,7 @@ fn selftest(out: &str) -> i32 {
     if !write_report(out, &provisional) {
         return 1;
     }
-    azuria_bridge::run(&mut report);
+    drop(azuria_bridge::Interface::load(&mut report));
     if !write_report(out, &report) {
         return 1;
     }
@@ -212,7 +255,7 @@ fn instance_checks(report: &mut Report) {
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use super::{Quit, quit_code, run};
 
     #[test]
     fn unknown_arguments_are_refused() {
@@ -222,6 +265,11 @@ mod tests {
         assert_eq!(run(vec!["--render".into()]), 2);
         assert_eq!(run(vec!["--render".into(), "--window".into()]), 2);
         assert_eq!(run(vec!["--scene".into(), "--tokens".into()]), 2);
+    }
+
+    #[test]
+    fn quitting_succeeds_only_when_azuria_is_gone() {
+        assert_eq!([Quit::Done, Quit::StillRunning, Quit::NotRunning].map(|quit| quit_code(Ok(quit))), [0, 1, 3]);
     }
 
     #[test]

@@ -1,17 +1,23 @@
-//! Ressources du processus courant, pour prouver qu'un cycle de vie ne laisse rien derrière lui (autotest du pont).
+//! Les processus d'Azuria : ressources du processus courant, pour prouver qu'un cycle de vie ne laisse rien derrière lui
+//! (autotest du pont), et Azuria lancé juste avant (`--quit`).
 //!
-//! Lecture seule, sur le processus d'Azuria uniquement : aucun autre processus n'est ouvert.
+//! Lecture seule. Des autres programmes, seul le nom est lu, dans la liste de Windows. Seuls les processus de notre session
+//! qui portent notre nom sont ouverts, pour lire leur date de création.
 
-use windows::Win32::Foundation::CloseHandle;
+use std::time::Duration;
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD,
+    THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows::Win32::System::Memory::{GetProcessHeap, HEAP_SUMMARY, HeapSummary};
 use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
     GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetCurrentProcessId, GetGuiResources, GetProcessHandleCount,
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 pub type Result<T> = windows::core::Result<T>;
@@ -63,8 +69,89 @@ pub fn resources() -> Result<Resources> {
     }
 }
 
+/// Combien de temps avant nous a été lancé le plus récent des autres processus de ce programme dans la session. Ceux lancés après nous
+/// ne comptent pas : deux commandes simultanées ne s'attendent pas l'une l'autre.
+pub fn twin_lead() -> Result<Option<Duration>> {
+    // SAFETY: structures locales, de la taille déclarée ; instantané et poignées à nous, fermés une seule fois ; le
+    // pseudo-handle du processus courant n'est pas fermé.
+    unsafe {
+        let mut processes: Vec<(u32, [u16; 260])> = Vec::new();
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?;
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let first = Process32FirstW(snapshot, &mut entry);
+        let mut next = first.clone();
+        while next.is_ok() {
+            processes.push((entry.th32ProcessID, entry.szExeFile));
+            entry.szExeFile = [0; 260]; // la fin d'un nom plus long ne reste pas derrière le suivant
+            next = Process32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot)?;
+        first?;
+        let id = GetCurrentProcessId();
+        let Some((_, name)) = processes.iter().find(|(process, _)| *process == id) else { return Ok(None) };
+        let me = created(GetCurrentProcess())?;
+        let here = session(id);
+        let twins =
+            processes.iter().filter(|(process, other)| *process != id && other == name && session(*process) == here);
+        let dates = twins.filter_map(|(process, _)| {
+            // Fini entre-temps : ce n'est plus l'Azuria que l'on cherche.
+            let twin = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, *process).ok()?;
+            let at = created(twin);
+            let _ = CloseHandle(twin);
+            at.ok()
+        });
+        Ok(shortest_lead(me, dates))
+    }
+}
+
+/// Du plus récent de ceux qui ont commencé avant `me`. Dates en centaines de nanosecondes.
+fn shortest_lead(me: u64, others: impl Iterator<Item = u64>) -> Option<Duration> {
+    let leads = others.filter(|at| *at < me).map(|at| me - at);
+    leads.min().map(|lead| Duration::from_nanos(lead.saturating_mul(100)))
+}
+
+/// La session Windows d'un processus ; `None` s'il est fini.
+fn session(process: u32) -> Option<u32> {
+    let mut session = 0;
+    // SAFETY: un entier à nous.
+    unsafe { ProcessIdToSessionId(process, &mut session) }.ok().map(|()| session)
+}
+
+/// Date de création d'un processus, en centaines de nanosecondes.
+///
+/// # Safety
+/// `process` est une poignée valable, avec le droit de lire ses informations.
+unsafe fn created(process: HANDLE) -> Result<u64> {
+    let [mut creation, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: poignée garantie par l'appelant ; quatre dates à nous.
+    unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) }?;
+    Ok(u64::from(creation.dwHighDateTime) << 32 | u64::from(creation.dwLowDateTime))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::{Duration, shortest_lead};
+    use crate::testing::Other;
+
+    #[test]
+    fn only_those_launched_before_count_and_the_latest_wins() {
+        assert_eq!(shortest_lead(1_000, [400, 900, 1_001].into_iter()), Some(Duration::from_micros(10)));
+        assert_eq!(shortest_lead(1_000, [1_000, 1_001].into_iter()), None);
+    }
+
+    #[test]
+    fn a_twin_is_the_same_program_under_the_same_name() {
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(Other::launch(&me).ask("twin"), "true", "il voit son parent, lancé avant lui");
+
+        // Le même programme sous un autre nom n'est pas un jumeau.
+        let renamed = std::env::temp_dir().join(format!("azuria-test-{}.exe", std::process::id()));
+        std::fs::copy(&me, &renamed).unwrap();
+        let answer = Other::launch(&renamed).ask("twin");
+        let _ = std::fs::remove_file(&renamed); // un antivirus peut encore le lire : le dossier temporaire le garde
+        assert_eq!(answer, "false");
+    }
+
     #[test]
     fn the_current_process_is_measured() {
         let r = super::resources().unwrap();

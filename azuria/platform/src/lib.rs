@@ -4,8 +4,14 @@
 //! charge aucun pilote (règles Vanguard, `CLAUDE.md`).
 
 pub mod console;
+pub mod desktop;
 pub mod dpi;
 pub mod env;
 pub mod folders;
 pub mod instance;
+pub mod overlay;
 pub mod process;
+pub mod screens;
+#[cfg(test)]
+mod testing;
+pub mod windows;

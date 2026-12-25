@@ -3,7 +3,7 @@
 //! Seul crate de l'espace de travail à dépendre de `cxx` et de `cxx-qt` ; tout le C++ et tout l'`unsafe` du pont sont
 //! ici. La CI refuse ces dépendances ailleurs (ADR-0001, §4). Le cœur n'expose jamais de type Qt.
 //!
-//! Trois entrées : `run` (le socle : charge l'interface et rend la main), `scene` (la scène du design system, interactive)
+//! Trois entrées : `Interface` (l'interface d'Azuria, chargée puis tenue en vie), `scene` (la scène du design system, interactive)
 //! et `render` (la planche : chaque état rendu en image, avec ses contrôles). Avec la fonctionnalité `selftest`, une
 //! quatrième : `bridge_test`, l'autotest du pont (critères E1 à E5).
 
@@ -53,31 +53,41 @@ fn start(samples: i32) -> Qt {
     Qt { engine: QQmlApplicationEngine::new(), app }
 }
 
-/// Démarre Qt, charge l'interface, et complète `report` avec ce qui a été observé. Renvoie 0 si tout est bon.
-///
-/// Le socle n'affiche encore rien (le cadre arrive au lot 1.4) : il ne lance pas de boucle d'événements à vide et rend
-/// la main dès l'interface chargée.
-pub fn run(report: &mut Report) -> i32 {
-    let mut qt = start(0);
-    let Some(engine) = qt.engine.as_mut() else {
-        report.check("moteur QML", false, "QQmlApplicationEngine::new a rendu un pointeur nul");
-        return 1;
-    };
-    report.check("moteur QML", true, "créé");
-    app_bridge::forget_ready();
-    engine.load(&QUrl::from(MAIN_QML));
+/// L'interface d'Azuria, chargée. La détruire arrête Qt : après la fin de tout fil qui peut appeler [`quit`].
+pub struct Interface(Qt);
 
-    // `load` est synchrone pour une ressource compilée : `Main.qml` a déjà appelé `AppBridge.ready` s'il s'est chargé.
-    match app_bridge::seen_by_qml() {
-        Some(seen) => {
-            report.check("interface chargée", true, MAIN_QML);
-            report.equal("version vue par l'interface", azuria_core::version(), &seen);
-        }
-        None => {
+impl Interface {
+    /// Démarre Qt, charge l'interface, et complète `report` avec ce qui a été observé. `None` si un contrôle échoue.
+    pub fn load(report: &mut Report) -> Option<Interface> {
+        let mut qt = start(0);
+        let Some(engine) = qt.engine.as_mut() else {
+            report.check("moteur QML", false, "QQmlApplicationEngine::new a rendu un pointeur nul");
+            return None;
+        };
+        report.check("moteur QML", true, "créé");
+        app_bridge::forget_ready();
+        engine.load(&QUrl::from(MAIN_QML));
+
+        // `load` est synchrone pour une ressource compilée : `Main.qml` a déjà appelé `AppBridge.ready` s'il s'est chargé.
+        let Some(seen) = app_bridge::seen_by_qml() else {
             report.check("interface chargée", false, format!("{MAIN_QML} n'a pas signalé AppBridge.ready"));
-        }
+            return None;
+        };
+        report.check("interface chargée", true, MAIN_QML);
+        let same = seen == azuria_core::version();
+        report.equal("version vue par l'interface", azuria_core::version(), &seen);
+        same.then_some(Interface(qt))
     }
-    i32::from(!report.passed())
+
+    /// Tient l'interface en vie jusqu'à [`quit`]. Rend le code de sortie de Qt.
+    pub fn exec(&mut self) -> i32 {
+        self.0.app.as_mut().map_or(1, |app| app.exec())
+    }
+}
+
+/// Arrête [`Interface::exec`], depuis n'importe quel fil.
+pub fn quit() {
+    surface::ffi::request_quit();
 }
 
 /// Charge la scène et lance la boucle d'événements. `watch` : fichier de jetons surveillé pour la retouche en direct.

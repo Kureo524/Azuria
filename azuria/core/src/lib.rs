@@ -6,6 +6,7 @@
 
 pub mod catalog;
 pub mod config;
+pub mod frame;
 pub mod health;
 pub mod listdiff;
 pub mod results;

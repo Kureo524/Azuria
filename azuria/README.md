@@ -4,8 +4,8 @@ Environnement de bureau pour Windows 11 : interface Qt Quick, cœur Rust, pont C
 `Documentation/ADR/0001-stack-interface.md`, le plan dans `Documentation/M0/PLAN_M1_M2.md`. Les prototypes M0
 (`prototypes/v3-*`) ne sont pas recopiés : leur logique pure et leurs tests sont repris, le reste est réécrit ici.
 
-État : **lot 1.1, le socle**. Le programme se construit, se livre, se contrôle et tourne sur une autre machine ; il
-n'affiche encore rien. Le cadre arrive au lot 1.4.
+État : lots 1.1 à 1.4 et 1.8 du plan. `azuria.exe` pose le cadre de chaque écran et reste ouvert jusqu'à `--quit`. Les
+barres des tâches de Windows sont encore visibles (lot 1.5) et aucun panneau ne s'ouvre (lot 1.7).
 
 ## Arbre
 
@@ -58,7 +58,8 @@ Visual Studio (`VsDevCmd.bat -vcvars_ver=14.44`), avec `QMAKE` et `%QT_ROOT%\bin
 ## L'exécutable
 
 ```
-azuria.exe                          lance Azuria (socle : charge l'interface et s'arrête)
+azuria.exe                          lance Azuria : le cadre de chaque écran, jusqu'à --quit
+azuria.exe --quit                   ferme l'Azuria de cette session et attend sa fin
 azuria.exe --version                écrit « Azuria x.y.z » sur la sortie standard
 azuria.exe --config fichier.json    contrôle ce fichier de configuration, sans le modifier ; code 1 et la liste des
                                     défauts s'il y en a
@@ -76,7 +77,7 @@ console n'attend pas un programme fenêtré : `start /wait azuria.exe …` pour 
 de sortie. PowerShell 5.1 ne sait pas rediriger sa sortie avec `>` : passer par `cmd`, ou par `Start-Process`.
 
 Codes de sortie : 0 réussite, 1 contrôle ou chargement en échec (ou rapport impossible à écrire), 2 arguments
-invalides, 3 déjà lancé dans la session.
+invalides, 3 déjà lancé dans la session, ou rien à fermer.
 
 L'autotest vérifie, dans le binaire livré : la mise à l'échelle Per-Monitor V2 déclarée par le manifeste, le verrou
 d'instance (premier lancement accepté, second refusé), le moteur QML, le chargement de `Main.qml` et la version lue par
@@ -138,6 +139,60 @@ allouent ; ni le moteur JavaScript, ni le pilote graphique n'y sont. Les pannes 
 (`bridge/src/probe.rs`) n'existent que dans la version de test : aucun texte tapé ne peut en déclencher une. La fenêtre
 de l'autotest ne montre qu'un pixel, dans le coin de l'écran le plus à droite.
 
+## Cadre (lot 1.4)
+
+Quatre bandes par écran, chacune une petite fenêtre Windows peinte **une seule fois**, sans Qt. Le cœur calcule les
+places et les pixels (`core/src/frame.rs`), la plateforme pose les fenêtres (`overlay`) et écoute Windows (`desktop`,
+`screens`, `windows`), l'application relie les deux sur un fil à part (`app/src/frame.rs`).
+
+Pourquoi pas Qt Quick ici : mesuré le 23 décembre 2026 sur deux écrans (1920 × 1080 à 100 %, 2560 × 1600 à 150 %), Qt
+6.10.3, anticrénelage ×4, pour un budget de 180 Mio pour tout Azuria.
+
+| Cadre | Mémoire privée | Mémoire graphique |
+|---|---|---|
+| Qt Quick, une fenêtre par écran | 462 Mio | 413 Mio |
+| Qt Quick, quatre bandes par écran | 305 Mio | 136 Mio |
+| programme Qt témoin, sans cadre | 53 Mio | 8 Mio |
+| **bandes natives, Azuria entier** (Qt chargé, sans Qt Quick) | **22,5 Mio** | 0 |
+
+À 150 %, les fenêtres Qt débordaient aussi d'un pixel sur l'écran voisin. Les panneaux restent en Qt Quick (ADR-0001) :
+ils se dessinent par-dessus le cadre avec la même couleur et les mêmes courbes. Les jetons sont communs ; les deux
+constantes de courbe sont recopiées de `FrameShape.qml`, et un test échoue si elles divergent.
+
+| Situation | Ce que fait le cadre |
+|---|---|
+| fenêtre maximisée, ou qui couvre tout l'écran (jeu, vidéo) | s'efface sur cet écran seulement, même si elle est derrière une autre |
+| écran branché, débranché, déplacé, changé d'échelle ou de taille | refait sur cet écran seulement |
+| clic sur une bande | va à la fenêtre du dessous |
+| la barre des tâches passe devant (touche Windows, clic sur elle) | revient juste devant elle, sous les menus ouverts, au changement de fenêtre active |
+| rien ne se passe | le fil dort : ni horloge, ni image |
+
+Les événements des autres programmes sont reçus dans notre processus (`WINEVENT_OUTOFCONTEXT`) : rien n'est chargé chez
+eux. Leurs déplacements ne sont suivis que pour le programme actif et ceux qui couvrent un écran.
+
+`--quit` marche dès le lancement : si Azuria se charge encore, l'ordre attend sa fenêtre d'annonces (10 s au plus). Il
+répond 3 seulement s'il n'y a ni fenêtre, ni verrou d'instance, ni `azuria.exe` lancé depuis moins de 5 s.
+
+Limites :
+
+- les événements d'une fenêtre ouverte en administrateur peuvent ne pas nous parvenir ; le cadre s'ajuste alors au
+  prochain changement de fenêtre active ;
+- un Azuria lancé en administrateur ne se ferme que par un `--quit` lancé en administrateur (sinon : « Accès refusé »,
+  code 1) ;
+- un programme qui se maximise ou passe en plein écran **sans devenir actif** garde le cadre par-dessus lui jusqu'au
+  prochain changement de fenêtre active : le voir plus tôt demanderait d'écouter tous les programmes en permanence ;
+- une fenêtre calée par Windows (Win + flèche) va jusqu'au bord de l'écran : le cadre en recouvre 6 DIP, jusqu'à la
+  gestion des fenêtres (M2).
+
+Règles pour les panneaux (lot 1.7), tirées de la relecture design :
+
+- un panneau ne redessine pas les coins du cadre ;
+- il recouvre toute l'épaisseur de la bande à laquelle il s'attache ;
+- il se cale sur les pixels physiques de son écran, comme les bandes ;
+- il reste opaque à la jonction : une transparence y montrerait la bande.
+
+À décider au lot 1.7 : à quoi s'attache un panneau quand une fenêtre maximisée a effacé le cadre.
+
 ## Configuration
 
 `%APPDATA%\Azuria\config.json`, lu au lancement. Il n'est créé qu'au premier réglage changé.
@@ -175,12 +230,11 @@ Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir dev
 ## Limites du socle
 
 - « Autre machine » est un Windows Server sans carte graphique, pas un second PC sous Windows 11.
-- Le lancement normal ne fait encore rien de visible : il charge l'interface et rend la main.
 - La planche est rendue par Qt à chaque échelle, pas vue sur un écran physique à cette échelle. En CI, sans carte
   graphique, Direct3D passe par le rendu logiciel de Windows.
 - La scène active l'anticrénelage ×8 pour toutes ses fenêtres : 410 Mo de mémoire privée en fenêtre 1536 × 864, au-delà
-  du budget de repos (180 Mo). Acceptable pour un outil de jugement, pas pour le produit : le cadre du lot 1.4 se
-  mesurera avec et sans (`layer.samples` sur la seule forme, ou rendu sans MSAA).
+  du budget de repos (180 Mo). Acceptable pour un outil de jugement, pas pour le produit : à régler pour les panneaux au
+  lot 1.7 (le cadre, lui, n'utilise pas Qt).
 - Les valeurs qui s'écartent de la charte sont listées dans `ui/tokens.json` (`ownerDecisions`) : le propriétaire a
   validé la scène en l'état le 22 décembre 2026, elles font référence.
 - La licence du dépôt n'est pas choisie (réserve R12) : `LICENCES.md` le rappelle.
