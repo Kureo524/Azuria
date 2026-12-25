@@ -203,20 +203,21 @@ Règles pour les panneaux (lot 1.7), tirées de la relecture design :
 
 Deux gestes, sans rien charger dans l'Explorateur : le **masquage automatique**, réglage officiel de Windows
 (`ABM_SETSTATE`), laisse la place des barres aux fenêtres maximisées, que l'Explorateur recale lui-même ; puis les barres
-sont **cachées**. L'Explorateur les fait glisser pendant 0,4 s au lancement.
+sont **cachées**. Au lancement, la principale glisse hors de l'écran, et les autres disparaissent environ une seconde après.
 
 Quatre protections, de la plus rapide à la plus lente :
 
-1. Azuria rend les barres en se fermant ;
+1. Azuria rend les barres en se fermant, et avant de répondre à Windows quand il ferme la session ;
 2. deux **gardiens** (`azuria-recovery.exe`) dorment jusqu'à la fin d'Azuria et les rendent si elle est morte. Le second est
-   détaché d'Azuria : arrêter « le programme et ses enfants » ne l'atteint pas. Un gardien mort est remplacé ;
+   détaché : arrêter Azuria « et ses enfants » ne l'atteint pas. Un gardien mort est remplacé, cinq fois par minute au plus ;
 3. **Ctrl+Alt+Maj+Retour arrière**, tenu par le premier gardien, arrête une Azuria bloquée. Double-cliquer
-   `azuria-recovery.exe` fait de même, et répare aussi quand plus rien ne tourne ;
+   `azuria-recovery.exe` fait de même, et répare aussi quand plus rien ne tourne. Si tout est déjà rendu, il ne touche à rien ;
 4. l'état d'avant est sur le disque (`%LOCALAPPDATA%\Azuria\barres.json`) : le lancement suivant répare. Et si
-   l'Explorateur redémarre, il revient seul avec les barres d'avant.
+   l'Explorateur est tué, il revient seul avec les barres d'avant.
 
 Dans le doute, rien n'est masqué : pas de gardien prêt, raccourci de secours déjà pris, état impossible à écrire, session
-précédente non réparée. Azuria s'ouvre alors avec les barres et le dit sur la sortie d'erreur.
+précédente non réparée. Azuria s'ouvre alors avec les barres et le dit sur la sortie d'erreur. De même, elle rend les barres si
+un autre programme les remontre plus de quarante fois en une minute, ou si l'Explorateur n'obéit pas.
 
 Ce que l'Explorateur supporte, relevé le 25 décembre 2026 (Windows 11, trois écrans) :
 
@@ -225,20 +226,25 @@ Ce que l'Explorateur supporte, relevé le 25 décembre 2026 (Windows 11, trois �
 | forcer la place des fenêtres (`SPI_SETWORKAREA`) | **exclu** : il la reprend, remontre ses barres, et se bloque plusieurs minutes si on insiste |
 | masquage automatique | environ 0,5 s de calcul au lancement, autant à la fermeture ; rien entre les deux |
 | ordre déposé (`ShowWindowAsync`) | perdu 1 fois sur 12 : ordre direct, après avoir vérifié qu'il répond |
-| masquage automatique demandé juste après son démarrage | enregistré dans les réglages de l'utilisateur : Azuria attend qu'il ait 12 s |
+| enregistrement du réglage | 5 à 7 s après son démarrage, et quand il se ferme proprement. Azuria lui rend le réglage de l'utilisateur pendant ses 12 premières secondes, et demande à Windows d'être prévenue avant lui à la fermeture de session |
 
 `session_check.py` joue tout cela sur les vrais programmes : cycles, seconde Azuria, chaque mort possible, blocage, raccourci
-déjà pris, barre remontrée. `--keyboard` tape le vrai raccourci, `--explorer` redémarre l'Explorateur. Il surveille
+déjà pris, barre remontrée, réglage de l'utilisateur. `--keyboard` tape le vrai raccourci, `--explorer` redémarre l'Explorateur. Il surveille
 l'Explorateur et s'arrête à la première surcharge.
 
 Limites :
 
 - les trois programmes tués ensemble : les barres reviennent au secours manuel, au lancement suivant, ou quand
-  l'Explorateur redémarre. Non essayé : fermer la session Windows dans cet état. Le masquage automatique pourrait rester
-  jusqu'au lancement suivant ou au secours manuel ;
+  l'Explorateur est tué. S'il se ferme proprement dans cet état (ou avec la session Windows), le masquage automatique est
+  enregistré : le lancement suivant ou le secours manuel le retire, et l'Explorateur l'enregistre à sa prochaine fermeture ;
 - le raccourci de secours dépend du premier gardien : s'il meurt pendant qu'Azuria est bloquée, reste le double-clic ;
 - un gardien vivant mais bloqué n'est pas détecté ; l'autre couvre un plantage ;
-- la touche Windows ouvre toujours le menu Démarrer (lot 1.6).
+- lancée en administrateur, Azuria n'est pas fermée par un secours lancé en droits normaux : les barres sont rendues, et une
+  boîte de message le dit ;
+- le second gardien sort du groupe de processus (« job ») d'où Azuria est lancée, si ce groupe le permet ; sinon, arrêter ce
+  groupe arrête les trois ;
+- non essayés, faute de quelqu'un pour rouvrir la session : vraie fermeture de session, verrouillage, veille, fenêtre UAC ;
+- la touche Windows ouvre toujours le menu Démarrer ; Win+T et Win+B donnent le clavier à la barre cachée (lot 1.6).
 
 ## Configuration
 

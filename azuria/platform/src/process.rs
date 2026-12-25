@@ -4,8 +4,9 @@
 //! Lecture seule. Des autres programmes, seul le nom est lu, dans la liste de Windows. Seuls les processus de notre session
 //! qui portent notre nom, et l'Explorateur, sont ouverts, pour lire leur date de création.
 
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, ERROR_TIMEOUT, FILETIME, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD,
     THREADENTRY32, Thread32First, Thread32Next,
@@ -18,8 +19,11 @@ use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::Threading::{
     GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetCurrentProcessId, GetGuiResources, GetProcessHandleCount,
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    TerminateProcess, WaitForSingleObject,
 };
+
+use windows::core::Error;
 
 pub type Result<T> = windows::core::Result<T>;
 
@@ -117,6 +121,32 @@ pub fn identity() -> Result<String> {
     Ok(format!("{}-{:x}", std::process::id(), unsafe { created(GetCurrentProcess()) }?))
 }
 
+/// Le programme de ce nom (voir [`identity`]), s'il tourne encore : de quoi attendre sa fin et l'arrêter.
+pub fn open(identity: &str) -> Option<OwnedHandle> {
+    let (id, at) = identity.split_once('-')?;
+    let rights = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+    // SAFETY: poignée neuve, à nous ; lue pendant qu'elle vit. Même numéro mais autre date : un autre programme.
+    unsafe {
+        let process = OwnedHandle::from_raw_handle(OpenProcess(rights, false, id.parse().ok()?).ok()?.0);
+        let same = format!("{:x}", created(HANDLE(process.as_raw_handle())).ok()?) == at;
+        same.then_some(process)
+    }
+}
+
+/// Arrête ce programme sans rien lui demander, et attend sa fin.
+pub fn end(process: &OwnedHandle, within: Duration) -> Result<()> {
+    let process = HANDLE(process.as_raw_handle());
+    // SAFETY: poignée vivante, avec les droits d'attendre et d'arrêter.
+    unsafe {
+        // Déjà fini, ou en train : l'arrêt est refusé, et l'attente dit ce qu'il en est.
+        let stopped = TerminateProcess(process, 3);
+        match WaitForSingleObject(process, within.as_millis() as u32) {
+            WAIT_OBJECT_0 => Ok(()),
+            _ => stopped.and(Err(Error::from(ERROR_TIMEOUT))),
+        }
+    }
+}
+
 /// Depuis combien de temps ce programme tourne. Seule sa date de création est lue.
 pub(crate) fn age(process: u32) -> Result<Duration> {
     // SAFETY: poignée à nous, fermée une seule fois ; lecture de l'heure sans précondition.
@@ -170,6 +200,20 @@ mod tests {
         let answer = Other::launch(&renamed).ask("twin");
         let _ = std::fs::remove_file(&renamed); // un antivirus peut encore le lire : le dossier temporaire le garde
         assert_eq!(answer, "false");
+    }
+
+    #[test]
+    fn a_program_is_ended_by_its_identity_and_not_by_its_number_alone() {
+        let mut other = Other::launch(&std::env::current_exe().unwrap());
+        let identity = other.ask("identity");
+        let (id, at) = identity.split_once('-').unwrap();
+        assert_eq!(id, other.id().to_string());
+        assert!(super::open(&format!("{id}-{}0", at)).is_none(), "même numéro, autre programme");
+        assert!(super::open("n'importe quoi").is_none());
+        let process = super::open(&identity).unwrap();
+        super::end(&process, Duration::from_secs(5)).unwrap();
+        super::end(&process, Duration::from_secs(5)).unwrap(); // déjà fini
+        assert!(super::open(&identity).is_none() || other.ended());
     }
 
     #[test]

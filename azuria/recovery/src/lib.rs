@@ -21,6 +21,9 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const SLIDE: Duration = Duration::from_millis(500);
 /// Après la barre principale, l'Explorateur remontre les autres avec ce retard (120 ms, relevé le 25 décembre 2026).
 const ECHO: Duration = Duration::from_millis(300);
+const GIVEN_BACK: &str = "le bureau a été rendu par un autre programme";
+/// Après un ordre resté sans effet.
+const RETRY: Duration = Duration::from_secs(1);
 /// Temps laissé à Windows pour obéir.
 const OBEY: Duration = Duration::from_secs(2);
 
@@ -34,21 +37,32 @@ pub enum Restored {
     NotYet,
 }
 
+/// Résultat de [`Desk::hide`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hidden {
+    /// Il a fallu agir, ou Windows n'a pas répondu. À répétition, c'est une dispute avec un autre programme.
+    pub acted: bool,
+    /// Il reste quelque chose à faire : rappeler dans ce délai.
+    pub again: Option<Duration>,
+}
+
 /// Ce que Windows montre et ce qu'on lui demande. Les tests en simulent un.
 pub trait Desktop {
-    fn read(&self) -> Taskbars;
+    /// `None` : l'Explorateur ne répond pas. Absent, il n'a pas de barre.
+    fn read(&self) -> Option<Taskbars>;
     fn apply(&self, action: &Action);
     /// Temps à attendre avant de demander le masquage automatique (voir [`Bars::unsettled`]).
-    fn unsettled(&self) -> Duration;
+    fn unsettled(&self) -> Option<Duration>;
 }
 
 /// Le vrai bureau.
 pub struct Real(pub Bars);
 
 impl Desktop for Real {
-    fn read(&self) -> Taskbars {
-        let bars = self.0.list().into_iter().map(|(screen, visible)| Bar { screen, visible }).collect();
-        Taskbars { auto_hide: taskbar::auto_hide(), bars }
+    fn read(&self) -> Option<Taskbars> {
+        let bars: Vec<Bar> = self.0.list().into_iter().map(|(name, visible)| Bar { name, visible }).collect();
+        let auto_hide = if bars.is_empty() { false } else { self.0.auto_hide()? };
+        Some(Taskbars { auto_hide, bars })
     }
 
     fn apply(&self, action: &Action) {
@@ -64,7 +78,7 @@ impl Desktop for Real {
         }
     }
 
-    fn unsettled(&self) -> Duration {
+    fn unsettled(&self) -> Option<Duration> {
         self.0.unsettled()
     }
 }
@@ -102,7 +116,7 @@ impl<D: Desktop> Desk<D> {
             if !matches!(self.kept(), Kept::Nothing) && self.restore_now(None) != Restored::Done {
                 return Err("le bureau d'une session précédente n'a pas pu être rendu".into());
             }
-            let now = self.desktop.read();
+            let now = self.desktop.read().ok_or("l'Explorateur Windows ne répond pas")?;
             if now.bars.is_empty() {
                 return Err("aucune barre des tâches : l'Explorateur Windows est-il lancé ?".into());
             }
@@ -113,28 +127,47 @@ impl<D: Desktop> Desk<D> {
         .unwrap_or_else(|| Err("un autre programme d'Azuria s'occupe du bureau".into()))
     }
 
-    /// Cache les barres et libère leur place. Sans effet si c'est déjà fait. Rend le délai après lequel rappeler, s'il reste
-    /// quelque chose à faire. Si l'état n'est plus à `owner`, un gardien ou le secours manuel a rendu le bureau : rien n'est
-    /// caché, et c'est une erreur.
-    pub fn hide(&self, owner: &str) -> Result<Option<Duration>, String> {
+    /// Cache les barres et libère leur place. Sans effet si c'est déjà fait. Si l'état n'est plus à `owner`, un gardien ou le
+    /// secours manuel a rendu le bureau : rien n'est caché, et c'est une erreur.
+    pub fn hide(&self, owner: &str) -> Result<Hidden, String> {
         self.alone(|| {
-            if !matches!(self.kept(), Kept::Saved(kept) if kept.owner == owner) {
-                return Err("le bureau a été rendu par un autre programme".into());
+            let Kept::Saved(saved) = self.kept() else { return Err(GIVEN_BACK.into()) };
+            if saved.owner != owner {
+                return Err(GIVEN_BACK.into());
             }
-            let later = self.desktop.unsettled();
+            let unsettled = self.desktop.unsettled();
+            let todo = || self.desktop.read().map(|now| hide(&saved, &now, unsettled == Some(Duration::ZERO)));
+            let mut acted = false;
             // Le réglage d'abord, puis les barres, une fois hors de l'écran.
             for _ in 0..2 {
-                for action in hide(&self.desktop.read(), later.is_zero()) {
+                for action in todo().unwrap_or_default() {
+                    acted = true;
                     self.desktop.apply(&action);
                 }
             }
-            Ok(Some(later).filter(|later| !later.is_zero()))
+            if todo().is_none_or(|left| !left.is_empty()) {
+                return Ok(Hidden { acted: true, again: Some(RETRY) });
+            }
+            Ok(Hidden { acted, again: unsettled.filter(|left| !left.is_zero()) })
         })
-        .unwrap_or(Ok(Some(self.patience))) // occupé : quelqu'un rend le bureau ; la prochaine lecture dira si c'est le nôtre
+        .unwrap_or(Ok(Hidden { acted: true, again: Some(RETRY) })) // occupé : à la prochaine, on saura si l'état est à nous
+    }
+
+    /// L'Azuria à qui est l'état gardé. `None` : tout est rendu, ou l'état est illisible.
+    pub fn owner(&self) -> Option<String> {
+        match self.kept() {
+            Kept::Saved(saved) => Some(saved.owner),
+            _ => None,
+        }
+    }
+
+    /// Reste-t-il un bureau à rendre ?
+    pub fn pending(&self) -> bool {
+        !matches!(self.kept(), Kept::Nothing)
     }
 
     /// Rend le bureau d'avant. Avec `owner`, seulement si l'état est à lui ; sans, quel qu'il soit, et toutes les barres
-    /// s'il est perdu ou illisible.
+    /// s'il est illisible, ou perdu alors qu'une barre est cachée.
     pub fn restore(&self, owner: Option<&str>) -> Restored {
         self.alone(|| self.restore_now(owner)).unwrap_or(Restored::NotYet)
     }
@@ -158,12 +191,15 @@ impl<D: Desktop> Desk<D> {
             Kept::Saved(saved) => Some(saved),
             Kept::Nothing | Kept::Unreadable => None,
         };
+        // Rien de gardé et toutes les barres là : le masquage automatique, s'il est actif, est un choix de l'utilisateur.
+        let lost = matches!(self.kept(), Kept::Nothing);
         let begun = Instant::now();
+        let mut acted = false;
         let mut look_again = owner.is_some() && saved.as_ref().is_some_and(Saved::had_hidden_bars);
         loop {
-            let now = self.desktop.read();
-            if now.bars.is_empty() {
-                return Restored::NotYet;
+            let Some(now) = self.desktop.read().filter(|now| !now.bars.is_empty()) else { return Restored::NotYet };
+            if lost && !acted && now.bars.iter().all(|bar| bar.visible) {
+                return Restored::NotOurs;
             }
             let todo = give_back(saved.as_ref(), &now, owner.is_some());
             if todo.is_empty() {
@@ -177,6 +213,7 @@ impl<D: Desktop> Desk<D> {
                 return Restored::NotYet;
             }
             for action in &todo {
+                acted = true;
                 self.desktop.apply(action);
             }
             std::thread::sleep(Duration::from_millis(10));

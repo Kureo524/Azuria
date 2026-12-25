@@ -2,7 +2,7 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW,
     MonitorFromWindow,
 };
 use windows::Win32::UI::HiDpi::{
@@ -42,10 +42,10 @@ pub fn list() -> Result<Vec<Monitor>> {
     Ok(found)
 }
 
-/// L'écran où se trouve cette fenêtre, ou le plus proche.
-pub(crate) fn under(window: HWND) -> Option<String> {
-    // SAFETY: lecture sans précondition ; une fenêtre disparue donne un écran nul, puis rien.
-    describe(unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) }).map(|monitor| monitor.id)
+/// L'écran où se trouve cette fenêtre. `None` si elle est hors de tout écran, ou disparue.
+pub(crate) fn under(window: HWND) -> Option<Monitor> {
+    // SAFETY: lecture sans précondition ; hors de tout écran, elle rend une valeur nulle, dont la description échoue.
+    describe(unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONULL) })
 }
 
 fn describe(monitor: HMONITOR) -> Option<Monitor> {

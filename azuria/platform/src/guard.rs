@@ -1,10 +1,11 @@
 //! Un gardien : un petit programme à part, lancé par Azuria, qui dort jusqu'à sa fin.
 //!
 //! Il reçoit d'Azuria une poignée, pas un numéro de processus : Windows pourrait redonner le numéro à un autre programme.
-//! Aucun autre processus n'est ouvert.
+//! Seuls les programmes d'Azuria sont ouverts.
 
 use crate::instance::Result;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -13,8 +14,10 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Security::SECURITY_ATTRIBUTES;
 use windows::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcess, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, SetEvent,
-    TerminateProcess, WaitForMultipleObjects,
+    CREATE_BREAKAWAY_FROM_JOB, CreateEventW, GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenProcess,
+    PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, SetEvent, TerminateProcess, WaitForMultipleObjects,
+    WaitForSingleObject,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, VK_BACK,
@@ -22,14 +25,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, WM_HOTKEY,
 };
-use windows::core::Error;
+use windows::core::{Error, PWSTR};
 
 /// Les deux gardiens. Ils font la même chose ; si Azuria et l'un d'eux meurent ensemble, l'autre reste.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     /// Tient aussi le raccourci de secours. Enfant d'Azuria.
     Rescue,
-    /// Lancé par un intermédiaire déjà fini : arrêter Azuria « et ses enfants » ne l'atteint pas.
+    /// Lancé par un intermédiaire déjà fini : arrêter Azuria « et ses enfants » ne l'atteint pas. Ni arrêter le groupe
+    /// (« job ») d'où elle vient, si ce groupe permet d'en sortir.
     Relief,
 }
 
@@ -68,7 +72,7 @@ pub fn launch(program: &Path, role: Role, owner: &str) -> std::result::Result<Ow
     // SAFETY: structure à nous ; l'événement créé nous appartient.
     let ready = unsafe { CreateEventW(Some(&inherited), true, false, None).map(|h| owned(h)) }.map_err(text)?;
     let azuria = ourselves().map_err(text)?;
-    let mut child = Command::new(program)
+    let child = Command::new(program)
         .arg(role.argument())
         .args([number(&azuria), number(&ready), owner.into()])
         .stdin(Stdio::null())
@@ -78,7 +82,7 @@ pub fn launch(program: &Path, role: Role, owner: &str) -> std::result::Result<Ow
         .map_err(|error| error.to_string())?;
     let guard = match role {
         Role::Rescue => OwnedHandle::from(child),
-        Role::Relief => relief(&mut child)?,
+        Role::Relief => relief(child, program)?,
     };
     let handles = [raw(&ready), raw(&guard)];
     // SAFETY: deux poignées à nous, vivantes pendant l'attente.
@@ -91,26 +95,44 @@ pub fn launch(program: &Path, role: Role, owner: &str) -> std::result::Result<Ow
 }
 
 /// Le gardien lancé par l'intermédiaire, qui rend son numéro en guise de code de sortie.
-fn relief(launcher: &mut Child) -> std::result::Result<OwnedHandle, String> {
-    let code = launcher.wait().map_err(|error| error.to_string())?.code().unwrap_or(0);
-    if code <= 1 {
-        return Err("le second gardien n'a pas pu être lancé".into());
+fn relief(launcher: Child, program: &Path) -> std::result::Result<OwnedHandle, String> {
+    let launcher = OwnedHandle::from(launcher);
+    let (mut id, mut name, mut length) = (0, [0u16; 1024], 1024);
+    // SAFETY: poignées à nous, vivantes pendant les appels ; entier et tampon à nous, de la taille annoncée.
+    let found = unsafe {
+        let ended = WaitForSingleObject(raw(&launcher), READY.as_millis() as u32) == WAIT_OBJECT_0;
+        if !ended || GetExitCodeProcess(raw(&launcher), &mut id).is_err() || id <= 1 {
+            let _ = TerminateProcess(raw(&launcher), 1);
+            return Err("le second gardien n'a pas pu être lancé".into());
+        }
+        let rights = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+        OpenProcess(rights, false, id).map(|h| owned(h)).and_then(|guard| {
+            QueryFullProcessImageNameW(raw(&guard), PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut length)?;
+            Ok(guard)
+        })
+    };
+    let guard = found.map_err(|error| error.to_string())?;
+    // S'il est déjà mort, Windows a pu redonner son numéro : ne rien arrêter d'autre.
+    let name = String::from_utf16_lossy(&name[..length as usize]);
+    if Path::new(&name).file_name() != program.file_name() {
+        return Err("le second gardien s'est arrêté aussitôt".into());
     }
-    // SAFETY: poignée neuve, à nous. S'il est déjà fini, son numéro ne sert plus et il ne se dira pas prêt.
-    unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, code as u32).map(|h| owned(h)) }
-        .map_err(|error| error.to_string())
+    Ok(guard)
 }
 
 /// Rôle de l'intermédiaire : relance ce programme avec les mêmes ordres, et rend le code par lequel il doit finir.
 pub fn detach(orders: Orders, owner: &str) -> i32 {
-    let started = std::env::current_exe().and_then(|program| {
-        Command::new(program)
+    let start = |flags: PROCESS_CREATION_FLAGS| {
+        Command::new(std::env::current_exe()?)
             .args(["--watch".into(), orders.azuria.to_string(), orders.ready.to_string(), owner.to_owned()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
+            .creation_flags(flags.0)
             .spawn()
-    });
+    };
+    // Hors du groupe (« job ») de celui qui a lancé Azuria, qui peut tout arrêter d'un coup. Ce groupe peut le refuser.
+    let started = start(CREATE_BREAKAWAY_FROM_JOB).or_else(|_| start(PROCESS_CREATION_FLAGS(0)));
     started.map_or(1, |child| child.id() as i32)
 }
 

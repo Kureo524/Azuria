@@ -5,14 +5,16 @@
 use crate::guard::raw;
 use crate::instance::Result;
 use crate::taskbar::Bars;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 use windows::Win32::Foundation::{
     CloseHandle, HANDLE, HWND, LPARAM, LRESULT, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0, WPARAM,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{CreateMutexW, INFINITE, ReleaseMutex, WaitForSingleObject};
+use windows::Win32::System::Threading::{
+    CreateMutexW, INFINITE, ReleaseMutex, SetProcessShutdownParameters, WaitForSingleObject,
+};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
@@ -47,6 +49,9 @@ thread_local! {
     /// La fenêtre de ce fil, et `SOON` déjà armée : une rafale ne la repousse pas.
     static WINDOW: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
     static DUE: Cell<bool> = const { Cell::new(false) };
+    /// Que faire avant de répondre à Windows qui ferme la session, et si le fil attend (sinon, il est au milieu d'un geste).
+    static ENDING: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+    static WAITING: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<Option<Bars>> = const { Cell::new(None) };
     /// Le message que l'Explorateur diffuse quand il a recréé ses barres.
     static CREATED: Cell<u32> = const { Cell::new(0) };
@@ -60,7 +65,10 @@ pub struct Listener {
 }
 
 impl Listener {
-    pub fn new(bars: Bars) -> Result<Listener> {
+    /// `ending` est appelé si Windows ferme la session, avant de lui répondre : ensuite, il peut arrêter ce programme à tout
+    /// moment.
+    pub fn new(bars: Bars, ending: impl Fn() + 'static) -> Result<Listener> {
+        ENDING.set(Some(Box::new(ending)));
         CHANGED.set(false);
         STOPPED.set(false);
         WATCHED.set(Some(bars));
@@ -100,6 +108,13 @@ impl Listener {
 
     /// Dort jusqu'au prochain événement. Un même changement peut en donner plusieurs.
     pub fn next(&mut self, watched: &[OwnedHandle]) -> Result<Event> {
+        WAITING.set(true);
+        let event = self.wait(watched);
+        WAITING.set(false);
+        event
+    }
+
+    fn wait(&mut self, watched: &[OwnedHandle]) -> Result<Event> {
         let handles: Vec<HANDLE> = watched.iter().map(raw).collect();
         loop {
             let mut message = MSG::default();
@@ -134,18 +149,19 @@ impl Listener {
             return;
         }
         self.unfollow();
-        self.explorer = now.map(|process| {
+        // Abonnement refusé : nouvel essai au prochain événement.
+        self.explorer = now.and_then(|process| {
             let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
             // SAFETY: rappel hors contexte, appelé sur ce fil par `next`, donc jamais après `drop`.
             let hook =
                 unsafe { SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(shown), process, 0, flags) };
-            (process, hook)
+            (!hook.is_invalid()).then_some((process, hook))
         });
     }
 
     fn unfollow(&mut self) {
         if let Some((_, hook)) = self.explorer.take() {
-            // SAFETY: abonnement pris sur ce fil ; refusé, il est nul et l'appel échoue sans effet.
+            // SAFETY: abonnement pris sur ce fil.
             let _ = unsafe { UnhookWinEvent(hook) };
         }
     }
@@ -191,7 +207,13 @@ fn arm((timer, delay): (usize, u32)) {
 unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
         WM_CLOSE => STOPPED.set(true),
-        WM_ENDSESSION if w.0 != 0 => STOPPED.set(true),
+        WM_ENDSESSION if w.0 != 0 => {
+            STOPPED.set(true);
+            // Au milieu d'un geste, le fil le finit, voit l'arrêt et rend le bureau aussitôt.
+            if WAITING.replace(false) {
+                ENDING.with_borrow(|ending| ending.iter().for_each(|ending| ending()));
+            }
+        }
         WM_TIMER => {
             // SAFETY: minuterie de notre fenêtre : un seul coup.
             let _ = unsafe { KillTimer(Some(window), w.0) };
@@ -211,6 +233,13 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         _ => return unsafe { DefWindowProcW(window, message, w, l) },
     }
     LRESULT(0)
+}
+
+/// Demande à Windows de prévenir ce programme avant les autres quand il ferme la session : le bureau est rendu avant que
+/// l'Explorateur n'enregistre ses réglages.
+pub fn end_first() -> Result<()> {
+    // SAFETY: deux nombres. 0x3FF : le premier rang permis aux applications ; elles sont à 0x280 d'habitude.
+    unsafe { SetProcessShutdownParameters(0x3FF, 0) }
 }
 
 /// Fait `work` pendant qu'aucun autre Azuria ni gardien de la session ne le fait. `None` : occupé trop longtemps, rien n'est
@@ -239,7 +268,7 @@ pub fn alone<T>(name: &str, within: Duration, work: impl FnOnce() -> T) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::taskbar::WINDOWS;
+    use crate::testing::Other;
     use windows::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SendMessageTimeoutW, SendMessageW};
 
     fn send(listener: &Listener, message: u32, w: usize) {
@@ -247,22 +276,49 @@ mod tests {
         unsafe { SendMessageW(listener.window, message, Some(WPARAM(w)), Some(LPARAM(0))) };
     }
 
+    /// Ni les vraies barres, ni celles des autres tests.
+    const NO_BARS: Bars = Bars::test(&["Azuria.Test.NoBar"]);
+
+    fn listener() -> Listener {
+        Listener::new(NO_BARS, || ()).unwrap()
+    }
+
     #[test]
     fn screens_settings_and_a_new_explorer_ask_for_a_look_then_another_once_settled() {
-        let mut listener = Listener::new(WINDOWS).unwrap();
+        let mut listener = listener();
         for message in [WM_DISPLAYCHANGE, WM_SETTINGCHANGE, CREATED.get()] {
             send(&listener, message, 0);
             let begun = std::time::Instant::now();
             assert_eq!(listener.next(&[]).unwrap(), Event::Bars);
             assert!(begun.elapsed() < Duration::from_millis(300), "bientôt");
-            assert_eq!(listener.next(&[]).unwrap(), Event::Bars);
-            assert!(begun.elapsed() >= Duration::from_millis(400), "puis une fois calmé");
+            // Puis une fois calmé. Ce PC peut annoncer autre chose entre les deux.
+            while begun.elapsed() < Duration::from_millis(400) {
+                assert_eq!(listener.next(&[]).unwrap(), Event::Bars);
+            }
+            assert!(begun.elapsed() < Duration::from_millis(1500));
+        }
+    }
+
+    #[test]
+    fn a_bar_shown_by_the_explorer_is_told_even_after_its_restart() {
+        const SHOWN: Bars = Bars::test(&["Azuria.Test.Shown"]);
+        let mut listener = Listener::new(SHOWN, || ()).unwrap();
+        for _ in 0..2 {
+            let mut explorer = Other::launch(&std::env::current_exe().unwrap());
+            explorer.ask("bar");
+            send(&listener, CREATED.get(), 0); // il annonce ses barres
+            let begun = std::time::Instant::now();
+            while begun.elapsed() < Duration::from_millis(450) {
+                assert_eq!(listener.next(&[]).unwrap(), Event::Bars);
+            }
+            explorer.ask("show");
+            assert_eq!(listener.next(&[]).unwrap(), Event::Bars, "sans cela, ce test attendrait sans fin");
         }
     }
 
     #[test]
     fn it_wakes_when_asked() {
-        let mut listener = Listener::new(WINDOWS).unwrap();
+        let mut listener = listener();
         let begun = std::time::Instant::now();
         listener.wake(Duration::from_millis(250));
         while begun.elapsed() < Duration::from_millis(200) {
@@ -271,24 +327,37 @@ mod tests {
     }
 
     #[test]
-    fn it_stops_on_our_order_and_when_windows_closes_the_session() {
-        let mut listener = Listener::new(WINDOWS).unwrap();
+    fn it_stops_on_our_order() {
+        let mut listener = listener();
         let stop = listener.stop();
         std::thread::spawn(move || stop.stop()).join().unwrap();
-        assert_eq!(listener.next(&[]).unwrap(), Event::Stop);
-        drop(listener);
+        while listener.next(&[]).unwrap() != Event::Stop {}
+    }
 
-        let mut listener = Listener::new(WINDOWS).unwrap();
-        send(&listener, WM_ENDSESSION, 0); // fermeture annulée
-        send(&listener, WM_SETTINGCHANGE, 0);
-        assert_eq!(listener.next(&[]).unwrap(), Event::Bars);
+    #[test]
+    fn the_desktop_is_given_back_before_windows_gets_its_answer() {
+        let done = std::rc::Rc::new(Cell::new(0));
+        let count = done.clone();
+        let mut listener = Listener::new(NO_BARS, move || count.set(count.get() + 1)).unwrap();
+        // Un autre fil envoie et attend la réponse, comme Windows ; elle n'arrive que pendant `next`.
+        let window = listener.window.0 as isize;
+        let end = move |w| {
+            // SAFETY: message sans pointeur, à une fenêtre qui vit jusqu'à la fin du test.
+            unsafe { SendMessageW(HWND(window as *mut _), WM_ENDSESSION, Some(WPARAM(w)), Some(LPARAM(0))) };
+        };
+        std::thread::spawn(move || {
+            end(0); // fermeture annulée
+            end(1);
+        });
+        while listener.next(&[]).unwrap() != Event::Stop {}
+        assert_eq!(done.get(), 1);
         send(&listener, WM_ENDSESSION, 1);
-        assert_eq!(listener.next(&[]).unwrap(), Event::Stop);
+        assert_eq!(done.get(), 1, "au milieu d'un geste, le fil finit d'abord");
     }
 
     #[test]
     fn the_end_of_a_watched_program_is_told_with_its_rank() {
-        let mut listener = Listener::new(WINDOWS).unwrap();
+        let mut listener = listener();
         let program = std::env::current_exe().unwrap();
         let start =
             |list: &str| std::process::Command::new(&program).arg(list).stdout(std::process::Stdio::null()).spawn();
@@ -335,7 +404,7 @@ mod tests {
 
     #[test]
     fn a_closed_listener_leaves_no_window() {
-        let listener = Listener::new(WINDOWS).unwrap();
+        let listener = listener();
         let window = listener.window;
         drop(listener);
         // SAFETY: une fenêtre détruite fait échouer l'appel, sans autre effet.

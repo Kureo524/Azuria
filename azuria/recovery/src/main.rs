@@ -12,7 +12,7 @@
 
 use azuria_platform::desktop::{self, Quit};
 use azuria_platform::guard::{self, Orders, Role};
-use azuria_platform::{console, instance::APP_LOCK};
+use azuria_platform::{console, instance::APP_LOCK, process};
 use azuria_recovery::{Desk, Restored};
 use std::time::Duration;
 
@@ -53,30 +53,39 @@ fn keep(orders: Orders, hot_key: bool, owner: &str) -> i32 {
 }
 
 fn rescue() -> i32 {
-    match desktop::quit_running(APP_LOCK, Duration::from_secs(3)) {
-        Ok(Quit::Done | Quit::NotRunning) => {}
-        // Bloquée : elle ne rendra plus rien elle-même.
-        Ok(Quit::StillRunning) => {
-            if let Err(error) = desktop::end_running(Duration::from_secs(3)) {
-                eprintln!("azuria-recovery: Azuria ne répond pas et n'a pas pu être arrêtée : {error}");
-                return 1;
-            }
-        }
-        Err(error) => {
-            eprintln!("azuria-recovery: Azuria n'a pas pu être fermée : {error}");
-            return 1;
-        }
+    let failed = |why: String| {
+        console::tell("Azuria, secours", &why);
+        1
+    };
+    let desk = match Desk::of_the_user() {
+        Ok(desk) => desk,
+        Err(error) => return failed(error),
+    };
+    // Avant l'ordre : une Azuria à moitié bloquée perd sa fenêtre en le recevant, et on ne la retrouverait plus.
+    let azuria = desktop::running().or_else(|| process::open(&desk.owner()?));
+    let asked = desktop::quit_running(APP_LOCK, Duration::from_secs(3));
+    let closed = match (&asked, azuria) {
+        (Ok(Quit::Done | Quit::NotRunning), _) => Ok(()),
+        (_, Some(azuria)) => process::end(&azuria, Duration::from_secs(3)).map_err(|error| error.to_string()),
+        (Err(error), None) => Err(error.to_string()),
+        (Ok(Quit::StillRunning), None) => Err("elle ne répond pas".into()),
+    };
+    // Fermée normalement, elle a tout rendu : ne plus toucher à rien. Sinon, les barres comptent plus qu'elle : elles sont
+    // rendues même si elle résiste, et elle renonce alors à les cacher.
+    let restored = if matches!(asked, Ok(Quit::Done)) && !desk.pending() {
+        Restored::NotOurs
+    } else {
+        desk.restore_within(None, Duration::from_secs(5))
+    };
+    if restored == Restored::NotYet {
+        return failed("Les barres des tâches n'ont pas pu être rendues. L'Explorateur Windows est-il lancé ?".into());
     }
-    match Desk::of_the_user().map(|desk| desk.restore_within(None, Duration::from_secs(5))) {
-        Ok(Restored::Done | Restored::NotOurs) => 0,
-        Ok(Restored::NotYet) => {
-            eprintln!("azuria-recovery: le bureau n'a pas pu être rendu ; l'Explorateur Windows est-il lancé ?");
-            1
-        }
-        Err(error) => {
-            eprintln!("azuria-recovery: {error}");
-            1
-        }
+    match closed {
+        Ok(()) => 0,
+        Err(error) => failed(format!(
+            "Les barres des tâches sont rendues, mais Azuria n'a pas pu être fermée : {error}\n\n\
+             Si elle a été lancée en administrateur, lancer ce programme en administrateur."
+        )),
     }
 }
 

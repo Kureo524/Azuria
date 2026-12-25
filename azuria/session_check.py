@@ -4,7 +4,7 @@
 
 DOSSIER contient azuria.exe et azuria-recovery.exe (paquet, ou target\\release avec Qt dans le PATH). Les barres des tâches
 clignotent pendant l'essai, et les fenêtres maximisées changent de taille avec elles.
-`--keyboard` tape le vrai raccourci de secours. `--explorer` redémarre l'Explorateur : machine jetable seulement (CI).
+`--keyboard` tape le vrai raccourci de secours : en administrateur, si la fenêtre active l'est. `--explorer` redémarre l'Explorateur : machine jetable seulement (CI).
 Code 0 si tout est bon. Quoi qu'il arrive, le bureau est rendu à la fin.
 """
 import argparse
@@ -16,6 +16,7 @@ import statistics
 import subprocess
 import sys
 import time
+import winreg
 
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 user, kernel, ntdll = C.WinDLL("user32", use_last_error=True), C.WinDLL("kernel32", use_last_error=True), C.WinDLL("ntdll")
@@ -35,6 +36,22 @@ class MonitorInfo(C.Structure):
 class Entry(C.Structure):
     _fields_ = [("size", W.DWORD), ("usage", W.DWORD), ("pid", W.DWORD), ("heap", C.c_size_t), ("module", W.DWORD),
                 ("threads", W.DWORD), ("parent", W.DWORD), ("base", C.c_long), ("flags", W.DWORD), ("name", C.c_wchar * 260)]
+
+
+class ThreadEntry(C.Structure):
+    _fields_ = [("size", W.DWORD), ("usage", W.DWORD), ("thread", W.DWORD), ("owner", W.DWORD), ("base", C.c_long),
+                ("delta", C.c_long), ("flags", W.DWORD)]
+
+
+class Unique(C.Structure):
+    _fields_ = [("pid", W.DWORD), ("start", W.FILETIME)]
+
+
+def recorded():
+    """Le masquage automatique enregistré par l'Explorateur : 2 normal, 3 actif. Lecture seule."""
+    path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+        return winreg.QueryValueEx(key, "Settings")[0][8]
 
 
 def edges(r):
@@ -313,6 +330,42 @@ class Check:
             self.say(f"Azuria bloquée, {name} : rendu", still and self.back() is not None)
             self.ended()
 
+    def half_frozen(self):
+        """L'interface seule est figée : le fil du cadre obéit encore, sa fenêtre disparaît, le programme reste."""
+        pid = self.start()
+        snapshot = C.c_void_p(kernel.CreateToolhelp32Snapshot(4, 0))
+        entry, first = ThreadEntry(size=C.sizeof(ThreadEntry)), None
+        more = kernel.Thread32First(snapshot, C.byref(entry))
+        while more and first is None:
+            first = entry.thread if entry.owner == pid else None
+            more = kernel.Thread32Next(snapshot, C.byref(entry))
+        kernel.CloseHandle(snapshot)
+        thread = C.c_void_p(kernel.OpenThread(2, False, first))
+        kernel.SuspendThread(thread)
+        kernel.CloseHandle(thread)
+        code = self.run(self.recovery)
+        self.say("interface d'Azuria figée, secours manuel : fermée et rendue", code == 0 and self.back() is not None and self.ended(), code)
+
+    def own_choice(self):
+        """Le masquage automatique était déjà choisi par l'utilisateur."""
+        before = self.before
+        auto_hide(True)
+        time.sleep(1)
+        self.before = desktop()
+        try:
+            self.start()
+            self.quit()
+            kept = self.back() is not None and self.ended()
+            self.start()
+            code = self.run(self.recovery)
+            rescued = code == 0 and self.back() is not None and self.ended()
+            alone = self.run(self.recovery) == 0 and self.back() is not None
+            self.say("masquage automatique de l'utilisateur : gardé après --quit, le secours, et le secours seul", kept and rescued and alone, f"{kept}, {rescued}, {alone}")
+        finally:
+            auto_hide(False)
+            self.before = before
+            self.back()
+
     def manual(self):
         self.start()
         code = self.run(self.recovery)
@@ -329,6 +382,7 @@ class Check:
             return seen is None and alive and code == 0 and self.ended() and not os.path.exists(state())
 
         taken = user.RegisterHotKey(None, 9, 7, 0x08)
+        # Le raccourci est à ce programme : un premier gardien ne peut pas se dire prêt.
         self.say("raccourci de secours déjà pris : barres laissées", taken and launched())
         user.UnregisterHotKey(None, 9)
         os.rename(self.recovery, self.recovery + ".absent")
@@ -407,28 +461,55 @@ class Check:
         window.destroy()
         self.ended()
 
-    def restart_explorer(self, *others):
-        """Tue l'Explorateur, et ces processus avec lui, puis attend ses nouvelles barres."""
-        old, owner = bars(), W.DWORD()
-        user.GetWindowThreadProcessId(C.c_void_p(old[0]), C.byref(owner))
-        kill(*others, owner.value)
-        if wait(8, lambda: bars() and bars()[0] != old[0]) is None:
+    def explorer_process(self):
+        owner = W.DWORD()
+        user.GetWindowThreadProcessId(C.c_void_p(next(iter(bars()), None)), C.byref(owner))
+        return owner.value
+
+    def new_bars(self, old):
+        """Attend les barres d'un autre Explorateur ; le lance si Windows ne le fait pas."""
+        def there():
+            now = bars()
+            return now and now[0] != old
+        if wait(15, there) is None:
             os.startfile("explorer.exe")
-            wait(30, lambda: bars() and bars()[0] != old[0])
+            wait(30, there)
+
+    def kill_explorer(self, *others):
+        old = bars()[0]
+        kill(*others, self.explorer_process())
+        self.new_bars(old)
+
+    def close_explorer(self):
+        """Fermeture propre puis relance, par le Restart Manager, comme un installateur."""
+        manager, session, key, old = C.WinDLL("rstrtmgr"), W.DWORD(), C.create_unicode_buffer(33), bars()[0]
+        process, times = Unique(pid=self.explorer_process()), [W.FILETIME() for _ in range(3)]
+        handle = C.c_void_p(kernel.OpenProcess(0x1000, False, process.pid))
+        kernel.GetProcessTimes(handle, C.byref(process.start), *map(C.byref, times))
+        kernel.CloseHandle(handle)
+        done = [manager.RmStartSession(C.byref(session), 0, key),
+                manager.RmRegisterResources(session, 0, None, 1, C.byref(process), 0, None),
+                manager.RmShutdown(session, 0, None), manager.RmRestart(session, 0, None), manager.RmEndSession(session)]
+        self.new_bars(old)
+        if any(done):
+            raise RuntimeError(f"Restart Manager : {done}")
 
     def explorer_restarted(self):
         if not self.options.explorer:
             return
-        self.start()
-        self.restart_explorer()
-        new = steady(40, hidden, 3)
-        self.say("Explorateur redémarré : nouvelles barres masquées", new is not None, f"{new} ms")
-        self.quit()
-        self.say("... et rendues", self.back() is not None, desktop())
-        self.ended()
-        # Le pire cas : plus personne pour rendre le bureau. Les réglages de l'utilisateur doivent être intacts.
+        setting = recorded()
+        for name, restart in (("tué", self.kill_explorer), ("fermé proprement", self.close_explorer)):
+            self.start()
+            restart()
+            new = steady(40, hidden, 3)
+            self.say(f"Explorateur {name} : nouvelles barres masquées", new is not None, f"{new} ms")
+            self.say("... et le réglage de l'utilisateur est intact", recorded() == setting, f"{setting} -> {recorded()}")
+            self.quit()
+            self.say("... et tout est rendu", self.back() is not None, desktop())
+            self.ended()
+        # Le pire cas : plus personne pour rendre le bureau.
         pid = self.start()
-        self.restart_explorer(pid, *self.guards())
+        self.kill_explorer(pid, *self.guards())
         same = steady(20, lambda: desktop() == self.before, 8)
         self.say("tout tué, Explorateur compris : il revient avec les barres d'avant", same is not None and not ours(), desktop())
         self.say("... et le secours manuel efface l'état resté", self.run(self.recovery) == 0 and self.back() is not None)
@@ -447,8 +528,8 @@ def main():
         print("une session d'Azuria est déjà là, ou aucune barre n'est visible :", ours(), check.before)
         return 2
     print("bureau d'avant :", check.before)
-    tests = ("cycles", "second", "guard_killed", "pairs", "all_killed", "crossed", "frozen", "manual",
-             "refused", "already_hidden", "shown_by_others", "end_session", "maximized", "explorer_restarted")
+    tests = ("cycles", "second", "guard_killed", "pairs", "all_killed", "crossed", "frozen", "half_frozen",
+             "own_choice", "manual", "refused", "already_hidden", "shown_by_others", "end_session", "maximized", "explorer_restarted")
     try:
         for name in tests:
             if any(word in name for word in options.only.split(",")):

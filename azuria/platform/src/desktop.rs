@@ -6,15 +6,13 @@
 use crate::instance::SingleInstance;
 use crate::process;
 use std::cell::Cell;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_INVALID_PARAMETER, ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, HWND, LPARAM, LRESULT,
-    WAIT_OBJECT_0, WPARAM,
+    CloseHandle, ERROR_INVALID_PARAMETER, ERROR_INVALID_WINDOW_HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
-};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, WaitForSingleObject};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -332,28 +330,15 @@ fn close(sink: HWND, deadline: Instant) -> Result<Option<bool>> {
     }
 }
 
-/// Arrête l'Azuria de cette session sans rien lui demander : elle est bloquée. À tenter après [`quit_running`].
-pub fn end_running(within: Duration) -> Result<()> {
-    // SAFETY: noms statiques.
-    let Ok(sink) = (unsafe { FindWindowW(CLASS, TITLE) }) else { return Ok(()) };
-    end(sink, within)
-}
-
-fn end(sink: HWND, within: Duration) -> Result<()> {
-    // SAFETY: entier et poignée à nous, poignée fermée une seule fois. La fenêtre est de notre classe : c'est un Azuria.
+/// L'Azuria de cette session, de quoi l'arrêter. À demander avant [`quit_running`] : une Azuria à moitié bloquée perd sa
+/// fenêtre d'annonces en recevant l'ordre, et reste.
+pub fn running() -> Option<OwnedHandle> {
+    let mut id = 0;
+    // SAFETY: noms statiques, entier à nous ; poignée neuve, à nous. La fenêtre est de notre classe : c'est un Azuria.
     unsafe {
-        let mut id = 0;
-        if GetWindowThreadProcessId(sink, Some(&mut id)) == 0 {
-            return Ok(());
-        }
-        let process = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, id)?;
-        let ended =
-            TerminateProcess(process, 3).and_then(|()| match WaitForSingleObject(process, within.as_millis() as u32) {
-                WAIT_OBJECT_0 => Ok(()),
-                _ => Err(Error::from(ERROR_TIMEOUT)),
-            });
-        let _ = CloseHandle(process);
-        ended
+        GetWindowThreadProcessId(FindWindowW(CLASS, TITLE).ok()?, Some(&mut id));
+        let process = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, id).ok()?;
+        Some(OwnedHandle::from_raw_handle(process.0))
     }
 }
 
