@@ -5,6 +5,7 @@
 //! mauvais type aussi, avec un avertissement : une faute de frappe ne fait pas perdre les autres réglages. Les clés
 //! inconnues sont gardées à l'écriture. Un nom écrit deux fois est une erreur : une des deux valeurs serait perdue.
 
+use crate::keys::{Reach, Rule, Rules};
 use serde_core::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use std::fmt;
@@ -86,6 +87,17 @@ impl Config {
         keys["windowsKey"] = Value::Bool(on);
     }
 
+    /// Ce qu'Azuria écoute, règles par application (`keys.apps`) et par jeu (`keys.games`) comprises. Une valeur fausse vaut
+    /// « off » : une faute de frappe ne doit pas faire perdre une protection.
+    pub fn key_rules(&self) -> Rules {
+        let list = |group: &str| -> Vec<Rule> {
+            let found = self.keys().and_then(|keys| keys.get(group)).and_then(Value::as_object);
+            let rule = |(name, value): (&String, &Value)| (name.clone(), reach(value).unwrap_or(Reach::Off));
+            found.into_iter().flatten().map(rule).collect()
+        };
+        Rules { windows_key: self.windows_key(), apps: list("apps"), games: list("games") }
+    }
+
     /// Le texte à enregistrer, à la version courante. Les clés sont triées.
     pub fn to_json(&self) -> String {
         let mut raw = self.raw.clone();
@@ -117,11 +129,35 @@ impl Config {
                     found.push("« keys.windowsKey » doit valoir true ou false : false pour l'instant".to_owned());
                 }
                 "windowsKey" => {}
-                _ => found.push(unknown("keys.", name, &["windowsKey"])),
+                "apps" | "games" => match value.as_object() {
+                    None => found.push(format!(
+                        "« keys.{name} » doit contenir des règles entre {{ et }}, comme {{ \"jeu.exe\": \"off\" }} : ignoré pour \
+                         l'instant"
+                    )),
+                    Some(rules) => found.extend(rules.iter().flat_map(|(program, value)| rule(name, program, value))),
+                },
+                _ => found.push(unknown("keys.", name, &["windowsKey", "apps", "games"])),
             }
         }
         found
     }
+}
+
+fn reach(value: &Value) -> Option<Reach> {
+    Reach::parse(value.as_str()?)
+}
+
+/// Ce qui ne va pas dans une règle.
+fn rule(group: &str, program: &str, value: &Value) -> Vec<String> {
+    let place = format!("« keys.{group}.{} »", program.escape_debug());
+    let mut found = Vec::new();
+    if reach(value).is_none() {
+        found.push(format!("{place} doit valoir \"full\", \"shortcut\" ou \"off\" : \"off\" pour l'instant"));
+    }
+    if !program.to_lowercase().ends_with(".exe") || program.contains(['/', '\\']) {
+        found.push(format!("{place} n'est pas un nom de programme comme \"jeu.exe\" : cette règle ne servira jamais"));
+    }
+    found
 }
 
 /// Un nom inconnu, avec celui qui lui ressemble à la casse près. Les caractères de contrôle sont échappés : un nom ne peut
@@ -304,6 +340,26 @@ mod tests {
             read.warnings
         );
         assert!(read.warnings.iter().all(|w| !w.contains('\n')), "{:?}", read.warnings);
+    }
+
+    #[test]
+    fn key_rules_are_read_and_a_wrong_one_protects() {
+        let text = r#"{"schemaVersion": 1, "keys": {"windowsKey": true,
+            "apps": {"mstsc.exe": "off", "vlc.exe": "full"}, "games": {"jeu.exe": "shortcut", "autre.exe": "ouf"}}}"#;
+        let read = Config::parse(text).unwrap();
+        let rules = read.config.key_rules();
+        assert!(rules.windows_key);
+        assert_eq!(rules.apps, [("mstsc.exe".into(), Reach::Off), ("vlc.exe".into(), Reach::Full)]);
+        assert_eq!(rules.games, [("autre.exe".into(), Reach::Off), ("jeu.exe".into(), Reach::Shortcut)]);
+        assert_eq!(read.warnings.len(), 1, "{:?}", read.warnings);
+        assert!(read.warnings[0].contains("keys.games.autre.exe"), "{:?}", read.warnings);
+
+        let text =
+            r#"{"schemaVersion": 1, "keys": {"apps": [], "games": {"C:\\jeu.exe": "off", "jeu": "off"}, "Apps": 1}}"#;
+        let read = Config::parse(text).unwrap();
+        assert_eq!(read.warnings.len(), 4, "{:?}", read.warnings);
+        assert!(read.warnings.iter().any(|w| w.contains("vouliez-vous dire « keys.apps »")), "{:?}", read.warnings);
+        assert_eq!(Config::default().key_rules(), Rules::default());
     }
 
     #[test]

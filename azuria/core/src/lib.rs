@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod config;
 pub mod frame;
 pub mod health;
+pub mod keys;
 pub mod listdiff;
 pub mod results;
 pub mod session;
