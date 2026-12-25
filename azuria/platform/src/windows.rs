@@ -204,8 +204,11 @@ mod tests {
 
     #[test]
     fn a_console_belongs_to_its_host_not_to_the_program_inside() {
-        // Deux à la fois : chacune à la sienne.
-        let open = || std::process::Command::new("conhost.exe").args(["cmd.exe", "/k"]).spawn().unwrap();
+        // Deux à la fois : chacune à la sienne. Leur entrée reste ouverte : sans clavier (CI), elles finiraient aussitôt.
+        let open = || {
+            let mut host = std::process::Command::new("conhost.exe");
+            host.args(["cmd.exe", "/k"]).stdin(std::process::Stdio::piped()).spawn().unwrap()
+        };
         let mut hosts = [open(), open()];
         let ids = hosts.each_ref().map(|host| host.id());
         let found = |seen: &[(u32, u32, bool)]| {
