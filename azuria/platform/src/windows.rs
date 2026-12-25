@@ -147,6 +147,7 @@ fn describe(window: HWND) -> Option<Window> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::testing::{Other, PLACE, window};
     use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
     use windows::core::w;
@@ -179,24 +180,49 @@ mod tests {
         assert_eq!(theirs(), [], "réduite");
     }
 
+    /// Toutes les consoles, même invisibles (celles d'une machine de CI) : hôte trouvé, programme annoncé, visible ou non.
+    fn consoles() -> Vec<(u32, u32, bool)> {
+        unsafe extern "system" fn collect(window: HWND, into: LPARAM) -> BOOL {
+            // SAFETY: `into` est le vecteur passé plus bas, vivant pendant l'énumération, qui est synchrone.
+            unsafe { (*(into.0 as *mut Vec<HWND>)).push(window) };
+            true.into()
+        }
+        let mut all: Vec<HWND> = Vec::new();
+        // SAFETY: rappel synchrone, qui ne reçoit que le vecteur ci-dessus.
+        let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut all as isize)) };
+        let describe = |window: HWND| {
+            let mut inside = 0;
+            // SAFETY: lectures d'état, un entier à nous.
+            let visible = unsafe {
+                GetWindowThreadProcessId(window, Some(&mut inside));
+                IsWindowVisible(window).as_bool()
+            };
+            (process(window), inside, visible)
+        };
+        all.into_iter().filter(|window| class(*window) == CONSOLE).map(describe).collect()
+    }
+
     #[test]
     fn a_console_belongs_to_its_host_not_to_the_program_inside() {
         // Deux à la fois : chacune à la sienne.
         let open = || std::process::Command::new("conhost.exe").args(["cmd.exe", "/k"]).spawn().unwrap();
         let mut hosts = [open(), open()];
         let ids = hosts.each_ref().map(|host| host.id());
+        let found = |seen: &[(u32, u32, bool)]| {
+            ids.map(|id| seen.iter().filter(|(host, inside, _)| *host == id && *inside != id).count())
+        };
         let begun = std::time::Instant::now();
-        let mut seen = Vec::new();
-        while !ids.iter().all(|id| seen.contains(id)) && begun.elapsed() < std::time::Duration::from_secs(20) {
+        let mut seen = consoles();
+        while found(&seen) != [1, 1] && begun.elapsed() < std::time::Duration::from_secs(20) {
             std::thread::sleep(std::time::Duration::from_millis(20));
-            seen = super::list().iter().map(|w| w.process).collect();
+            seen = consoles();
         }
+        let ended = hosts.each_mut().map(|host| host.try_wait().unwrap());
         for host in &mut hosts {
-            host.kill().unwrap();
+            let _ = host.kill();
             host.wait().unwrap();
         }
-        let count = ids.map(|id| seen.iter().filter(|process| **process == id).count());
-        assert_eq!(count, [1, 1], "hôtes {ids:?}, fenêtres visibles attribuées à {seen:?}");
+        assert_eq!(found(&seen), [1, 1], "hôtes {ids:?} (finis : {ended:?}), consoles {seen:?}");
     }
 
     #[test]
