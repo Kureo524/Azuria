@@ -79,9 +79,9 @@ impl Watched {
             fullscreen: active.is_some_and(|active| active.fullscreen),
             running,
         }));
-        // Déjà en place. Le crochet est quand même redemandé de temps en temps, pour être remplacé.
-        let settled = |at: Instant| !wanted.hook || at.elapsed() < RENEW;
-        if self.last.is_some_and(|(before, answer, at)| before == wanted && answer == Some(wanted) && settled(at)) {
+        // Déjà en place. Redemandé quand même de temps en temps : le crochet est alors remplacé, et un raccourci perdu repris.
+        let fresh = |at: Instant| at.elapsed() < RENEW;
+        if self.last.is_some_and(|(before, answer, at)| before == wanted && answer == Some(wanted) && fresh(at)) {
             return;
         }
         let answer = keyboard.apply(wanted);

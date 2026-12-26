@@ -5,28 +5,29 @@
 //! que cela : une Azuria occupée ne ralentit pas la frappe.
 
 use crate::instance::Result;
-use std::cell::RefCell;
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{ERROR_INVALID_HOOK_HANDLE, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{
+use crate::windows;
+use ::windows::Win32::Foundation::{ERROR_INVALID_HOOK_HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use ::windows::Win32::System::Threading::{
     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
-use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
+use ::windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY,
     VK_RMENU, VK_SPACE,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
+use ::windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT,
     KillTimer, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx,
     WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_QUIT,
     WM_SYSKEYDOWN, WM_TIMER,
 };
-use windows::core::Error;
+use ::windows::core::Error;
+use std::cell::RefCell;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 /// Signe les événements envoyés par Azuria.
 const OURS: usize = 0x415A_5553;
@@ -174,8 +175,13 @@ impl Held {
     }
 
     /// Windows a déjà retiré cet Espace à l'application, or AltGr+Espace y écrit parfois quelque chose (le « _ » du bépo). Il est
-    /// retapé, raccourci lâché le temps de l'envoi. Refusé par Windows si l'application est en administrateur.
+    /// retapé, raccourci lâché le temps de l'envoi. Pas en plein écran : un jeu n'écrit rien, et n'a pas à recevoir une touche
+    /// simulée. Refusé par Windows si l'application est en administrateur.
     fn give_space_back(&mut self) {
+        // Rendu entre-temps : cette demande attendait dans la file, et le reprendre l'enlèverait à une partie.
+        if !self.shortcut || windows::active().is_some_and(|active| active.fullscreen) {
+            return;
+        }
         self.set_shortcut(false);
         let space = |flags| input(VK_SPACE, 0x39, flags);
         send(&[space(KEYBD_EVENT_FLAGS(0)), space(KEYEVENTF_KEYUP)]);
@@ -322,15 +328,7 @@ pub fn watch(period: Option<Duration>, ready: impl FnOnce(Stop), mut on: impl Fn
     Ok(())
 }
 
-unsafe extern "system" fn active(
-    _: HWINEVENTHOOK,
-    _: u32,
-    _: windows::Win32::Foundation::HWND,
-    _: i32,
-    _: i32,
-    _: u32,
-    _: u32,
-) {
+unsafe extern "system" fn active(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
     // SAFETY: un message déposé à ce fil, celui de `watch`.
     let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), ORDER, WPARAM(0), LPARAM(0)) };
 }
@@ -359,6 +357,29 @@ mod tests {
         assert_eq!(second.apply(on), Some(on));
         drop(second);
         assert_eq!(first.apply(on), Some(on), "rendu à la fin");
+    }
+
+    #[test]
+    fn a_new_active_application_is_looked_at_twice_and_then_nothing_runs() {
+        let (stops, stop) = channel();
+        let (calls, called) = channel();
+        let thread = std::thread::spawn(move || {
+            watch(None, |stop| stops.send(stop).unwrap(), || calls.send(Instant::now()).unwrap())
+        });
+        let stop = stop.recv().unwrap();
+        let next = || called.recv_timeout(Duration::from_millis(400));
+        next().unwrap();
+        // L'application active de ce PC peut changer pendant l'essai : il est alors refait.
+        let exact = (0..10).any(|_| {
+            while next().is_ok() {}
+            // SAFETY: un message déposé, sans pointeur, au fil ci-dessus.
+            unsafe { PostThreadMessageW(stop.0, ORDER, WPARAM(0), LPARAM(0)) }.unwrap();
+            let (Ok(first), Ok(second), Err(_)) = (next(), next(), next()) else { return false };
+            second - first >= Duration::from_millis(80)
+        });
+        stop.stop();
+        thread.join().unwrap().unwrap();
+        assert!(exact);
     }
 
     #[test]

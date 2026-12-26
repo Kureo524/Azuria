@@ -293,7 +293,8 @@ Limites :
 - **le crochet n'a été essayé qu'en CI, jamais avec Vanguard** : réserve R6, avec le propriétaire ;
 - dans une fenêtre ouverte en administrateur, le crochet ne voit rien : la touche Windows y ouvre le menu Démarrer.
   Ctrl+Alt+Espace y marche ;
-- AltGr+Espace n'est pas rendu à une application ouverte en administrateur : Windows refuse d'y taper ;
+- AltGr+Espace n'est pas rendu en plein écran (un jeu ne reçoit aucune touche simulée), ni à une application ouverte en
+  administrateur : Windows refuse d'y taper ;
 - un jeu lancé en arrière-plan est vu en une seconde au plus : il peut côtoyer le crochet ce temps-là. Le client Riot démarre
   bien avant ses jeux ;
 - la configuration est lue au lancement : relancer Azuria après l'avoir changée.

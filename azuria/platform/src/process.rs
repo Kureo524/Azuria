@@ -157,13 +157,16 @@ impl Running {
     /// `None` : Windows n'a pas donné la liste entière.
     pub fn refresh(&mut self) -> Option<&[(u32, String)]> {
         let ids = ids();
-        if !self.read.is_some_and(|at| at.elapsed() < REREAD) || self.names.is_none() || ids.as_ref() != Some(&self.ids)
-        {
+        if self.stale(ids.as_deref()) {
             self.names = names();
             self.read = Some(Instant::now());
             self.ids = ids.unwrap_or_default();
         }
         self.names.as_deref()
+    }
+
+    fn stale(&self, ids: Option<&[u32]>) -> bool {
+        self.names.is_none() || ids != Some(&self.ids) || self.read.is_none_or(|at| at.elapsed() >= REREAD)
     }
 }
 
@@ -311,10 +314,11 @@ mod tests {
         assert_eq!(has(&mut running, id), None);
 
         // Un numéro peut être redonné : au bout d'un moment, les noms sont relus même si la liste n'a pas bougé.
-        let old = Instant::now().checked_sub(super::REREAD).unwrap();
-        running.names = Some(vec![(std::process::id(), "autre.exe".into())]);
-        running.read = Some(old);
-        assert_ne!(has(&mut running, std::process::id()).as_deref(), Some("autre.exe"));
+        let ids = running.ids.clone();
+        assert!(!running.stale(Some(&ids)));
+        assert!(running.stale(Some(&ids[1..])) && running.stale(None));
+        running.read = Instant::now().checked_sub(super::REREAD);
+        assert!(running.stale(Some(&ids)));
     }
 
     #[test]

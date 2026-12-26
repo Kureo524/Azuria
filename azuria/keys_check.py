@@ -68,11 +68,27 @@ def program(window):
 
 
 def activate(window):
-    # Une touche Alt tapée autorise un programme d'arrière-plan à changer la fenêtre active.
-    user.keybd_event(0x12, 0, 0, 0)
-    user.SetForegroundWindow(C.c_void_p(window))
-    user.keybd_event(0x12, 0, 2, 0)
-    return wait(2, lambda: user.GetForegroundWindow() == window) is not None
+    """Donne le clavier à cette fenêtre. Windows le refuse parfois à un programme d'arrière-plan : une touche Alt tapée l'y
+    autorise ; sinon, un vrai clic dedans."""
+    active = lambda: user.GetForegroundWindow() == window
+    for _ in range(3):
+        user.keybd_event(0x12, 0, 0, 0)
+        user.SetForegroundWindow(C.c_void_p(window))
+        user.keybd_event(0x12, 0, 2, 0)
+        if wait(1, active) is not None:
+            return True
+    place, mouse = W.RECT(), W.POINT()
+    user.GetWindowRect(C.c_void_p(window), C.byref(place))
+    user.GetCursorPos(C.byref(mouse))
+    user.SetWindowPos(C.c_void_p(window), C.c_void_p(-1), 0, 0, 0, 0, 0x13)
+    user.SetCursorPos((place.left + place.right) // 2, (place.top + place.bottom) // 2)
+    user.mouse_event(2, 0, 0, 0, 0)
+    user.mouse_event(4, 0, 0, 0, 0)
+    done = wait(1, active) is not None
+    user.SetCursorPos(mouse.x, mouse.y)
+    if not done:
+        print("   fenêtre active :", program(user.GetForegroundWindow()))
+    return done
 
 
 def window_of(name, within=8):
@@ -322,12 +338,6 @@ class Check:
     def windows_key(self):
         if not self.options.hook:
             return
-        with Field() as field:  # témoin : sans Azuria, la même touche ouvre bien le menu, et on le voit
-            press(WIN)
-            witness = wait(4, self.start_menu)
-            press(ESCAPE)
-            wait(3, lambda: not self.start_menu())
-            self.say("témoin, sans Azuria : la touche Windows ouvre le menu Démarrer", witness is not None, f"{witness} ms")
         self.start({"windowsKey": True})
         self.say("touche Windows demandée : crochet posé", wait(4, self.hooked) is not None)
 
@@ -359,7 +369,7 @@ class Check:
         owner = W.DWORD()
         user.GetWindowThreadProcessId(C.c_void_p(old), C.byref(owner))
         session.kill(owner.value)
-        if wait(15, lambda: session.bars() and session.bars()[0] != old) is None:
+        if wait(15, lambda: next(iter(session.bars()), old) != old) is None:
             os.startfile("explorer.exe")
         session.steady(30, session.hidden, 1)
         with Field() as field:
@@ -371,6 +381,13 @@ class Check:
         self.say("Explorateur redémarré : les deux touches marchent encore", heard == (1, 1), heard)
         code = self.quit()
         self.say("fermeture : crochet retiré, touches libres", code == 0 and not self.hooked() and not held(), held())
+        # En dernier : Échap, qui referme le menu, reste parfois notée enfoncée par Windows.
+        with Field() as field:  # témoin : sans Azuria, la même touche ouvre bien le menu, et on le voit
+            press(WIN)
+            witness = wait(4, self.start_menu)
+            press(ESCAPE)
+            wait(3, lambda: not self.start_menu())
+            self.say("témoin, sans Azuria : la touche Windows ouvre le menu Démarrer", witness is not None, f"{witness} ms")
 
 
 def screen_size():
