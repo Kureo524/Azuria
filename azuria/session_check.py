@@ -553,6 +553,8 @@ def main():
             check.run(check.recovery)
     check.log.seek(0)
     print("--- messages d'Azuria\n" + check.log.read().decode("utf-8", "replace"))
+    check.log.close()
+    os.remove(check.log.name)
     print(f"{len(check.failed)} en échec", *check.failed, sep="\n  ")
     return int(bool(check.failed))
 

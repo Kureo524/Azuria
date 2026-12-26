@@ -277,19 +277,23 @@ Règles, dans `config.json` : `full` (les deux), `shortcut` (pas de crochet), `o
   VALORANT tourne ; `off` pendant la partie. En cas de désaccord, la plus discrète l'emporte. Une valeur mal écrite vaut `off`.
 
 **AltGr + Espace** vaut Ctrl+Alt+Espace pour Windows : « { » puis Espace, tapés vite sur un clavier français, demanderaient le
-lanceur. Azuria l'ignore quand AltGr est enfoncée.
+lanceur. Azuria l'ignore quand AltGr est enfoncée, et rend cet Espace à l'application (« _ » du bépo, espace insécable d'autres
+claviers).
 
 Surveillance : sans crochet ni règle de jeu, rien n'est regardé en dehors des changements d'application active. Sinon, un coup
 d'œil par seconde à la liste des numéros de programmes (0,01 ms), et les noms (4 ms) seulement si elle a changé. Mesuré le
-26 décembre 2026, avec une règle de jeu : 0,05 % d'un cœur en moyenne sur 30 s.
+26 décembre 2026, avec une règle de jeu : 0,05 % d'un cœur en moyenne sur 30 s au calme ; 0,19 % quand des programmes démarrent
+un quart du temps. Sans crochet ni règle : 0,006 %.
 
-`keys_check.py` envoie de vraies touches et vérifie tout cela ; il refuse `--hook` si un anti-triche tourne.
+`keys_check.py` envoie de vraies touches : raccourci, AltGr, règles, plein écran, touches Windows gauche et droite, Win+R, faux
+programmes de Riot, Explorateur redémarré. Il refuse `--hook` si un anti-triche tourne.
 
 Limites :
 
 - **le crochet n'a été essayé qu'en CI, jamais avec Vanguard** : réserve R6, avec le propriétaire ;
 - dans une fenêtre ouverte en administrateur, le crochet ne voit rien : la touche Windows y ouvre le menu Démarrer.
   Ctrl+Alt+Espace y marche ;
+- AltGr+Espace n'est pas rendu à une application ouverte en administrateur : Windows refuse d'y taper ;
 - un jeu lancé en arrière-plan est vu en une seconde au plus : il peut côtoyer le crochet ce temps-là. Le client Riot démarre
   bien avant ses jeux ;
 - la configuration est lue au lancement : relancer Azuria après l'avoir changée.

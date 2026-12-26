@@ -92,6 +92,8 @@ def window_of(name, within=8):
 class Field:
     """Un champ de texte à nous, actif, où tombent les touches du banc. En disposition française, pour ce fil seulement : AltGr
     n'existe pas sur un clavier américain, celui des machines de CI."""
+    got = 0
+
     def __enter__(self):
         self.layout = user.GetKeyboardLayout(0)
         self.french = user.LoadKeyboardLayoutW("0000040C", 0)
@@ -106,10 +108,24 @@ class Field:
         user.DestroyWindow(C.c_void_p(self.window))
         user.ActivateKeyboardLayout(C.c_void_p(self.layout), 0)
 
+    def spaces(self):
+        """AltGr + Espace : combien d'appuis sur Espace arrivent au champ."""
+        self.pump(0.05)
+        self.got = 0
+        for key in (CTRL, ALTGR):
+            send(key)
+        press(SPACE)
+        self.pump(0.1)
+        for key in (ALTGR, CTRL):
+            send(key, up=True)
+        self.pump(0.05)
+        return self.got
+
     def pump(self, during=0.15):
         message, begun = W.MSG(), time.perf_counter()
         while time.perf_counter() - begun < during:
             while user.PeekMessageW(C.byref(message), None, 0, 0, 1):
+                self.got += message.message in (0x100, 0x104) and message.wParam == SPACE
                 user.TranslateMessage(C.byref(message))
                 user.DispatchMessageW(C.byref(message))
             time.sleep(0.003)
@@ -149,12 +165,12 @@ class Check:
             os.makedirs(os.path.dirname(self.config), exist_ok=True)
             with open(self.config, "w", encoding="utf-8") as file:
                 json.dump({"schemaVersion": 1, "keys": keys}, file)
+        if self.process:
+            self.log.close()
         self.log = open(os.path.join(self.work, f"azuria-{time.time_ns()}.log"), "w+b")
         self.process = subprocess.Popen([self.azuria], stderr=self.log)
-        # Prête : son raccourci est pris, ou elle dit qu'il ne l'est pas.
-        ready = wait(15, lambda: not self.free() or "Ctrl+Alt+Espace est pris" in self.text())
-        session.steady(5, session.hidden)
-        return ready
+        # Le clavier vient après les barres. Pas de question avant : la poser prend le raccourci un instant.
+        session.steady(15, session.hidden, 0.5)
 
     def text(self):
         with open(self.log.name, encoding="utf-8", errors="replace") as file:
@@ -220,6 +236,10 @@ class Check:
             with_azuria = [field.type_brace() for _ in range(5)]
             got = self.text().count(SHORTCUT) - before
             self.say("AltGr + { puis Espace : pas une demande", got == 0, f"{got} demandes, écrit {with_azuria[0]!r}")
+            spaces = [field.spaces() for _ in range(5)]
+            press(CTRL, ALT, SPACE)
+            again = self.asked(SHORTCUT, before + 1) - before
+            self.say("AltGr + Espace : arrive à l'application, et le raccourci marche encore", spaces == [1] * 5 and again == 1, f"{spaces}, {again}")
             code = self.quit()
             self.say("fermeture : raccourci rendu", code == 0 and self.free(), code)
             without = field.type_brace()
@@ -334,6 +354,21 @@ class Check:
             back = wait(4, self.hooked)
             self.say(f"{name} en arrière-plan : crochet retiré, puis remis", gone is not None and back is not None, f"{gone} ms, {back} ms")
         self.fullscreen()
+        # Un Explorateur neuf : ni le raccourci ni le crochet ne viennent de lui.
+        old = session.bars()[0]
+        owner = W.DWORD()
+        user.GetWindowThreadProcessId(C.c_void_p(old), C.byref(owner))
+        session.kill(owner.value)
+        if wait(15, lambda: session.bars() and session.bars()[0] != old) is None:
+            os.startfile("explorer.exe")
+        session.steady(30, session.hidden, 1)
+        with Field() as field:
+            shortcuts, keys = self.text().count(SHORTCUT), self.text().count(WINDOWS_KEY)
+            press(CTRL, ALT, SPACE)
+            press(WIN)
+            field.pump(0.3)
+            heard = self.asked(SHORTCUT, shortcuts + 1) - shortcuts, self.asked(WINDOWS_KEY, keys + 1) - keys
+        self.say("Explorateur redémarré : les deux touches marchent encore", heard == (1, 1), heard)
         code = self.quit()
         self.say("fermeture : crochet retiré, touches libres", code == 0 and not self.hooked() and not held(), held())
 
@@ -390,6 +425,8 @@ def main():
             check.quit()
         if os.path.exists(check.config):
             os.remove(check.config)
+        if check.process:
+            check.log.close()
         shutil.rmtree(check.work, ignore_errors=True)
     print(f"{len(check.failed)} en échec", *check.failed, sep="\n  ")
     return int(bool(check.failed))

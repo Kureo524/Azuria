@@ -13,7 +13,7 @@ pas. Elle se ferme avec une preuve archivée, citée ici.
 | R6 | Touche Windows seule : option, désactivée par défaut | M1 | League of Legends et Valorant joués avec Vanguard actif ; le défaut reste une décision du propriétaire |
 | R7 | Essais de session : verrouillage, UAC, veille, deux écrans | M1 | journaux archivés |
 | R8 | Nouveau PC à 16 Go, Windows 11 | fin de M1 | mesures refaites dessus |
-| R9 | Surveillance des règles de touches : jusqu'à 0,5 % d'un cœur, cinq fois le budget | M1 | **fermée au lot 1.6** : 0,05 % d'un cœur en moyenne sur 30 s (`azuria/keys_check.py`, `idle`) ; les noms des programmes ne sont lus que si leur liste change |
+| R9 | Surveillance des règles de touches : jusqu'à 0,5 % d'un cœur, cinq fois le budget | M1 | **fermée au lot 1.6** : 0,05 % d'un cœur en moyenne sur 30 s au calme (`azuria/keys_check.py`, `idle`), 0,006 % sans crochet ni règle de jeu ; la mesure du passage M1 vers M2 (5 × 120 s) reste à faire sur la session complète ; les noms des programmes ne sont lus que si leur liste change |
 | R10 | Glisser depuis l'Explorateur **à la main** : critère de validation de l'Overview | M4, rejoué en M2 | `explorateur-main-reelle.json` archivé, quatre contrôles verts |
 | R11 | Fenêtres : bouton « Fermer » atteignable, mesure après la dernière convergence, fenêtre immobile bien classée | M2 | trois tests |
 | R12 | Licence du dépôt et notices des composants livrés | avant toute release | décision du propriétaire |

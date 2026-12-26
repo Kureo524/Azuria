@@ -134,7 +134,15 @@ impl Config {
                         "« keys.{name} » doit contenir des règles entre {{ et }}, comme {{ \"jeu.exe\": \"off\" }} : ignoré pour \
                          l'instant"
                     )),
-                    Some(rules) => found.extend(rules.iter().flat_map(|(program, value)| rule(name, program, value))),
+                    Some(rules) => {
+                        found.extend(rules.iter().flat_map(|(program, value)| rule(name, program, value)));
+                        let names: Vec<String> = rules.keys().map(|program| program.to_lowercase()).collect();
+                        for (_, program) in names.iter().enumerate().filter(|(i, program)| names[..*i].contains(program)) {
+                            let program = program.escape_debug();
+                            found
+                                .push(format!("« keys.{name} » : {program} a deux règles, la plus discrète est suivie"));
+                        }
+                    }
                 },
                 _ => found.push(unknown("keys.", name, &["windowsKey", "apps", "games"])),
             }
@@ -157,7 +165,7 @@ fn rule(group: &str, program: &str, value: &Value) -> Vec<String> {
     if group == "games" && reach(value) == Some(Reach::Full) {
         found.push(format!("{place} : \"full\" ne change rien pour un jeu"));
     }
-    if !program.to_lowercase().ends_with(".exe") || program.contains(['/', '\\']) {
+    if !program.to_lowercase().ends_with(".exe") || program.contains(['/', '\\', '*', '?']) {
         found.push(format!("{place} n'est pas un nom de programme comme \"jeu.exe\" : cette règle ne servira jamais"));
     }
     found
@@ -357,10 +365,10 @@ mod tests {
         assert_eq!(read.warnings.len(), 1, "{:?}", read.warnings);
         assert!(read.warnings[0].contains("keys.games.autre.exe"), "{:?}", read.warnings);
 
-        let text =
-            r#"{"schemaVersion": 1, "keys": {"apps": [], "games": {"C:\\jeu.exe": "off", "jeu": "full"}, "Apps": 1}}"#;
+        let text = r#"{"schemaVersion": 1, "keys": {"apps": [], "games": {"C:\\jeu.exe": "off", "jeu": "full", "*.exe": "off",
+            "a.exe": "off", "A.exe": "shortcut"}, "Apps": 1}}"#;
         let read = Config::parse(text).unwrap();
-        assert_eq!(read.warnings.len(), 5, "{:?}", read.warnings);
+        assert_eq!(read.warnings.len(), 7, "{:?}", read.warnings);
         assert!(read.warnings.iter().any(|w| w.contains("vouliez-vous dire « keys.apps »")), "{:?}", read.warnings);
         assert_eq!(Config::default().key_rules(), Rules::default());
     }

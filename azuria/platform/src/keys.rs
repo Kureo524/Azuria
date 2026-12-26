@@ -137,7 +137,8 @@ fn serve(inbox: &Receiver<(State, Sender<State>)>, filter: Filter, resting: fn()
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
         match message.message {
             // AltGr vaut Ctrl+Alt pour Windows : « { » puis Espace, tapés vite, demanderaient le lanceur.
-            WM_HOTKEY if !pressed(VK_RMENU.0) => asked(Asked::Shortcut),
+            WM_HOTKEY if pressed(VK_RMENU.0) => held.give_space_back(),
+            WM_HOTKEY => asked(Asked::Shortcut),
             ALONE => asked(Asked::WindowsKey),
             ORDER => {
                 for (wanted, reply) in inbox.try_iter() {
@@ -170,6 +171,15 @@ impl Held {
                 UnregisterHotKey(None, 1).is_err()
             }
         };
+    }
+
+    /// Windows a déjà retiré cet Espace à l'application, or AltGr+Espace y écrit parfois quelque chose (le « _ » du bépo). Il est
+    /// retapé, raccourci lâché le temps de l'envoi. Refusé par Windows si l'application est en administrateur.
+    fn give_space_back(&mut self) {
+        self.set_shortcut(false);
+        let space = |flags| input(VK_SPACE, 0x39, flags);
+        send(&[space(KEYBD_EVENT_FLAGS(0)), space(KEYEVENTF_KEYUP)]);
+        self.set_shortcut(true);
     }
 
     fn set_hook(&mut self, wanted: bool, resting: fn() -> bool) {
@@ -222,21 +232,26 @@ unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 /// Relâche la touche Windows après une touche sans effet. Faux si Windows a refusé : le vrai relâchement doit alors passer, pour
 /// qu'elle ne reste jamais enfoncée.
 fn release(key: &KBDLLHOOKSTRUCT) -> bool {
-    let event = |key: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: OURS } },
-    };
     let up = KEYEVENTF_KEYUP;
     // Le code matériel de la vraie touche : un bureau à distance ou une machine virtuelle ne lit que lui.
-    let real = event(VIRTUAL_KEY(key.vkCode as u16), key.scanCode as u16, up | KEYEVENTF_EXTENDEDKEY);
-    let events = [event(NOTHING, 0, KEYBD_EVENT_FLAGS(0)), event(NOTHING, 0, up), real];
-    // SAFETY: tableau à nous, de la taille annoncée.
-    let sent = unsafe { SendInput(&events, size_of::<INPUT>() as i32) };
+    let real = input(VIRTUAL_KEY(key.vkCode as u16), key.scanCode as u16, up | KEYEVENTF_EXTENDEDKEY);
+    let events = [input(NOTHING, 0, KEYBD_EVENT_FLAGS(0)), input(NOTHING, 0, up), real];
+    let sent = send(&events);
     if sent == 1 {
-        // SAFETY: de même : la touche sans effet ne reste pas enfoncée.
-        unsafe { SendInput(&events[1..2], size_of::<INPUT>() as i32) };
+        send(&events[1..2]); // la touche sans effet ne reste pas enfoncée
     }
     sent == 3
+}
+
+/// Un événement signé d'Azuria.
+fn input(key: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    let ki = KEYBDINPUT { wVk: key, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: OURS };
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }
+}
+
+fn send(events: &[INPUT]) -> u32 {
+    // SAFETY: tableau à nous, de la taille annoncée.
+    unsafe { SendInput(events, size_of::<INPUT>() as i32) }
 }
 
 /// De quoi arrêter [`watch`] depuis un autre fil.
@@ -249,6 +264,9 @@ impl Stop {
         let _ = unsafe { PostThreadMessageW(self.0, WM_QUIT, WPARAM(0), LPARAM(0)) };
     }
 }
+
+/// L'annonce d'une nouvelle application active arrive parfois avant que Windows ne la donne : second coup d'œil ensuite.
+const AGAIN: u32 = 100;
 
 /// Appelle `on` une fois, puis à chaque changement d'application active, et tous les `period` s'il y en a une. Ce fil est à elle
 /// seule. `ready` reçoit de quoi arrêter, avant le premier appel.
@@ -276,10 +294,23 @@ pub fn watch(period: Option<Duration>, ready: impl FnOnce(Stop), mut on: impl Fn
     // SAFETY: lecture sans précondition.
     ready(Stop(unsafe { GetCurrentThreadId() }));
     on();
+    let mut again = 0;
     // SAFETY: messages de ce fil, qui n'a pas de fenêtre.
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
         match message.message {
-            ORDER | WM_TIMER => on(),
+            ORDER => {
+                on();
+                // SAFETY: minuterie de ce fil ; la même, encore armée, repart de zéro.
+                again = unsafe { SetTimer(None, again, AGAIN, None) };
+            }
+            WM_TIMER => {
+                if message.wParam.0 == again {
+                    // SAFETY: minuterie de ce fil : un seul coup.
+                    let _ = unsafe { KillTimer(None, again) };
+                    again = 0;
+                }
+                on();
+            }
             // SAFETY: message reçu ci-dessus.
             _ => _ = unsafe { DispatchMessageW(&message) },
         }
