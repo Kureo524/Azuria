@@ -4,8 +4,8 @@ Environnement de bureau pour Windows 11 : interface Qt Quick, cœur Rust, pont C
 `Documentation/ADR/0001-stack-interface.md`, le plan dans `Documentation/M0/PLAN_M1_M2.md`. Les prototypes M0
 (`prototypes/v3-*`) ne sont pas recopiés : leur logique pure et leurs tests sont repris, le reste est réécrit ici.
 
-État : lots 1.1 à 1.5 et 1.8 du plan. `azuria.exe` pose le cadre de chaque écran, masque les barres des tâches de Windows
-et reste ouvert jusqu'à `--quit`. Aucun panneau ne s'ouvre encore (lot 1.7).
+État : lots 1.1 à 1.6 et 1.8 du plan. `azuria.exe` pose le cadre de chaque écran, masque les barres des tâches de Windows
+et reste ouvert jusqu'à `--quit`. Ctrl+Alt+Espace est entendu, mais aucun panneau ne s'ouvre encore (lot 1.7).
 
 **Barres des tâches introuvables ?** Double-cliquer `azuria-recovery.exe`, à côté d'`azuria.exe`, ou taper
 Ctrl+Alt+Maj+Retour arrière.
@@ -56,6 +56,7 @@ Copier `local.env.example` (racine du dépôt) en `local.env` et y mettre `QT_RO
 | `python licences.py dist\azuria --crt <runtime MSVC> --out LICENCES.md` | inventaire des licences (appelé par `package.ps1`) ; échoue sur une licence, un module Qt ou un fichier inconnu |
 | `cargo test --locked -p azuria-core -p azuria-platform -p azuria-recovery` | tests sans Qt |
 | `python session_check.py dist\azuria` | joue la vraie session (voir « Session ») : les barres clignotent deux minutes |
+| `python keys_check.py dist\azuria` | joue le vrai clavier (voir « Touches »), session inoccupée ; `--hook` : machine jetable seulement |
 
 Pour `cargo test --workspace` ou `cargo clippy --workspace` (le pont compile du C++) : lancer depuis une invite
 Visual Studio (`VsDevCmd.bat -vcvars_ver=14.44`), avec `QMAKE` et `%QT_ROOT%\bin` dans le `PATH`.
@@ -247,7 +248,56 @@ Limites :
 - le second gardien sort du groupe de processus (« job ») d'où Azuria est lancée, si ce groupe le permet ; sinon, arrêter ce
   groupe arrête les trois ;
 - non essayés, faute de quelqu'un pour rouvrir la session : vraie fermeture de session, verrouillage, veille, fenêtre UAC ;
-- la touche Windows ouvre toujours le menu Démarrer ; Win+T et Win+B donnent le clavier à la barre cachée (lot 1.6).
+- Win+T et Win+B donnent le clavier à la barre cachée : ils restent ceux de Windows, comme toutes les combinaisons.
+
+## Touches (lot 1.6)
+
+| Touche | Moyen | Quand |
+|---|---|---|
+| **Ctrl+Alt+Espace** | demandée à Windows (`RegisterHotKey`) : rien n'est écouté | toujours, sauf dans une application réglée sur `off` |
+| **Windows seule** | crochet clavier (`WH_KEYBOARD_LL`), appelé dans notre processus | **option, désactivée par défaut** ; jamais dès que le client Riot tourne |
+
+Jusqu'au lot 1.7, demander le lanceur l'écrit seulement sur la sortie d'erreur.
+
+Le crochet ne lit que le code de la touche, n'enregistre rien, et ne retient qu'un événement : le relâchement de Windows
+seule. Win+E, Win+R, Win+Maj+S… passent sans être touchés. Il vit sur un fil prioritaire qui ne fait que cela, et Windows le
+retire si Azuria meurt. Dans le doute (programmes illisibles, application active inconnue), il n'est pas posé.
+
+Règles, dans `config.json` : `full` (les deux), `shortcut` (pas de crochet), `off` (rien).
+
+```json
+{ "schemaVersion": 1, "keys": { "windowsKey": true,
+    "apps":  { "mstsc.exe": "off", "vlc.exe": "full" },
+    "games": { "jeu.exe": "shortcut" } } }
+```
+
+- `apps` : pendant que l'application est active. Passe avant la règle du plein écran (`shortcut`).
+- `games` : tant que le programme tourne, même en arrière-plan.
+- Livrées avec Azuria, et impossibles à assouplir pour le crochet : `shortcut` dès que le client Riot, League of Legends ou
+  VALORANT tourne ; `off` pendant la partie. En cas de désaccord, la plus discrète l'emporte. Une valeur mal écrite vaut `off`.
+
+**AltGr + Espace** vaut Ctrl+Alt+Espace pour Windows : « { » puis Espace, tapés vite sur un clavier français, demanderaient le
+lanceur. Azuria l'ignore quand AltGr est enfoncée, et rend cet Espace à l'application (« _ » du bépo, espace insécable d'autres
+claviers).
+
+Surveillance : sans crochet ni règle de jeu, rien n'est regardé en dehors des changements d'application active. Sinon, un coup
+d'œil par seconde à la liste des numéros de programmes (0,01 ms), et les noms (4 ms) seulement si elle a changé. Mesuré le
+26 décembre 2026, avec une règle de jeu : 0,05 % d'un cœur en moyenne sur 30 s au calme ; 0,19 % quand des programmes démarrent
+un quart du temps. Sans crochet ni règle : 0,006 %.
+
+`keys_check.py` envoie de vraies touches : raccourci, AltGr, règles, plein écran, touches Windows gauche et droite, Win+R, faux
+programmes de Riot, Explorateur redémarré. Il refuse `--hook` si un anti-triche tourne.
+
+Limites :
+
+- **le crochet n'a été essayé qu'en CI, jamais avec Vanguard** : réserve R6, avec le propriétaire ;
+- dans une fenêtre ouverte en administrateur, le crochet ne voit rien : la touche Windows y ouvre le menu Démarrer.
+  Ctrl+Alt+Espace y marche ;
+- AltGr+Espace n'est pas rendu en plein écran (un jeu ne reçoit aucune touche simulée), ni à une application ouverte en
+  administrateur : Windows refuse d'y taper ;
+- un jeu lancé en arrière-plan est vu en une seconde au plus : il peut côtoyer le crochet ce temps-là. Le client Riot démarre
+  bien avant ses jeux ;
+- la configuration est lue au lancement : relancer Azuria après l'avoir changée.
 
 ## Configuration
 
@@ -256,6 +306,8 @@ Limites :
 ```json
 { "schemaVersion": 1, "keys": { "windowsKey": false } }
 ```
+
+Règles par application et par jeu : voir « Touches ».
 
 | Fichier | Ce que fait Azuria |
 |---|---|
@@ -281,6 +333,7 @@ part de visible : leur affichage est la réserve R13 (`Documentation/BACKLOG.md`
 | Azuria package | Windows Server 2022, Qt 6.10.3 | tests et lint de tout l'espace de travail (avec et sans `selftest`), paquet Release, inventaire des licences, autotest du pont E1 à E5 en profil Release (artefact `azuria-bridge-test`) |
 | Azuria on another machine | Windows Server 2025, chemin réduit à Windows | le paquet seul : autotest, version, lancement normal, aucun code de test dans le paquet, planche du design system (artefact `azuria-render`), `LICENCES.md` lisible |
 | Azuria session | Windows Server 2025 | `session_check.py` sur le paquet, 100 cycles, raccourci tapé et Explorateur redémarré |
+| Azuria keyboard | Windows Server 2025 | `keys_check.py --hook` sur le paquet : raccourci, règles, touche Windows, faux programmes de Riot |
 
 Les jobs tournent sur toutes les PR (pas de filtre de chemins), pour pouvoir devenir des checks requis.
 

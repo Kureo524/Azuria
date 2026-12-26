@@ -228,3 +228,18 @@ jobs:
           path: package
       - name: Real session, every way to end it
         run: python session_check.py ../package --cycles 100 --keyboard --explorer
+
+  # Le crochet clavier n'est essayé qu'ici : aucun anti-triche, et une machine jetée ensuite.
+  keyboard:
+    name: Azuria keyboard
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: azuria
+          path: package
+      - name: Real keys, with the Windows key hook
+        run: python keys_check.py ../package --hook --budget 0.5

@@ -1,15 +1,16 @@
 //! Les fenêtres visibles des applications : ce qu'il faut pour savoir si un écran est couvert. Lecture seule.
 
+use crate::screens;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumThreadWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT,
+    EnumThreadWindows, EnumWindows, FindWindowExW, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
-use windows::core::BOOL;
+use windows::core::{BOOL, w};
 
 /// Le bureau, les barres des tâches et les vues de l'Explorateur (Alt+Tab, vue des tâches) couvrent l'écran sans être
 /// des applications.
@@ -49,6 +50,50 @@ pub fn list() -> Vec<Window> {
 pub fn active_process() -> Option<u32> {
     // SAFETY: lecture sans précondition ; une fenêtre nulle ou disparue donne 0.
     Some(process(unsafe { GetForegroundWindow() })).filter(|p| *p != 0)
+}
+
+/// L'application active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Active {
+    /// Le programme tel que l'utilisateur le connaît : pour une console, celui qui y tourne.
+    pub process: u32,
+    /// Elle couvre tout son écran, comme un jeu ou une vidéo. Une fenêtre maximisée ordinaire ne compte pas : ses bordures
+    /// invisibles dépassent de l'écran.
+    pub fullscreen: bool,
+}
+
+pub fn active() -> Option<Active> {
+    // SAFETY: lectures d'état, entier et rectangle à nous. Une fenêtre nulle ou disparue laisse 0.
+    unsafe {
+        let window = GetForegroundWindow();
+        let class = class(window);
+        // Une application du Store est dans la fenêtre d'un autre programme, `ApplicationFrameHost.exe` : la sienne est dedans.
+        let inside = (class == "ApplicationFrameWindow")
+            .then(|| FindWindowExW(Some(window), None, w!("Windows.UI.Core.CoreWindow"), None).ok())
+            .flatten();
+        let (mut process, mut r) = (0, RECT::default());
+        GetWindowThreadProcessId(inside.unwrap_or(window), Some(&mut process));
+        if process == 0 {
+            return None;
+        }
+        let place = GetWindowRect(window, &mut r).is_ok().then_some((r.left, r.top, r.right, r.bottom));
+        let screen = screens::under(window).map(|screen| screen.bounds);
+        Some(Active { process, fullscreen: fullscreen(&class, place.zip(screen)) })
+    }
+}
+
+/// `place` : la fenêtre, puis son écran. Illisible : dans le doute, un jeu.
+fn fullscreen(class: &str, place: Option<(Edges, Edges)>) -> bool {
+    !SHELL.contains(&class) && place.is_none_or(|(window, screen)| covers(window, screen))
+}
+
+/// Gauche, haut, droite, bas.
+type Edges = (i32, i32, i32, i32);
+
+/// Cette fenêtre couvre-t-elle l'écran sans dépasser de tous les côtés ?
+fn covers(w: Edges, s: Edges) -> bool {
+    let beyond = w.0 < s.0 && w.1 < s.1 && w.2 > s.2 && w.3 > s.3;
+    !beyond && w.0 <= s.0 && w.1 <= s.1 && w.2 >= s.2 && w.3 >= s.3
 }
 
 /// Les barres des tâches de Windows : la principale, et celles des autres écrans.
@@ -150,7 +195,6 @@ mod tests {
     use super::*;
     use crate::testing::{Other, PLACE, window};
     use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
-    use windows::core::w;
 
     #[test]
     fn the_windows_of_other_programs_are_listed_but_not_those_of_the_shell() {
@@ -226,6 +270,19 @@ mod tests {
             host.wait().unwrap();
         }
         assert_eq!(found(&seen), [1, 1], "hôtes {ids:?} (finis : {ended:?}), consoles {seen:?}");
+    }
+
+    #[test]
+    fn a_game_covers_its_screen_but_a_maximized_window_goes_beyond() {
+        let screen = (-1920, -533, 0, 547);
+        assert!(covers(screen, screen));
+        assert!(covers((-1920, -533, 640, 547), screen), "sur deux écrans");
+        assert!(!covers((-1928, -541, 8, 555), screen), "maximisée, bordures invisibles");
+        assert!(!covers((-1920, -533, 0, 499), screen));
+        assert!(fullscreen("UnityWndClass", Some((screen, screen))));
+        assert!(!fullscreen("Progman", Some((screen, screen))), "le bureau n'est pas un jeu");
+        assert!(!fullscreen("MozillaWindowClass", Some(((0, 0, 9, 9), screen))));
+        assert!(fullscreen("MozillaWindowClass", None), "place illisible : dans le doute");
     }
 
     #[test]
