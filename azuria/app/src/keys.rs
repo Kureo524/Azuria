@@ -1,8 +1,8 @@
 //! Le clavier d'Azuria : Ctrl+Alt+Espace, et la touche Windows si l'utilisateur l'a demandée. Ce qui est écouté suit les
 //! programmes présents ; les règles sont dans le cœur.
 
-use azuria_core::keys::{Context, Reach, Rules, Verdict, WinKey};
-use azuria_platform::keys::{Asked, Filter, Keyboard, State, Stop, watch};
+use azuria_core::keys::{Context, Reach, Rules, Verdict, WinKey, resting};
+use azuria_platform::keys::{Asked, Key, Keyboard, RENEW, State, Stop, pressed, watch};
 use azuria_platform::process::Running;
 use azuria_platform::windows;
 use std::sync::mpsc::channel;
@@ -11,8 +11,6 @@ use std::time::{Duration, Instant};
 
 /// Un jeu qui démarre en arrière-plan ne change pas l'application active : il faut regarder. 0,01 ms par coup d'œil.
 const LOOK: Duration = Duration::from_secs(1);
-/// Le crochet est redemandé de temps en temps, pour être remplacé (voir la plateforme).
-const RENEW: Duration = Duration::from_secs(60);
 
 /// Le fil de surveillance ; il tient celui du clavier.
 pub struct Keys {
@@ -21,14 +19,28 @@ pub struct Keys {
 }
 
 impl Keys {
-    /// `asked` est appelé quand l'utilisateur demande le lanceur, sur le fil du clavier : il doit rendre la main aussitôt.
+    /// `asked` est appelé quand l'utilisateur demande le lanceur. Il a son propre fil : même lent, il ne retient pas la frappe.
     pub fn start(rules: Rules, asked: impl Fn(Asked) + Send + 'static) -> Result<Keys, String> {
+        let (asks, asking) = channel();
+        std::thread::Builder::new()
+            .name("demandes".into())
+            .spawn(move || asking.into_iter().for_each(asked))
+            .map_err(|e| e.to_string())?;
         let (ready, started) = channel();
         let work = move || {
-            let keyboard = Keyboard::start(Box::new(Key(WinKey::default())), asked).map_err(|e| e.to_string())?;
+            let mut key = WinKey::default();
+            let alone =
+                move |event: Key| matches!(key.on_key(event.code, event.down, event.ours, pressed), Verdict::Alone(_));
+            let keyboard = Keyboard::start(Box::new(alone), || resting(pressed), move |by| _ = asks.send(by))
+                .map_err(|e| e.to_string())?;
             let period = rules.need_running().then_some(LOOK);
-            let mut watched = Watched { rules, running: Running::default(), now: None };
-            watch(period, |stop| _ = ready.send(stop), || watched.look(&keyboard)).map_err(|e| e.to_string())
+            let mut watched = Watched { rules, running: Running::default(), last: None, placed: State::default() };
+            let done = watch(period, |stop| _ = ready.send(stop), || watched.look(&keyboard));
+            drop(keyboard); // attend que tout soit rendu
+            if watched.placed.hook {
+                say!("azuria: crochet clavier retiré");
+            }
+            done.map_err(|e| e.to_string())
         };
         let thread = std::thread::Builder::new().name("touches".into()).spawn(work).map_err(|e| e.to_string())?;
         match started.recv() {
@@ -48,79 +60,35 @@ fn joined(thread: JoinHandle<Result<(), String>>) -> Result<(), String> {
     thread.join().unwrap_or_else(|_| Err("panique du fil des touches".into()))
 }
 
-/// La logique du cœur, telle que la plateforme l'attend.
-struct Key(WinKey);
-
-impl Filter for Key {
-    fn resume(&mut self, pressed: &dyn Fn(u16) -> bool) {
-        self.0 = WinKey::resume(pressed);
-    }
-
-    fn idle(&self) -> bool {
-        self.0.idle()
-    }
-
-    fn on_key(&mut self, key: u16, down: bool, ours: bool) -> Option<u16> {
-        match self.0.on_key(key, down, ours) {
-            Verdict::Alone(key) => Some(key),
-            Verdict::Pass => None,
-        }
-    }
-}
-
-/// Ce qui a été demandé au clavier, et ce qui est en place.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Placed {
-    reach: Reach,
-    state: Option<State>,
-    at: Instant,
-}
-
 struct Watched {
     rules: Rules,
     running: Running,
-    now: Option<Placed>,
+    /// Dernier ordre : ce qui était voulu, la réponse, et quand.
+    last: Option<(State, Option<State>, Instant)>,
+    /// Ce qui est en place, d'après la dernière réponse.
+    placed: State,
 }
 
 impl Watched {
     fn look(&mut self, keyboard: &Keyboard) {
         let active = windows::active();
-        let programs = self.running.refresh();
-        let name = |id| programs?.iter().find(|(process, _)| *process == id).map(|(_, name)| name.as_str());
-        let names: Option<Vec<String>> =
-            self.rules.need_running().then(|| Some(programs?.iter().map(|(_, name)| name.clone()).collect())).flatten();
-        let reach = self.rules.decide(&Context {
+        let running = self.running.refresh();
+        let name = |id| running?.iter().find(|(process, _)| *process == id).map(|(_, name)| name.as_str());
+        let wanted = wanted(self.rules.decide(&Context {
             active: active.and_then(|active| name(active.process)),
             fullscreen: active.is_some_and(|active| active.fullscreen),
-            running: names.as_deref(),
-        });
-        let wanted = wanted(reach);
-        // Déjà en place. Le crochet est quand même redemandé de temps en temps, et ce qui a manqué est retenté.
-        if self.now.is_some_and(|now| {
-            now.reach == reach && now.state == Some(wanted) && (!wanted.hook || now.at.elapsed() < RENEW)
-        }) {
+            running,
+        }));
+        // Déjà en place. Le crochet est quand même redemandé de temps en temps, pour être remplacé.
+        let settled = |at: Instant| !wanted.hook || at.elapsed() < RENEW;
+        if self.last.is_some_and(|(before, answer, at)| before == wanted && answer == Some(wanted) && settled(at)) {
             return;
         }
-        let state = keyboard.apply(wanted);
-        let before = self.now.replace(Placed { reach, state, at: Instant::now() });
-        self.tell(before, wanted, state);
-    }
-
-    /// Le crochet se dit toujours, pour le journal des essais avec les jeux ; le reste, seulement en cas de problème.
-    fn tell(&self, before: Option<Placed>, wanted: State, state: Option<State>) {
-        let hook = |state: Option<State>| state.is_some_and(|state| state.hook);
-        let was = before.and_then(|before| before.state);
-        if hook(state) != hook(was) {
-            eprintln!("azuria: crochet clavier {}", if hook(state) { "posé" } else { "retiré" });
-        }
-        if state != Some(wanted) && before.is_none_or(|before| before.state != state) {
-            let missing = match state {
-                None => "le clavier ne répond pas",
-                Some(state) if wanted.shortcut && !state.shortcut => "Ctrl+Alt+Espace est pris par un autre programme",
-                Some(_) => "touche Windows impossible à suivre",
-            };
-            eprintln!("azuria: {missing} ; nouvel essai au prochain changement d'application");
-        }
+        let answer = keyboard.apply(wanted);
+        let told = messages(self.last.map(|(wanted, answer, _)| (wanted, answer)), self.placed, wanted, answer);
+        told.iter().for_each(|line| say!("azuria: {line}"));
+        self.placed = answer.unwrap_or(self.placed);
+        self.last = Some((wanted, answer, Instant::now()));
     }
 }
 
@@ -128,26 +96,79 @@ fn wanted(reach: Reach) -> State {
     State { shortcut: reach != Reach::Off, hook: reach == Reach::Full }
 }
 
+/// Ce qu'il faut dire. Le crochet se dit toujours, et seulement une fois confirmé : ces lignes servent de preuve dans les essais avec
+/// les jeux. Un problème se dit une fois, tant qu'il reste le même.
+fn messages(
+    last: Option<(State, Option<State>)>,
+    placed: State,
+    wanted: State,
+    answer: Option<State>,
+) -> Vec<&'static str> {
+    let mut lines = Vec::new();
+    if let Some(now) = answer
+        && now.hook != placed.hook
+    {
+        lines.push(if now.hook { "crochet clavier posé" } else { "crochet clavier retiré" });
+    }
+    if last == Some((wanted, answer)) {
+        return lines;
+    }
+    match answer {
+        None => lines.push("le clavier ne répond pas : son état est inconnu, nouvel essai"),
+        Some(now) => {
+            if wanted.shortcut && !now.shortcut {
+                lines.push("Ctrl+Alt+Espace est pris par un autre programme, nouvel essai plus tard");
+            }
+            if wanted.hook && !now.hook {
+                lines.push("crochet clavier refusé par Windows, nouvel essai plus tard");
+            }
+            if !wanted.hook && now.hook {
+                lines.push("crochet clavier TOUJOURS EN PLACE : Windows a refusé de le retirer, nouvel essai");
+            }
+        }
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const fn state(shortcut: bool, hook: bool) -> State {
+        State { shortcut, hook }
+    }
+    const FULL: State = state(true, true);
+    const SHORTCUT: State = state(true, false);
+
     #[test]
     fn the_hook_is_only_for_the_widest_reach() {
-        let state = |shortcut, hook| State { shortcut, hook };
-        assert_eq!(
-            [Reach::Full, Reach::Shortcut, Reach::Off].map(wanted),
-            [state(true, true), state(true, false), state(false, false)]
-        );
+        assert_eq!([Reach::Full, Reach::Shortcut, Reach::Off].map(wanted), [FULL, SHORTCUT, state(false, false)]);
     }
 
     #[test]
-    fn the_key_of_the_core_is_heard_by_the_platform() {
-        let mut key = Key(WinKey::default());
-        assert_eq!(key.on_key(0x5B, true, false), None);
-        assert!(!key.idle());
-        assert_eq!(key.on_key(0x5B, false, false), Some(0x5B));
-        key.resume(&|pressed| pressed == 0x41);
-        assert!(!key.idle());
+    fn the_hook_is_told_only_once_confirmed() {
+        let nothing = State::default();
+        assert_eq!(messages(None, nothing, FULL, Some(FULL)), ["crochet clavier posé"]);
+        assert!(messages(None, nothing, SHORTCUT, Some(SHORTCUT)).is_empty(), "rien à dire sans crochet");
+        // Un jeu arrive, et le clavier tarde : rien n'est affirmé avant sa réponse.
+        let silent = messages(Some((FULL, Some(FULL))), FULL, SHORTCUT, None);
+        assert_eq!(silent, ["le clavier ne répond pas : son état est inconnu, nouvel essai"]);
+        assert!(messages(Some((SHORTCUT, None)), FULL, SHORTCUT, None).is_empty(), "dit une fois");
+        let done = messages(Some((SHORTCUT, None)), FULL, SHORTCUT, Some(SHORTCUT));
+        assert_eq!(done, ["crochet clavier retiré"]);
+        // Windows refuse de le retirer.
+        let stuck = messages(Some((FULL, Some(FULL))), FULL, SHORTCUT, Some(FULL));
+        assert!(stuck.len() == 1 && stuck[0].contains("TOUJOURS EN PLACE"), "{stuck:?}");
+        assert_eq!(messages(Some((SHORTCUT, Some(FULL))), FULL, SHORTCUT, Some(SHORTCUT)), ["crochet clavier retiré"]);
+    }
+
+    #[test]
+    fn a_shortcut_taken_by_another_is_told_once() {
+        let none = State::default();
+        let told = messages(None, none, SHORTCUT, Some(none));
+        assert!(told.len() == 1 && told[0].starts_with("Ctrl+Alt+Espace est pris"), "{told:?}");
+        assert!(messages(Some((SHORTCUT, Some(none))), none, SHORTCUT, Some(none)).is_empty());
+        let told = messages(None, none, FULL, Some(SHORTCUT));
+        assert!(told.len() == 1 && told[0].contains("refusé"), "{told:?}");
     }
 }

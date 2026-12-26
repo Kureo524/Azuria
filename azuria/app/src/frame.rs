@@ -76,7 +76,7 @@ impl Desk {
         if event == Event::Screens {
             let now = screens::list().map(|found| found.into_iter().map(screen).collect()).unwrap_or_else(|error| {
                 // Les cadres en place restent ; Windows annonce la suite du changement.
-                eprintln!("azuria: écrans illisibles : {error}");
+                say!("azuria: écrans illisibles : {error}");
                 self.screens.clone()
             });
             self.rebuild(now);
@@ -86,7 +86,7 @@ impl Desk {
         for frame in self.frames.iter().filter(|frame| frame.visible == Some(true)) {
             for band in &frame.bands {
                 if let Err(error) = band.stay_above_taskbar() {
-                    eprintln!("azuria: cadre de {} : {error}", frame.screen);
+                    say!("azuria: cadre de {} : {error}", frame.screen);
                 }
             }
         }
@@ -120,7 +120,7 @@ impl Desk {
                 frame.visible = visible;
                 for band in &frame.bands {
                     if let Err(error) = band.show(over.is_empty()) {
-                        eprintln!("azuria: cadre de {} : {error}", screen.id);
+                        say!("azuria: cadre de {} : {error}", screen.id);
                     }
                 }
             }
@@ -140,7 +140,7 @@ impl Desk {
             match built {
                 Ok(bands) => self.frames.push(Placed { screen: screen.id.clone(), bands, visible: None }),
                 Err(error) => {
-                    eprintln!("azuria: cadre impossible sur {} : {error}", screen.id);
+                    say!("azuria: cadre impossible sur {} : {error}", screen.id);
                     self.screens.retain(|s| s.id != screen.id); // nouvel essai au prochain changement
                 }
             }

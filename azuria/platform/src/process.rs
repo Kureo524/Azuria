@@ -157,8 +157,8 @@ impl Running {
     /// `None` : Windows n'a pas donné la liste entière.
     pub fn refresh(&mut self) -> Option<&[(u32, String)]> {
         let ids = ids();
-        let fresh = self.read.is_some_and(|at| at.elapsed() < Duration::from_secs(60));
-        if !fresh || self.names.is_none() || ids.as_ref() != Some(&self.ids) {
+        if !self.read.is_some_and(|at| at.elapsed() < REREAD) || self.names.is_none() || ids.as_ref() != Some(&self.ids)
+        {
             self.names = names();
             self.read = Some(Instant::now());
             self.ids = ids.unwrap_or_default();
@@ -166,6 +166,8 @@ impl Running {
         self.names.as_deref()
     }
 }
+
+const REREAD: Duration = Duration::from_secs(60);
 
 fn ids() -> Option<Vec<u32>> {
     let mut ids = vec![0u32; 1024];
@@ -197,8 +199,13 @@ fn names() -> Option<Vec<(u32, String)>> {
             next = Process32NextW(snapshot, &mut entry);
         }
         let _ = CloseHandle(snapshot);
-        next.is_err_and(|end| end.code() == ERROR_NO_MORE_FILES.to_hresult()).then_some(found)
+        whole(&next).then_some(found)
     }
+}
+
+/// La lecture est-elle allée au bout, ou s'est-elle arrêtée sur une erreur ?
+fn whole(end: &Result<()>) -> bool {
+    end.as_ref().is_err_and(|end| end.code() == ERROR_NO_MORE_FILES.to_hresult())
 }
 
 /// Ce processus, sous un nom que Windows ne redonnera pas : son numéro et sa date de création.
@@ -266,7 +273,7 @@ unsafe fn created(process: HANDLE) -> Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, shortest_lead};
+    use super::{Duration, Instant, shortest_lead};
     use crate::testing::Other;
 
     #[test]
@@ -302,6 +309,19 @@ mod tests {
         let id = other.id();
         drop(other);
         assert_eq!(has(&mut running, id), None);
+
+        // Un numéro peut être redonné : au bout d'un moment, les noms sont relus même si la liste n'a pas bougé.
+        let old = Instant::now().checked_sub(super::REREAD).unwrap();
+        running.names = Some(vec![(std::process::id(), "autre.exe".into())]);
+        running.read = Some(old);
+        assert_ne!(has(&mut running, std::process::id()).as_deref(), Some("autre.exe"));
+    }
+
+    #[test]
+    fn a_list_cut_short_is_not_a_list() {
+        use super::{ERROR_NO_MORE_FILES, ERROR_TIMEOUT, Error, whole};
+        assert!(whole(&Err(Error::from(ERROR_NO_MORE_FILES))));
+        assert!(!whole(&Err(Error::from(ERROR_TIMEOUT))) && !whole(&Ok(())));
     }
 
     #[test]

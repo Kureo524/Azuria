@@ -26,6 +26,15 @@ use azuria_platform::{console, dpi, env, folders, instance};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+/// Écrit une ligne sur la sortie d'erreur. Contrairement à `eprintln!`, une sortie fermée n'arrête pas le programme : Azuria vit
+/// plus longtemps que ce qui l'a lancée.
+macro_rules! say {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($text)*);
+    }};
+}
+
 mod design;
 mod frame;
 mod keys;
@@ -58,7 +67,7 @@ fn run(args: Vec<String>) -> i32 {
         #[cfg(feature = "selftest")]
         ["--bridge-test", out] => bridge_test(out),
         _ => {
-            eprintln!("{USAGE}");
+            say!("{USAGE}");
             2
         }
     }
@@ -68,7 +77,7 @@ fn with_options(rest: &[&str], command: impl FnOnce(&design::Options) -> i32) ->
     match design::options(rest) {
         Some(options) => command(&options),
         None => {
-            eprintln!("{USAGE}");
+            say!("{USAGE}");
             2
         }
     }
@@ -78,11 +87,11 @@ fn launch() -> i32 {
     let _lock = match SingleInstance::acquire(APP_LOCK) {
         Ok(Acquired::First(lock)) => lock,
         Ok(Acquired::AlreadyRunning) => {
-            eprintln!("azuria: déjà lancé dans cette session");
+            say!("azuria: déjà lancé dans cette session");
             return 3;
         }
         Err(error) => {
-            eprintln!("azuria: verrou d'instance impossible : {error}");
+            say!("azuria: verrou d'instance impossible : {error}");
             return 1;
         }
     };
@@ -94,13 +103,13 @@ fn launch() -> i32 {
             store.config
         }
         Err(error) => {
-            eprintln!("azuria: dossier des réglages introuvable, réglages par défaut : {error}");
+            say!("azuria: dossier des réglages introuvable, réglages par défaut : {error}");
             Config::default()
         }
     };
     let mut report = Report::new();
     let Some(mut interface) = azuria_bridge::Interface::load(&mut report) else {
-        eprintln!("{}", report.to_json());
+        say!("{}", report.to_json());
         return 1;
     };
     // Le cadre vit sur son fil : une interface occupée ne le retient pas. S'il s'arrête, sur `--quit` ou sur une erreur,
@@ -108,18 +117,18 @@ fn launch() -> i32 {
     let frame = match frame::Frame::start(azuria_bridge::quit) {
         Ok(frame) => frame,
         Err(error) => {
-            eprintln!("azuria: cadre impossible : {error}");
+            say!("azuria: cadre impossible : {error}");
             return 1;
         }
     };
     // Barres masquées ou non, Azuria sert : une session impossible n'arrête pas le lancement.
     let session = session::Session::start();
     if let Err(error) = &session {
-        eprintln!("azuria: barres des tâches laissées en place : {error}");
+        say!("azuria: barres des tâches laissées en place : {error}");
     }
     let keys = keys::Keys::start(config.key_rules(), asked);
     if let Err(error) = &keys {
-        eprintln!("azuria: raccourcis clavier indisponibles : {error}");
+        say!("azuria: raccourcis clavier indisponibles : {error}");
     }
     let code = interface.exec();
     // Le bureau d'abord : c'est ce qui compte le plus si la suite se passe mal.
@@ -127,12 +136,12 @@ fn launch() -> i32 {
         session.finish();
     }
     if let Err(error) = keys.and_then(keys::Keys::finish) {
-        eprintln!("azuria: le clavier s'est arrêté : {error}");
+        say!("azuria: le clavier s'est arrêté : {error}");
     }
     match frame.finish() {
         Ok(()) => code,
         Err(error) => {
-            eprintln!("azuria: le cadre s'est arrêté : {error}");
+            say!("azuria: le cadre s'est arrêté : {error}");
             1
         }
     }
@@ -144,7 +153,7 @@ fn asked(by: Asked) {
         Asked::Shortcut => "Ctrl+Alt+Espace",
         Asked::WindowsKey => "touche Windows",
     };
-    eprintln!("azuria: lanceur demandé ({key})");
+    say!("azuria: lanceur demandé ({key})");
 }
 
 /// Ferme l'Azuria de cette session. Le code dit si le bureau est vraiment rendu.
@@ -156,15 +165,15 @@ fn quit_code(result: instance::Result<Quit>) -> i32 {
     match result {
         Ok(Quit::Done) => 0,
         Ok(Quit::NotRunning) => {
-            eprintln!("azuria: aucun Azuria lancé dans cette session");
+            say!("azuria: aucun Azuria lancé dans cette session");
             3
         }
         Ok(Quit::StillRunning) => {
-            eprintln!("azuria: Azuria est encore là après 10 s");
+            say!("azuria: Azuria est encore là après 10 s");
             1
         }
         Err(error) => {
-            eprintln!("azuria: fermeture impossible : {error}");
+            say!("azuria: fermeture impossible : {error}");
             1
         }
     }
@@ -176,7 +185,7 @@ const SETTINGS: &str = r"%APPDATA%\Azuria\config.json";
 /// Contrôle un fichier de configuration, sans le modifier.
 fn config(path: &str) -> i32 {
     if !std::path::Path::new(path).exists() {
-        eprintln!("azuria: {path} : fichier introuvable");
+        say!("azuria: {path} : fichier introuvable");
         return 1;
     }
     let notices = Store::check(path.into());
@@ -189,7 +198,7 @@ fn config(path: &str) -> i32 {
 
 fn tell(file: &str, notices: &[String]) {
     for notice in notices {
-        eprintln!("azuria: {file} : {notice}");
+        say!("azuria: {file} : {notice}");
     }
 }
 
@@ -199,7 +208,7 @@ fn selftest(out: &str) -> i32 {
     // Sous-système Windows : sans cette variable, Qt envoie ses alertes (erreurs QML comprises) au débogueur, et un échec
     // serait muet. Posée par l'UCRT, que Qt lit (voir azuria_platform::env), avant tout appel à Qt.
     if let Err(code) = env::set_for_native_libraries("QT_FORCE_STDERR_LOGGING", "1") {
-        eprintln!("azuria: QT_FORCE_STDERR_LOGGING non posé (erreur {code}) : les alertes de Qt resteront muettes");
+        say!("azuria: QT_FORCE_STDERR_LOGGING non posé (erreur {code}) : les alertes de Qt resteront muettes");
     }
     let mut report = Report::new();
     // Contrôle fait avant la création de QGuiApplication : il voit le manifeste, pas un réglage posé par Qt.
@@ -232,7 +241,7 @@ fn selftest(out: &str) -> i32 {
 #[cfg(feature = "selftest")]
 fn bridge_test(out: &str) -> i32 {
     if let Err(code) = env::set_for_native_libraries("QT_FORCE_STDERR_LOGGING", "1") {
-        eprintln!("azuria: QT_FORCE_STDERR_LOGGING non posé (erreur {code}) : les alertes de Qt resteront muettes");
+        say!("azuria: QT_FORCE_STDERR_LOGGING non posé (erreur {code}) : les alertes de Qt resteront muettes");
     }
     let mut provisional = Report::new();
     provisional.check("autotest du pont terminé", false, "arrêt pendant l'autotest (testeur de modèle, panique, Qt)");
@@ -244,14 +253,9 @@ fn bridge_test(out: &str) -> i32 {
     azuria_bridge::bridge_test(&mut report);
     let failed: Vec<_> = report.checks().iter().filter(|c| !c.ok).collect();
     for c in &failed {
-        eprintln!("KO {} ({})", c.name, c.detail);
+        say!("KO {} ({})", c.name, c.detail);
     }
-    eprintln!(
-        "{} contrôles, {} en échec, {:.1} s",
-        report.checks().len(),
-        failed.len(),
-        started.elapsed().as_secs_f64()
-    );
+    say!("{} contrôles, {} en échec, {:.1} s", report.checks().len(), failed.len(), started.elapsed().as_secs_f64());
     if !write_report(out, &report) {
         return 1;
     }
@@ -264,8 +268,8 @@ fn write_report(out: &str, report: &Report) -> bool {
     match std::fs::write(out, report.to_json()) {
         Ok(()) => true,
         Err(error) => {
-            eprintln!("azuria: rapport impossible à écrire : {error}");
-            eprintln!("{}", report.to_json());
+            say!("azuria: rapport impossible à écrire : {error}");
+            say!("{}", report.to_json());
             false
         }
     }

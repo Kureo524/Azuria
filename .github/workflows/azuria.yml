@@ -242,4 +242,4 @@ jobs:
           name: azuria
           path: package
       - name: Real keys, with the Windows key hook
-        run: python keys_check.py ../package --hook
+        run: python keys_check.py ../package --hook --budget 0.5

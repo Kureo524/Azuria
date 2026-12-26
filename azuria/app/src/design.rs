@@ -95,7 +95,7 @@ fn tokens(path: Option<&Path>) -> Result<Tokens, String> {
 fn prepare_qt(vars: &[(&str, &str)]) {
     for (name, value) in vars {
         if let Err(code) = env::set_for_native_libraries(name, value) {
-            eprintln!("azuria: {name} non posé (erreur {code})");
+            say!("azuria: {name} non posé (erreur {code})");
         }
     }
 }
@@ -104,7 +104,7 @@ pub fn scene(options: &Options) -> i32 {
     let tokens = match tokens(options.tokens.as_deref()) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("azuria: {e}");
+            say!("azuria: {e}");
             return 1;
         }
     };
@@ -117,13 +117,13 @@ pub fn render(out: &str, options: &Options) -> i32 {
     let tokens = match tokens(options.tokens.as_deref()) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("azuria: {e}");
+            say!("azuria: {e}");
             return 1;
         }
     };
     let out = PathBuf::from(out);
     if let Err(e) = std::fs::create_dir_all(&out) {
-        eprintln!("azuria: {} : {e}", out.display());
+        say!("azuria: {} : {e}", out.display());
         return 1;
     }
     let mut report = Report::new();
@@ -173,11 +173,11 @@ pub fn render(out: &str, options: &Options) -> i32 {
 fn finish(out: &Path, report: &Report) -> i32 {
     let failed: Vec<_> = report.checks().iter().filter(|c| !c.ok).collect();
     for c in &failed {
-        eprintln!("KO {} ({})", c.name, c.detail);
+        say!("KO {} ({})", c.name, c.detail);
     }
-    eprintln!("{} contrôles, {} en échec", report.checks().len(), failed.len());
+    say!("{} contrôles, {} en échec", report.checks().len(), failed.len());
     if let Err(e) = std::fs::write(out.join("checks.json"), report.to_json()) {
-        eprintln!("azuria: rapport impossible à écrire : {e}");
+        say!("azuria: rapport impossible à écrire : {e}");
         return 1;
     }
     i32::from(!report.passed())
@@ -189,7 +189,7 @@ pub fn render_one(out: &str, scale: &str, options: &Options) -> i32 {
     let tokens = match tokens(options.tokens.as_deref()) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("azuria: {e}");
+            say!("azuria: {e}");
             return 1;
         }
     };
@@ -206,7 +206,7 @@ pub fn render_one(out: &str, scale: &str, options: &Options) -> i32 {
     let mut report = Report::new();
     azuria_bridge::render(&tokens, out, size, &mut report);
     if let Err(e) = std::fs::write(out.join("checks.json"), report.to_json()) {
-        eprintln!("azuria: rapport impossible à écrire : {e}");
+        say!("azuria: rapport impossible à écrire : {e}");
         return 1;
     }
     i32::from(!report.passed())

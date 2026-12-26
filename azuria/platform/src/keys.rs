@@ -16,8 +16,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT,
-    MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY, VK_RMENU, VK_SPACE,
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+    KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY,
+    VK_RMENU, VK_SPACE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT,
@@ -35,8 +36,8 @@ const NOTHING: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 const ORDER: u32 = WM_APP + 1;
 /// Le crochet a vu la touche Windows seule.
 const ALONE: u32 = WM_APP + 2;
-/// Windows retire sans rien dire un crochet qu'il juge trop lent : on le remplace de temps en temps.
-const RENEW: Duration = Duration::from_secs(60);
+/// Windows retire sans rien dire un crochet qu'il juge trop lent : redemandé après ce délai, il est remplacé.
+pub const RENEW: Duration = Duration::from_secs(60);
 /// Temps laissé au fil du clavier pour obéir.
 const OBEY: Duration = Duration::from_millis(500);
 
@@ -47,14 +48,23 @@ pub enum Asked {
     WindowsKey,
 }
 
-/// La logique du crochet, écrite dans le cœur.
-pub trait Filter: Send {
-    /// Le crochet vient d'être posé : `pressed` dit quelles touches sont enfoncées.
-    fn resume(&mut self, pressed: &dyn Fn(u16) -> bool);
-    /// Aucune touche n'est enfoncée.
-    fn idle(&self) -> bool;
-    /// `Some` : ce relâchement est celui de la touche Windows seule, à retenir. Doit être bref.
-    fn on_key(&mut self, key: u16, down: bool, ours: bool) -> Option<u16>;
+/// La logique du crochet, écrite dans le cœur. Vrai : ce relâchement est celui de la touche Windows seule, à retenir. Doit
+/// être brève.
+pub type Filter = Box<dyn FnMut(Key) -> bool + Send>;
+
+/// Une touche vue par le crochet.
+#[derive(Clone, Copy, Debug)]
+pub struct Key {
+    pub code: u16,
+    pub down: bool,
+    /// Envoyée par Azuria.
+    pub ours: bool,
+}
+
+/// Cette touche est-elle enfoncée ? Pendant un appel du crochet : juste avant l'événement en cours.
+pub fn pressed(key: u16) -> bool {
+    // SAFETY: lecture d'état. Le bit de poids fort dit si la touche est enfoncée.
+    unsafe { GetAsyncKeyState(key.into()) < 0 }
 }
 
 /// Ce qui est en place.
@@ -73,7 +83,12 @@ pub struct Keyboard {
 
 impl Keyboard {
     /// Rien n'est encore écouté. `asked` est appelé sur ce fil : il doit rendre la main aussitôt.
-    pub fn start(filter: Box<dyn Filter>, asked: impl Fn(Asked) + Send + 'static) -> std::io::Result<Keyboard> {
+    /// `resting` : le crochet peut être remplacé maintenant.
+    pub fn start(
+        filter: Filter,
+        resting: fn() -> bool,
+        asked: impl Fn(Asked) + Send + 'static,
+    ) -> std::io::Result<Keyboard> {
         let (orders, inbox) = channel();
         let (ready, started) = channel();
         let work = move || {
@@ -84,7 +99,7 @@ impl Keyboard {
                 let _ = PeekMessageW(&mut message, None, WM_APP, WM_APP, PM_NOREMOVE);
                 let _ = ready.send(GetCurrentThreadId());
             }
-            serve(&inbox, filter, &asked);
+            serve(&inbox, filter, resting, &asked);
         };
         let thread = std::thread::Builder::new().name("clavier".into()).spawn(work)?;
         let id = started.recv().map_err(|_| std::io::Error::other("le fil du clavier s'est arrêté"))?;
@@ -112,9 +127,9 @@ impl Drop for Keyboard {
     }
 }
 
-thread_local!(static FILTER: RefCell<Option<Box<dyn Filter>>> = const { RefCell::new(None) });
+thread_local!(static FILTER: RefCell<Option<Filter>> = const { RefCell::new(None) });
 
-fn serve(inbox: &Receiver<(State, Sender<State>)>, filter: Box<dyn Filter>, asked: &impl Fn(Asked)) {
+fn serve(inbox: &Receiver<(State, Sender<State>)>, filter: Filter, resting: fn() -> bool, asked: &impl Fn(Asked)) {
     FILTER.set(Some(filter));
     let mut held = Held { shortcut: false, hook: None };
     let mut message = MSG::default();
@@ -127,18 +142,13 @@ fn serve(inbox: &Receiver<(State, Sender<State>)>, filter: Box<dyn Filter>, aske
             ORDER => {
                 for (wanted, reply) in inbox.try_iter() {
                     held.set_shortcut(wanted.shortcut);
-                    held.set_hook(wanted.hook);
+                    held.set_hook(wanted.hook, resting);
                     let _ = reply.send(State { shortcut: held.shortcut, hook: held.hook.is_some() });
                 }
             }
             _ => {}
         }
     }
-}
-
-fn pressed(key: u16) -> bool {
-    // SAFETY: lecture d'état. Le bit de poids fort dit si la touche est enfoncée.
-    unsafe { GetAsyncKeyState(key.into()) < 0 }
 }
 
 /// Ce que ce fil tient ; rendu quand il finit.
@@ -162,10 +172,9 @@ impl Held {
         };
     }
 
-    fn set_hook(&mut self, wanted: bool) {
-        let idle = || FILTER.with_borrow(|filter| filter.as_ref().is_none_or(|filter| filter.idle()));
+    fn set_hook(&mut self, wanted: bool, resting: fn() -> bool) {
         if let Some((hook, since)) = self.hook
-            && (!wanted || since.elapsed() > RENEW && idle())
+            && (!wanted || since.elapsed() >= RENEW && resting())
         {
             // SAFETY: crochet posé par ce fil.
             match unsafe { UnhookWindowsHookEx(hook) } {
@@ -181,15 +190,13 @@ impl Held {
                 SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), module, 0)
             };
             self.hook = posted.ok().map(|hook| (hook, Instant::now()));
-            // Après la pose : une touche relâchée entre-temps sera encore livrée au crochet ; l'inverse la perdrait.
-            FILTER.with_borrow_mut(|filter| filter.iter_mut().for_each(|filter| filter.resume(&pressed)));
         }
     }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        self.set_hook(false);
+        self.set_hook(false, || true);
         self.set_shortcut(false);
     }
 }
@@ -199,14 +206,10 @@ unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         // SAFETY: pour ce code, Windows passe une structure valable pendant l'appel.
         let event = unsafe { &*(l.0 as *const KBDLLHOOKSTRUCT) };
         let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-        let judge = |filter: &mut Option<Box<dyn Filter>>| {
-            filter.as_mut()?.on_key(event.vkCode as u16, down, event.dwExtraInfo == OURS)
-        };
+        let key = Key { code: event.vkCode as u16, down, ours: event.dwExtraInfo == OURS };
+        let judge = |filter: &mut Option<Filter>| filter.as_mut().is_some_and(|filter| filter(key));
         // Un appel pendant un autre (envoi ci-dessous) : l'événement est à nous, il passe.
-        let alone = FILTER.with(|filter| filter.try_borrow_mut().ok().and_then(|mut filter| judge(&mut filter)));
-        if let Some(key) = alone
-            && release(key)
-        {
+        if FILTER.with(|filter| filter.try_borrow_mut().is_ok_and(|mut filter| judge(&mut filter))) && release(event) {
             // SAFETY: un message déposé à ce fil : le lanceur n'est pas demandé pendant la frappe.
             let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), ALONE, WPARAM(0), LPARAM(0)) };
             return LRESULT(1);
@@ -218,13 +221,15 @@ unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 
 /// Relâche la touche Windows après une touche sans effet. Faux si Windows a refusé : le vrai relâchement doit alors passer, pour
 /// qu'elle ne reste jamais enfoncée.
-fn release(key: u16) -> bool {
-    let event = |key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
+fn release(key: &KBDLLHOOKSTRUCT) -> bool {
+    let event = |key: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, dwFlags: flags, dwExtraInfo: OURS, ..Default::default() } },
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: OURS } },
     };
-    let down = KEYBD_EVENT_FLAGS(0);
-    let events = [event(NOTHING, down), event(NOTHING, KEYEVENTF_KEYUP), event(VIRTUAL_KEY(key), KEYEVENTF_KEYUP)];
+    let up = KEYEVENTF_KEYUP;
+    // Le code matériel de la vraie touche : un bureau à distance ou une machine virtuelle ne lit que lui.
+    let real = event(VIRTUAL_KEY(key.vkCode as u16), key.scanCode as u16, up | KEYEVENTF_EXTENDEDKEY);
+    let events = [event(NOTHING, 0, KEYBD_EVENT_FLAGS(0)), event(NOTHING, 0, up), real];
     // SAFETY: tableau à nous, de la taille annoncée.
     let sent = unsafe { SendInput(&events, size_of::<INPUT>() as i32) };
     if sent == 1 {
@@ -304,28 +309,20 @@ mod tests {
     use super::*;
 
     /// Aucun test ne pose le crochet : `keys_check.py --hook` le fait, sur une machine jetable.
-    struct Nothing;
-
-    impl Filter for Nothing {
-        fn resume(&mut self, _: &dyn Fn(u16) -> bool) {}
-        fn idle(&self) -> bool {
-            true
-        }
-        fn on_key(&mut self, _: u16, _: bool, _: bool) -> Option<u16> {
-            None
-        }
+    fn keyboard() -> Keyboard {
+        Keyboard::start(Box::new(|_| false), || true, |_| ()).unwrap()
     }
 
     #[test]
     fn the_shortcut_is_taken_once_and_given_back() {
         let on = State { shortcut: true, hook: false };
-        let first = Keyboard::start(Box::new(Nothing), |_| ()).unwrap();
+        let first = keyboard();
         assert_eq!(first.apply(State::default()), Some(State::default()));
         if first.apply(on) != Some(on) {
             return; // déjà pris sur ce PC, par une vraie Azuria par exemple
         }
         assert_eq!(first.apply(on), Some(on), "le redemander ne change rien");
-        let second = Keyboard::start(Box::new(Nothing), |_| ()).unwrap();
+        let second = keyboard();
         assert_eq!(second.apply(on), Some(State::default()), "pris : dit, pas caché");
         assert_eq!(first.apply(State::default()), Some(State::default()));
         assert_eq!(second.apply(on), Some(on));

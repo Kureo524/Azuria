@@ -154,6 +154,9 @@ fn rule(group: &str, program: &str, value: &Value) -> Vec<String> {
     if reach(value).is_none() {
         found.push(format!("{place} doit valoir \"full\", \"shortcut\" ou \"off\" : \"off\" pour l'instant"));
     }
+    if group == "games" && reach(value) == Some(Reach::Full) {
+        found.push(format!("{place} : \"full\" ne change rien pour un jeu"));
+    }
     if !program.to_lowercase().ends_with(".exe") || program.contains(['/', '\\']) {
         found.push(format!("{place} n'est pas un nom de programme comme \"jeu.exe\" : cette règle ne servira jamais"));
     }
@@ -355,9 +358,9 @@ mod tests {
         assert!(read.warnings[0].contains("keys.games.autre.exe"), "{:?}", read.warnings);
 
         let text =
-            r#"{"schemaVersion": 1, "keys": {"apps": [], "games": {"C:\\jeu.exe": "off", "jeu": "off"}, "Apps": 1}}"#;
+            r#"{"schemaVersion": 1, "keys": {"apps": [], "games": {"C:\\jeu.exe": "off", "jeu": "full"}, "Apps": 1}}"#;
         let read = Config::parse(text).unwrap();
-        assert_eq!(read.warnings.len(), 4, "{:?}", read.warnings);
+        assert_eq!(read.warnings.len(), 5, "{:?}", read.warnings);
         assert!(read.warnings.iter().any(|w| w.contains("vouliez-vous dire « keys.apps »")), "{:?}", read.warnings);
         assert_eq!(Config::default().key_rules(), Rules::default());
     }

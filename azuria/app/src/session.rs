@@ -40,7 +40,7 @@ impl Session {
             };
             let _ = ready.send(Ok(held.listener.stop()));
             if let Err(error) = held.watch() {
-                eprintln!("azuria: les barres des tâches ne sont plus masquées : {error}");
+                say!("azuria: les barres des tâches ne sont plus masquées : {error}");
                 held.release();
             }
         };
@@ -53,7 +53,7 @@ impl Session {
     pub fn finish(self) {
         self.stop.stop();
         if self.thread.join().is_err() {
-            eprintln!("azuria: panique du fil de la session");
+            say!("azuria: panique du fil de la session");
         }
     }
 }
@@ -137,7 +137,7 @@ fn allowed(done: &mut Vec<Instant>, most: usize) -> bool {
 impl Drop for Held {
     fn drop(&mut self) {
         if self.desk.restore_within(Some(&self.owner), Duration::from_secs(2)) == Restored::NotYet {
-            eprintln!("azuria: barres des tâches pas encore rendues : les gardiens continuent");
+            say!("azuria: barres des tâches pas encore rendues : les gardiens continuent");
         }
     }
 }

@@ -1,6 +1,6 @@
 """Joue le vrai clavier d'Azuria : Ctrl+Alt+Espace, règles, et la touche Windows en option.
 
-    python keys_check.py DOSSIER [--hook] [--only MOT,MOT]
+    python keys_check.py DOSSIER [--hook] [--only MOT,MOT] [--budget 0.1]
 
 DOSSIER contient azuria.exe. De vraies touches sont envoyées : session inoccupée seulement. Sans `--hook`, aucun crochet clavier
 n'est posé. `--hook` essaie la touche Windows et de faux programmes nommés comme ceux de Riot : **machine jetable seulement
@@ -18,15 +18,18 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import session_check as session
 from session_check import kernel, user, wait
 
-CTRL, ALT, ALTGR, SPACE, WIN, R, ESCAPE = 0xA2, 0xA4, 0xA5, 0x20, 0x5B, 0x52, 0x1B
+CTRL, ALT, ALTGR, SPACE, WIN, RIGHT_WIN, R, ESCAPE = 0xA2, 0xA4, 0xA5, 0x20, 0x5B, 0x5C, 0x52, 0x1B
 SHORTCUT, WINDOWS_KEY = "lanceur demandé (Ctrl+Alt+Espace)", "lanceur demandé (touche Windows)"
 user.GetForegroundWindow.restype = user.CreateWindowExW.restype = C.c_void_p
-user.VkKeyScanW.restype = C.c_short
+user.VkKeyScanExW.restype = C.c_short
+user.GetKeyboardLayout.restype = user.LoadKeyboardLayoutW.restype = C.c_void_p
+LIMIT = 240  # secondes
 
 
 class Key(C.Structure):
@@ -41,7 +44,7 @@ class Input(C.Structure):
 
 def send(key, up=False):
     event = Input(kind=1)
-    extended = 1 if key in (ALTGR, WIN) else 0
+    extended = 1 if key in (ALTGR, WIN, RIGHT_WIN) else 0
     event.of.key = Key(key, user.MapVirtualKeyW(key, 0), extended | (2 if up else 0), 0, 0)
     assert user.SendInput(1, C.byref(event), C.sizeof(Input)) == 1, "touche refusée : fenêtre active en administrateur ?"
     time.sleep(0.012)
@@ -87,9 +90,13 @@ def window_of(name, within=8):
 
 
 class Field:
-    """Un champ de texte à nous, actif, où tombent les touches du banc."""
+    """Un champ de texte à nous, actif, où tombent les touches du banc. En disposition française, pour ce fil seulement : AltGr
+    n'existe pas sur un clavier américain, celui des machines de CI."""
     def __enter__(self):
-        style = 0x10CF0000 | 0x80
+        self.layout = user.GetKeyboardLayout(0)
+        self.french = user.LoadKeyboardLayoutW("0000040C", 0)
+        user.ActivateKeyboardLayout(C.c_void_p(self.french), 0)
+        style = 0x10800000  # visible, un filet, pas de menu système : Alt+Espace l'ouvrirait, et il attend sans fin
         self.window = user.CreateWindowExW(8, "EDIT", "", style, 200, 200, 320, 90, None, None, None, None)
         assert activate(self.window), "le banc n'a pas le clavier"
         user.SetFocus(C.c_void_p(self.window))
@@ -97,6 +104,7 @@ class Field:
 
     def __exit__(self, *_):
         user.DestroyWindow(C.c_void_p(self.window))
+        user.ActivateKeyboardLayout(C.c_void_p(self.layout), 0)
 
     def pump(self, during=0.15):
         message, begun = W.MSG(), time.perf_counter()
@@ -109,11 +117,15 @@ class Field:
     def type_brace(self):
         """« { » puis Espace, AltGr encore enfoncée, comme en tapant vite sur un clavier français."""
         user.SetWindowTextW(C.c_void_p(self.window), "")
-        brace = user.VkKeyScanW(C.c_wchar("{"))
+        brace = user.VkKeyScanExW(C.c_wchar("{"), C.c_void_p(self.french))
+        assert brace >> 8 == 6, f"pas de disposition française : {brace:#x}"  # 6 : Ctrl et Alt, donc AltGr
+        # Windows ajoute Ctrl à AltGr d'après le clavier de la fenêtre ; envoyée aussi, elle y est à coup sûr.
+        send(CTRL)
         send(ALTGR)
-        press(brace & 0xFF if brace != -1 else 0x34)
+        press(brace & 0xFF)
         press(SPACE)
         send(ALTGR, up=True)
+        send(CTRL, up=True)
         self.pump()
         text = C.create_unicode_buffer(40)
         user.GetWindowTextW(C.c_void_p(self.window), text, 40)
@@ -269,25 +281,44 @@ class Check:
             seconds.append((now - last) / 10)
             last = now
         mean = statistics.mean(seconds)
-        self.say("repos, surveillance active : 0,1 % d'un cœur au plus", mean <= 0.1, f"moyenne {mean:.3f} %, pire seconde {max(seconds):.2f} %")
+        self.say(f"repos, surveillance active : {self.options.budget} % d'un cœur au plus", mean <= self.options.budget, f"moyenne {mean:.3f} %, pire seconde {max(seconds):.2f} %")
         kernel.CloseHandle(handle)
         self.quit()
+
+    def start_menu(self):
+        return program(user.GetForegroundWindow())[1].startswith(("startmenu", "search", "shellexperience"))
+
+    def fullscreen(self):
+        """Un jeu inconnu : une fenêtre sans bordure, de la taille de l'écran."""
+        width, height = screen_size()
+        window = user.CreateWindowExW(8, "STATIC", "", 0x90000000, 0, 0, width, height, None, None, None, None)
+        active = activate(window)
+        gone = wait(3, lambda: not self.hooked())
+        user.DestroyWindow(C.c_void_p(window))
+        with Field():
+            back = wait(3, self.hooked)
+        self.say("jeu inconnu en plein écran : crochet retiré, puis remis", active and gone is not None and back is not None, f"{gone} ms, {back} ms")
 
     def windows_key(self):
         if not self.options.hook:
             return
+        with Field() as field:  # témoin : sans Azuria, la même touche ouvre bien le menu, et on le voit
+            press(WIN)
+            witness = wait(4, self.start_menu)
+            press(ESCAPE)
+            wait(3, lambda: not self.start_menu())
+            self.say("témoin, sans Azuria : la touche Windows ouvre le menu Démarrer", witness is not None, f"{witness} ms")
         self.start({"windowsKey": True})
         self.say("touche Windows demandée : crochet posé", wait(4, self.hooked) is not None)
 
-        def start_menu():
-            return program(user.GetForegroundWindow())[1].startswith(("startmenu", "search", "shellexperience"))
-
         with Field() as field:
             opened = 0
-            for _ in range(20):
-                press(WIN)
+            for i in range(20):
+                press(WIN if i % 4 else RIGHT_WIN)
                 field.pump(0.08)
-                opened += start_menu()
+                opened += self.start_menu()
+            field.pump(1.5)
+            opened += self.start_menu()
             got = self.asked(WINDOWS_KEY, 20)
             self.say("touche Windows seule : entendue 20 fois, menu Démarrer jamais ouvert", got == 20 and opened == 0, f"{got}/20, menu {opened} fois")
             self.say("elle ne reste pas enfoncée", not held(), held())
@@ -302,8 +333,24 @@ class Check:
             self.close(game)
             back = wait(4, self.hooked)
             self.say(f"{name} en arrière-plan : crochet retiré, puis remis", gone is not None and back is not None, f"{gone} ms, {back} ms")
+        self.fullscreen()
         code = self.quit()
         self.say("fermeture : crochet retiré, touches libres", code == 0 and not self.hooked() and not held(), held())
+
+
+def screen_size():
+    return user.GetSystemMetrics(0), user.GetSystemMetrics(1)
+
+
+def overtime(check):
+    """Un essai bloqué (menu ouvert, fenêtre qui attend) ne retient pas la machine."""
+    print(f"KO banc bloqué depuis {LIMIT} s", flush=True)
+    for name, pid, _ in session.ours():
+        if name == "azuria.exe":
+            session.kill(pid)  # ses gardiens rendent les barres
+    if os.path.exists(check.config):
+        os.remove(check.config)
+    os._exit(1)
 
 
 def main():
@@ -311,6 +358,7 @@ def main():
     parser.add_argument("folder")
     parser.add_argument("--hook", action="store_true")
     parser.add_argument("--only", default="")
+    parser.add_argument("--budget", type=float, default=0.1, help="processeur au repos, en %% d'un cœur (plus sur une machine lente)")
     options = parser.parse_args()
     check = Check(os.path.abspath(options.folder), options)
     if session.ours() or os.path.exists(check.config) or not check.free():
@@ -319,6 +367,9 @@ def main():
     if options.hook and any(name.startswith(("vgc", "vgtray", "easyanticheat", "beservice")) for name, *_ in session.processes()):
         print("un anti-triche tourne sur ce PC : pas de crochet clavier ici")
         return 2
+    watchdog = threading.Timer(LIMIT, overtime, [check])
+    watchdog.daemon = True
+    watchdog.start()
     try:
         for name in ("shortcut", "killed", "taken", "rules", "idle", "windows_key"):
             if any(word in name for word in options.only.split(",")):
@@ -332,7 +383,7 @@ def main():
         for other in check.others:
             if other.poll() is None:
                 check.close(other)
-        for key in (SPACE, ALTGR, ALT, CTRL, WIN):
+        for key in (SPACE, ALTGR, ALT, CTRL, WIN, RIGHT_WIN):
             if user.GetAsyncKeyState(key) & 0x8000:
                 send(key, up=True)
         if session.ours():
